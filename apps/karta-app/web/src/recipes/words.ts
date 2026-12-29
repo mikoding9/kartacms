@@ -3,14 +3,17 @@
  * title from it. The words follow the order of the steps, since each works on the
  * result of the one before.
  */
-import type { Recipe, RecipeStat, RecipeStep } from "@karta/job-types/recipe";
+import type { Recipe, RecipeRasterStat, RecipeStat, RecipeStep } from "@karta/job-types/recipe";
 import type { RuleAttribute } from "@karta/job-types/row-rule";
 import { ruleInWords } from "../permissions/ruleDraft.ts";
 
 export type Tool = RecipeStep["tool"];
 
-/** The name that a step has on screen and in an error ("Step 3 (clip)"), and what it does. */
-export const TOOLS: Record<Tool, { label: string; help: string }> = {
+/**
+ * The name that a step has on screen, and what it does. `term`: what GIS and an error
+ * ("Step 3 (contours)") call it, where the name is another one.
+ */
+export const TOOLS: Record<Tool, { label: string; help: string; term?: string }> = {
   filter: { label: "Filter", help: "Keep only the features whose values match." },
   select: {
     label: "Select by place",
@@ -24,16 +27,36 @@ export const TOOLS: Record<Tool, { label: string; help: string }> = {
     help: "Add values or counts from the features of another layer in the same place.",
   },
   dissolve: { label: "Dissolve", help: "Merge the features that have the same value into one." },
+  slope: {
+    label: "Steepness",
+    term: "slope",
+    help: "Work out how steep the ground is, from a raster of heights.",
+  },
+  contours: {
+    label: "Areas or lines by value",
+    term: "contours",
+    help: "Turn a raster into the areas between certain values, or the lines at them.",
+  },
+  zonal: {
+    label: "Numbers from a raster",
+    term: "zonal statistics",
+    help: "Add the average, lowest or highest value of a raster inside each area.",
+  },
+  // In place of an installed tool that isn't there any more.
+  custom: { label: "Tool", help: "A tool that was installed beside Karta." },
 };
 
-/** In the order they are offered. */
+/** Karta's own, in the order they are offered. */
 export const TOOL_ORDER: readonly Tool[] = [
+  "slope",
+  "contours",
   "select",
   "filter",
   "buffer",
   "clip",
   "erase",
   "join",
+  "zonal",
   "dissolve",
 ];
 
@@ -68,8 +91,22 @@ const numbersText = (stats: readonly RecipeStat[]) =>
     stats.flatMap(({ op, field }) => (op === "count" ? [] : [`${STAT_WORDS[op]} ${field ?? ""}`])),
   );
 
+const RASTER_WORDS: Record<RecipeRasterStat["op"], string> = {
+  mean: "average",
+  min: "lowest",
+  max: "highest",
+  sum: "total",
+};
+const MEASURE_WORDS = {
+  value: "value",
+  slope_degree: "steepness in degrees",
+  slope_percent: "steepness in percent",
+};
+
 interface Words {
   nameOf: NameOf;
+  /** What an installed tool is called; without it, its name in the recipe. */
+  toolTitle?: ((name: string) => string | undefined) | undefined;
   /** The fields of the layers, for the times in a rule. */
   attributesOf?: ((layerId: string) => readonly RuleAttribute[]) | undefined;
   /** Left out of a title. */
@@ -109,6 +146,12 @@ function joined(step: Join, name: string): string {
   }
   return parts.join(", and ") || `nothing from ${name}`;
 }
+
+/** So many levels are named one by one. */
+const SAID_LEVELS = 5;
+const numberText = (value = 0) => value.toLocaleString("en", { maximumFractionDigits: 6 });
+
+const toolName = ({ name }: { name: string }, { toolTitle }: Words) => toolTitle?.(name) ?? name;
 
 /** A step as words after a noun: "within 2 km of Flood zones". */
 function phrase(step: RecipeStep, words: Words, source: string): string {
@@ -164,23 +207,46 @@ function phrase(step: RecipeStep, words: Words, source: string): string {
         (added.length > 0 ? `, with ${added.join(" and ")}` : "")
       );
     }
+    case "slope":
+      return `the steepness in ${step.unit === "percent" ? "percent" : "degrees"}`;
+    case "contours": {
+      const levels = step.levels ?? [];
+      const at =
+        levels.length > SAID_LEVELS
+          ? `at ${levels.length} values from ${numberText(levels[0])} to ${numberText(levels.at(-1))}`
+          : step.interval === undefined
+            ? `at ${listText(levels.map(numberText))}`
+            : `every ${numberText(step.interval)}`;
+      return step.as === "lines" ? `as lines ${at}` : `as areas split ${at}`;
+    }
+    case "zonal": {
+      const stats = listText(step.stats.map(({ op }) => RASTER_WORDS[op]));
+      return `with the ${stats} ${MEASURE_WORDS[step.measure]} of ${nameOf(step.layer)} in each`;
+    }
+    case "custom": {
+      const layers = listText(Object.values(step.inputs).map(nameOf));
+      return `through the tool “${toolName(step, words)}”${layers && ` with ${layers}`}`;
+    }
   }
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const picks = (step: RecipeStep) => step.tool === "select" || step.tool === "filter";
+const adds = (step: RecipeStep) => step.tool === "join" || step.tool === "zonal";
 
 /** The source with one step done to it. */
 const withStep = (source: string, step: RecipeStep, text: string) =>
   step.tool === "buffer"
     ? `the area within ${distanceText(step.distance)} of ${source}`
-    : `${source} ${text}`;
+    : step.tool === "slope"
+      ? `the steepness of ${source} in ${step.unit === "percent" ? "percent" : "degrees"}`
+      : `${source} ${text}`;
 
 /** A step alone, as an item of a list: "Only those within 2 km of Flood zones". */
 export function describeStep(step: RecipeStep, source: string, words: Words): string {
   const text = phrase(step, words, source);
   return capital(
-    picks(step) ? `only those ${text}` : step.tool === "join" ? text.replace(/^with/, "add") : text,
+    picks(step) ? `only those ${text}` : adds(step) ? text.replace(/^with/, "add") : text,
   );
 }
 
@@ -203,13 +269,17 @@ const TITLE_LENGTH = 60;
 
 /** The step that says most about the result goes into the title. */
 const TITLE_ORDER: readonly Tool[] = [
+  "custom",
+  "contours",
   "select",
   "clip",
   "erase",
   "buffer",
   "filter",
   "join",
+  "zonal",
   "dissolve",
+  "slope",
 ];
 
 /** The longest title that the server takes. */
@@ -226,10 +296,19 @@ export const cutTitle = (text: string, length = TITLE_LIMIT) =>
 
 /** A short title for the new layer: its source and the one step that says most. */
 export function suggestTitle(recipe: Recipe, words: Words): string {
-  const source = words.nameOf(recipe.source);
+  const named = words.nameOf(recipe.source);
+  // Areas by steepness are no areas by height.
+  const source = recipe.steps.some((step) => step.tool === "slope")
+    ? `steepness of ${named}`
+    : named;
   const steps = TITLE_ORDER.flatMap((tool) => recipe.steps.filter((step) => step.tool === tool));
   if (steps.length === 0) return cutTitle(`A copy of ${source}`);
   for (const step of steps) {
+    if (step.tool === "custom") {
+      const title = `${toolName(step, words)}: ${named}`;
+      if (title.length <= TITLE_LENGTH) return capital(title);
+      continue;
+    }
     const plain: Words = { ...words, withRules: false };
     const titles = [
       withStep(source, step, phrase(step, words, recipe.source)),
@@ -238,7 +317,7 @@ export function suggestTitle(recipe: Recipe, words: Words): string {
         ? `${source}, filtered`
         : step.tool === "dissolve"
           ? `${source}, merged`
-          : step.tool === "join"
+          : adds(step) && "layer" in step
             ? `${source} with values from ${words.nameOf(step.layer)}`
             : withStep(source, step, phrase(step, plain, recipe.source)),
     ];

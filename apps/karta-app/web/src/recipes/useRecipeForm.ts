@@ -2,13 +2,13 @@
 import type { Recipe, RecipeProblem } from "@karta/job-types/recipe";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client.ts";
-import { useRecipeCheck, type useRecipeLayers } from "./api.ts";
-import { fieldsOf, type RecipeDraft, readDraft } from "./draft.ts";
+import { type RecipeLayers, useRecipeCheck } from "./api.ts";
+import { fieldsOf, type RecipeDraft, readDraft, toolOf } from "./draft.ts";
 import { cutTitle, describeRecipe, HIDDEN_LAYER, suggestTitle } from "./words.ts";
 
 export function useRecipeForm(
   first: RecipeDraft,
-  { layers, byId }: Pick<ReturnType<typeof useRecipeLayers>, "layers" | "byId">,
+  { layers, byId, manifests }: Pick<RecipeLayers, "layers" | "byId" | "manifests">,
   /** The made layer whose recipe it is, if there is one. */
   layerId?: string,
 ) {
@@ -17,18 +17,19 @@ export function useRecipeForm(
   const [showMissing, setShowMissing] = useState(false);
   /** What the server refused, for as long as the recipe is the one it refused. */
   const [refused, setRefused] = useState<{ sent: string; problems: RecipeProblem[] } | null>(null);
-  const local = useMemo(() => readDraft(draft, byId), [draft, byId]);
+  const local = useMemo(() => readDraft(draft, byId, [], manifests), [draft, byId, manifests]);
   const { recipe } = local;
   const { check, error: checkError, checking } = useRecipeCheck(recipe, layerId);
   const text = recipe && JSON.stringify(recipe);
   const said = refused !== null && refused.sent === text ? refused.problems : check?.problems;
   const read = useMemo(
-    () => (said?.length ? readDraft(draft, byId, said) : local),
-    [draft, byId, said, local],
+    () => (said?.length ? readDraft(draft, byId, said, manifests) : local),
+    [draft, byId, said, manifests, local],
   );
   const words = {
     nameOf: (id: string) => byId.get(id)?.title ?? HIDDEN_LAYER,
     attributesOf: (id: string) => byId.get(id)?.attributes ?? [],
+    toolTitle: (name: string) => toolOf(manifests, name)?.title,
   };
   const source = byId.get(draft.source);
 
@@ -47,6 +48,11 @@ export function useRecipeForm(
     formRef,
     draft,
     recipe,
+    /** Puts another recipe in its place. */
+    open: (next: RecipeDraft) => {
+      setShowMissing(false);
+      setDraft(next);
+    },
     changed: draft !== initial,
     title: recipe ? suggestTitle(recipe, words) : cutTitle(source?.title ?? ""),
     goToProblem,
@@ -71,6 +77,7 @@ export function useRecipeForm(
       read,
       layers,
       byId,
+      manifests,
       showMissing,
       onChange: setDraft,
     },
@@ -78,6 +85,11 @@ export function useRecipeForm(
       sentence: recipe && describeRecipe(recipe, words),
       shape: check?.steps.at(-1) ?? read.result,
       sourceFields: source ? fieldsOf(source) : [],
+      fieldTitles: new Map(
+        draft.steps
+          .flatMap((step) => toolOf(manifests, step.name)?.output.fields ?? [])
+          .map((field) => [field.name, field.title]),
+      ),
       checking,
     },
     checkError,

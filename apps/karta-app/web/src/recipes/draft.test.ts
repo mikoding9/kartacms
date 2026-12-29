@@ -11,7 +11,11 @@ import {
 } from "./draft.ts";
 import { BY_ID, DISTRICTS, FLOODS, RECIPE, SCHOOLS } from "./fixtures.ts";
 
-const points = { geometryFamily: "point" as const, fields: SCHOOLS.attributes };
+const points = {
+  kind: "vector" as const,
+  geometryFamily: "point" as const,
+  fields: SCHOOLS.attributes,
+};
 const draft = (...steps: StepDraft[]): RecipeDraft => ({ source: SCHOOLS.id, steps });
 const step = (tool: StepDraft["tool"], update: Partial<StepDraft> = {}): StepDraft => ({
   ...newStep(tool, points),

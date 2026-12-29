@@ -11,6 +11,7 @@ export function RecipeResult({
   sentence,
   shape,
   sourceFields,
+  fieldTitles,
   checking,
 }: {
   /** Null while something is missing. */
@@ -18,6 +19,8 @@ export function RecipeResult({
   shape: RecipeShape;
   /** The source's own: the others are marked as new. */
   sourceFields: readonly LayerAttribute[];
+  /** What a tool calls the fields it adds. */
+  fieldTitles: ReadonlyMap<string, string | undefined>;
   checking: boolean;
 }) {
   const own = new Set(sourceFields.map((field) => field.name));
@@ -31,6 +34,7 @@ export function RecipeResult({
             <span className="text-neutral-600">Fill in the steps to see the recipe in words.</span>
           )}
         </p>
+        {shape.kind === "raster" && <p className="text-neutral-700">Still a raster</p>}
         {shape.geometryFamily && (
           <p className="text-neutral-700">
             {FAMILY_LABEL[shape.geometryFamily]}, {shape.fields.length}{" "}
@@ -44,8 +48,15 @@ export function RecipeResult({
           >
             {shape.fields.map((field) => (
               <li key={field.name} className="flex items-baseline gap-2 px-3 py-1.5">
-                <span className="min-w-0 flex-1 font-mono text-xs break-words text-neutral-900">
-                  {field.name}
+                <span className="min-w-0 flex-1">
+                  <span className="font-mono text-xs break-words text-neutral-900">
+                    {field.name}
+                  </span>
+                  {!own.has(field.name) && fieldTitles.get(field.name) && (
+                    <span className="block text-xs break-words text-neutral-600">
+                      {fieldTitles.get(field.name)}
+                    </span>
+                  )}
                 </span>
                 {!own.has(field.name) && <Badge tone="green">New</Badge>}
                 <span className="text-xs text-neutral-500">
