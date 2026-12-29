@@ -137,6 +137,17 @@ describe("Made from (D-253)", () => {
     expect(calls.some((call) => call.path === `${PATH}/recipe/run`)).toBe(true);
   });
 
+  it("keeps on screen why it can't run now", async () => {
+    const message = "This layer was made again several times. Wait some minutes, then try again.";
+    open(MADE, {
+      [`POST ${PATH}/recipe/run`]: { status: 409, body: { error: "made_too_often", message } },
+    });
+    const section = await madeFrom();
+    await userEvent.click(within(section).getByRole("button", { name: "Run now" }));
+    expect(await within(section).findByRole("alert")).toHaveTextContent(message);
+    expect(screen.getAllByText(message)).toHaveLength(1);
+  });
+
   it("shows the error of the last run", async () => {
     open(MADE, {
       [`GET ${PATH}/schedule`]: {

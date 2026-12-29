@@ -119,6 +119,13 @@ describe("a recipe in words (D-253)", () => {
     );
   });
 
+  it("tells nothing of a hidden source's condition", () => {
+    const filter = { tool: "filter", where: { all: [] } } as unknown as RecipeStep;
+    const recipe = { ...of(filter), source: hidden };
+    expect(describeRecipe(recipe, words)).toBe("A layer you can't open that match a condition");
+    expect(describeStep(filter, hidden, words)).toBe("Only those that match a condition");
+  });
+
   it("never names a layer that can't be opened", () => {
     expect(say({ tool: "clip", layer: hidden })).toBe("Schools cut to a layer you can't open");
     expect(say(join({ layer: hidden, take: name }))).toBe(
@@ -159,6 +166,19 @@ describe("a title from a recipe", () => {
       "The area within 500 m of Schools",
     );
     expect(title()).toBe("A copy of Schools");
+  });
+
+  it("fits what the server takes, whatever the layers are called", () => {
+    const called = (nameOf: () => string, ...steps: RecipeStep[]) =>
+      suggestTitle(of(...steps), { nameOf });
+    for (const name of ["x".repeat(300), `${"x".repeat(192)}${"😀".repeat(20)}`]) {
+      for (const steps of [[], [near], [near, join({ take: [] })]]) {
+        const suggested = called(() => name, ...steps);
+        expect(suggested.length).toBeLessThanOrEqual(200);
+        // It throws for half a character.
+        expect(() => encodeURIComponent(suggested)).not.toThrow();
+      }
+    }
   });
 
   it("says less when it is too long", () => {
