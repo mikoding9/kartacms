@@ -449,6 +449,18 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
       });
     });
 
+    it("can use the custom tools that are listed (D-255)", async () => {
+      const client = await connect(key);
+      expect(await use(client, "list_custom_tools")).toEqual({ tools: [] });
+      await sql(
+        "insert into karta.tools (name, state, message) values ('land', 'unreachable', 'No answer.')",
+      );
+      expect(await use(client, "list_custom_tools")).toEqual({
+        tools: [{ name: "land", state: "unreachable", message: "No answer.", manifest: null }],
+      });
+      await sql("delete from karta.tools");
+    });
+
     it("doesn't tell a source that is hidden from one that isn't there", async () => {
       const client = await connect(key);
       const answers = async (id: string) => {
