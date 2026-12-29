@@ -13,6 +13,7 @@ import type { LayerInteraction, MapDesign } from "@karta/job-types/map-design";
 import type { Below } from "@karta/job-types/map-scene";
 import type { Recipe } from "@karta/job-types/recipe";
 import type { RowRule } from "@karta/job-types/row-rule";
+import type { ToolManifest } from "@karta/job-types/tool";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -1458,6 +1459,42 @@ export const layerSchedules = karta.table(
 );
 
 /** How a layer is made from other layers (D-253). The layer is an upload layer without a file. */
+/** In recipes.last_run, written by the worker. */
+export interface RecipeLastRun {
+  tools: {
+    /** The step's number, from 1. */
+    step: number;
+    name: string;
+    version: string;
+    image: string | null;
+    manifest_hash: string;
+    params: Record<string, unknown>;
+    /** The layer of each input but the first; null: not given. */
+    inputs: Record<string, string | null>;
+    /** Reported by the tool, not checked. */
+    used: Record<string, unknown>;
+    notes: string[];
+  }[];
+}
+/**
+ * The custom tools of this Karta, as the worker found them (D-255, experimental). Only the
+ * operator installs one, with KARTA_TOOLS; karta-app reads this and never calls a tool.
+ */
+export const tools = karta.table(
+  "tools",
+  {
+    name: text("name").primaryKey(),
+    // packages/schemas/tools/tool_manifest.schema.json; the last good one, null before it.
+    manifest: jsonb("manifest").$type<ToolManifest>(),
+    manifestHash: text("manifest_hash"),
+    state: text("state").$type<"ok" | "unreachable" | "invalid">().notNull(),
+    // Why it can't be used, for people.
+    message: text("message"),
+    seenAt: timestamp("seen_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [check("tools_state", sql`${t.state} in ('ok', 'unreachable', 'invalid')`)],
+);
 export const recipes = karta.table(
   "recipes",
   {
@@ -1477,12 +1514,19 @@ export const recipes = karta.table(
     bytes: bigint("bytes", { mode: "number" }).notNull().default(0),
     madeAt: timestamp("made_at", { withTimezone: true }).notNull().defaultNow(),
     // Why it no longer runs by itself; null while it does.
-    stopped: text("stopped").$type<"row_rule" | "source_gone" | "no_access">(),
+    stopped: text("stopped").$type<
+      "row_rule" | "source_gone" | "no_access" | "tool_gone" | "tool_changed"
+    >(),
+    // Which custom tools the last run used, and what they reported (D-255); null without one.
+    lastRun: jsonb("last_run").$type<RecipeLastRun>(),
     ...timestamps,
   },
   (t) => [
     index("recipes_owner_id_idx").on(t.ownerId),
-    check("recipes_stopped", sql`${t.stopped} in ('row_rule', 'source_gone', 'no_access')`),
+    check(
+      "recipes_stopped",
+      sql`${t.stopped} in ('row_rule', 'source_gone', 'no_access', 'tool_gone', 'tool_changed')`,
+    ),
   ],
 );
 

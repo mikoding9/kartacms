@@ -10,6 +10,12 @@ import {
 export type RecipeRelation = "intersects" | "within" | "contains" | "near";
 export type RecipeStatOp = "count" | "sum" | "avg" | "min" | "max";
 
+export type RecipeMeasure = "value" | "slope_degree" | "slope_percent";
+export interface RecipeRasterStat {
+  op: "mean" | "min" | "max" | "sum";
+  as: string;
+}
+
 export interface RecipeTake {
   field: string;
   as: string;
@@ -37,7 +43,18 @@ export type RecipeStep =
   | ({ tool: "erase" } & OtherLayer)
   | ({ tool: "select"; keep: "matching" | "others" } & Related)
   | ({ tool: "join"; take?: RecipeTake[]; stats?: RecipeStat[] } & Related)
-  | { tool: "dissolve"; by: string[]; stats?: RecipeStat[] };
+  | { tool: "dissolve"; by: string[]; stats?: RecipeStat[] }
+  | { tool: "slope"; unit: "degree" | "percent" }
+  | { tool: "contours"; interval?: number; levels?: number[]; as: "lines" | "areas" }
+  | { tool: "zonal"; layer: string; measure: RecipeMeasure; stats: RecipeRasterStat[] }
+  /** Experimental: a tool that the operator installed (tool.ts). */
+  | {
+      tool: "custom";
+      name: string;
+      /** A layer for each input but the first, which is the result so far. */
+      inputs: Record<string, string>;
+      params: Record<string, unknown>;
+    };
 
 export interface Recipe {
   version: 1;
@@ -99,8 +116,10 @@ export function geometryFamily(geometryType: string | null | undefined): Geometr
   return null;
 }
 
-/** What the features are at one point of a recipe. */
+/** What there is at one point of a recipe. */
 export interface RecipeShape {
+  /** A raster has no family and no fields. */
+  kind: "vector" | "raster";
   geometryFamily: GeometryFamily;
   fields: RuleAttribute[];
 }

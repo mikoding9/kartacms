@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "recipe.schema.json",
   "title": "Recipe",
-  "description": "How a layer is made from other layers (D-253): a source and steps, each on the result of the one before. Names of layers are ids, names of fields are checked against the layers; nothing in it is SQL.",
+  "description": "How a layer is made from other layers (D-253, D-255): a source and steps, each on the result of the one before. The source may be a raster if the steps turn it into features. Names of layers are ids, names of fields are checked against the layers; nothing in it is SQL.",
   "type": "object",
   "properties": {
     "version": {
@@ -174,6 +174,109 @@
             },
             "required": ["tool", "by"],
             "additionalProperties": false
+          },
+          {
+            "title": "SlopeStep",
+            "description": "The steepness of a raster of heights. From a raster to a raster, so never the last step.",
+            "type": "object",
+            "properties": {
+              "tool": {
+                "const": "slope"
+              },
+              "unit": {
+                "enum": ["degree", "percent"]
+              }
+            },
+            "required": ["tool", "unit"],
+            "additionalProperties": false
+          },
+          {
+            "title": "ContoursStep",
+            "description": "Lines of equal value, or the areas between them, from a raster. Exactly one of interval and levels. Lines get the field level; areas get level_min and level_max, null where there is no limit.",
+            "type": "object",
+            "properties": {
+              "tool": {
+                "const": "contours"
+              },
+              "interval": {
+                "description": "In the raster's unit.",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "levels": {
+                "description": "Each larger than the one before.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "type": "number"
+                }
+              },
+              "as": {
+                "enum": ["lines", "areas"]
+              }
+            },
+            "required": ["tool", "as"],
+            "additionalProperties": false
+          },
+          {
+            "title": "ZonalStep",
+            "description": "Adds numbers over the cells of a raster layer that lie in each area. Every feature stays, once; without cells the numbers are null.",
+            "type": "object",
+            "properties": {
+              "tool": {
+                "const": "zonal"
+              },
+              "layer": {
+                "$ref": "#/$defs/layer_id"
+              },
+              "measure": {
+                "description": "What is counted: the raster's own values, or the steepness worked out from its heights.",
+                "enum": ["value", "slope_degree", "slope_percent"]
+              },
+              "stats": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "items": {
+                  "$ref": "#/$defs/raster_stat"
+                }
+              }
+            },
+            "required": ["tool", "layer", "measure", "stats"],
+            "additionalProperties": false
+          },
+          {
+            "title": "CustomStep",
+            "description": "EXPERIMENTAL. A tool that the operator installed (tools/tool_manifest.schema.json). Its first input is the result so far, and isn't named here.",
+            "type": "object",
+            "properties": {
+              "tool": {
+                "const": "custom"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$"
+              },
+              "inputs": {
+                "description": "A layer for each further input, by the input's name. An optional one may be left out.",
+                "type": "object",
+                "maxProperties": 9,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,62}$"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/layer_id"
+                }
+              },
+              "params": {
+                "description": "Checked against the tool's manifest.",
+                "type": "object",
+                "maxProperties": 50
+              }
+            },
+            "required": ["tool", "name", "inputs", "params"],
+            "additionalProperties": false
           }
         ]
       }
@@ -230,6 +333,22 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 63
+        },
+        "as": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63
+        }
+      },
+      "required": ["op", "as"],
+      "additionalProperties": false
+    },
+    "raster_stat": {
+      "description": "A number over the cells in an area. A sum adds the values, not the values times the area.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "enum": ["mean", "min", "max", "sum"]
         },
         "as": {
           "type": "string",
