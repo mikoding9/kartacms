@@ -9,6 +9,19 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Fixed
 
 - **`create-token.sh --tenant` and `--remove-tenant` wait when Hatchet asks to slow down** (D-256). Hatchet lets one address sign in 10 times at once, and then once every 30 seconds. Past that it answers "too many requests", and the script stopped as if the admin's password were wrong. It now waits as long as Hatchet says and tries again, for up to two minutes, and says so. The message about a wrong password appears only when Hatchet says that the email or password is wrong.
+### Upgrading from 0.13.0
+
+- New setting, optional: `KARTA_STORAGE_MAX_BYTES`. Take the new `deploy/compose/compose.app.yaml`, which passes it on. Without it nothing changes.
+- Upgrade `karta-app` and the worker together: the job that makes a layer from others has a new field.
+
+### Added
+
+- **A storage limit for a whole installation** (D-263). `KARTA_STORAGE_MAX_BYTES` is the most that everyone together may store, admins too. It counts what the limit per person counts: the files people sent, and layers made from other layers. Tables, tiles and exports made from them don't count. When it is reached, every new file is refused with `409 installation_storage_limit`, and the message says that the installation is full; what is there stays, and deleting files makes room. Unset by default.
+- **What an installation stores, in numbers** (D-263). `/api/metrics` has `karta_storage_counted_bytes` and `karta_storage_limit_bytes` (exact), `karta_database_size_bytes` (exact) and `karta_storage_objects_bytes` (an estimate from the records). Admins see the same on the dashboard, in a new Storage card. Where people add files, they see what the installation uses, when it has a limit. `GET /api/me/storage` answers `installation` there, and leaves it out where there is no such limit.
+
+### Changed
+
+- The dashboard's **Storage used** figure for admins is now the Storage card, which says what each of its numbers is (D-263). `GET /api/stats`, an internal operation, no longer answers `storageBytes`.
 
 ## [0.13.0] - 2026-12-30
 
@@ -23,14 +36,9 @@ Layers from rasters, recipes to share, custom tools, and files that no layer use
 - **Take the new files in `deploy/` and `scripts/`.** The Compose files for `karta-app` and the worker pass the new settings on. `karta-app` now gets `KARTA_BUILD_GRACE_PERIOD` too: if you set it for the worker, the same time holds for the earlier files above. `scripts/db-setup.sh` and `deploy/hatchet/create-token.sh` have new options and work as before without them.
 - New settings, all optional: `KARTA_RECIPE_MAX_PIXELS` (250,000,000), `KARTA_UNUSED_UPLOAD_DAYS` (none: files that no layer uses stay) and `KARTA_ADMIN_PASSWORD_TEMPORARY` (false). For custom tools: `KARTA_TOOLS` (none), the same on every worker, and `KARTA_TOOL_MAX_BYTES` (2 GiB).
 - Without custom tools, nothing new runs on your server.
-- New setting, optional: `KARTA_UNUSED_UPLOAD_DAYS`. Take the new `deploy/compose/compose.app.yaml`, which passes it on.
-- The first start also runs migration 0072, which adds a column to the users. `deploy/compose/compose.app.yaml` passes one more optional setting on, `KARTA_ADMIN_PASSWORD_TEMPORARY`.
-- New setting, optional: `KARTA_STORAGE_MAX_BYTES`, passed on by the same file. Without it nothing changes.
 
 ### Added
 
-- **A storage limit for a whole installation** (D-263). `KARTA_STORAGE_MAX_BYTES` is the most that everyone together may store, admins too. It counts what the limit per person counts: the files people sent, and layers made from other layers. Tables, tiles and exports made from them don't count. When it is reached, every new file is refused with `409 installation_storage_limit`, and the message says that the installation is full; what is there stays, and deleting files makes room. Unset by default.
-- **What an installation stores, in numbers** (D-263). `/api/metrics` has `karta_storage_counted_bytes` and `karta_storage_limit_bytes` (exact), `karta_database_size_bytes` (exact) and `karta_storage_objects_bytes` (an estimate from the records). Admins see the same on the dashboard, in a new Storage card. Where people add files, they see what the installation uses, when it has a limit. `GET /api/me/storage` answers `installation` there.
 - **Start a recipe from a raster of values,** such as heights (D-261). **Steepness** works out how steep the ground is. **Areas or lines by value** turns the raster into areas between the values you choose, or into lines at them. "Land under 10 degrees" is these two steps and a filter. The edges of such areas follow the cells of the raster, like steps.
 - **Numbers from a raster:** add the average, lowest, highest or sum of a raster's cells to each area of a layer, from its values or its steepness (D-261). Karta reads the file you uploaded, not the map tiles, so that slopes are right away from the equator too.
 - **Recipes as files** (D-262). **Save as a file…** on a layer made from others, and **Open a file** under **From other layers**, in the same Karta or another. You choose a layer for each one that the recipe needs. The file has no data, but it has titles, field names and the values of conditions.
