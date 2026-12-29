@@ -14,7 +14,7 @@ This is the first version. Its address and its tools may still change.
 | Read the layers, fields and rows that you may read | See more than you |
 | Write styles, and upload files | Delete anything |
 | Make, change and check private maps | Make anything public, or share it |
-| Copy a public map and work on the copy | Change a map or a style that visitors see |
+| Copy a public map and work on the copy | Change a public map, or a style of a layer that is public or on such a map |
 | | Manage people, teams, permissions or keys |
 
 A map with a map key counts as seen by visitors too. You make the finished map public yourself, in the panel.

@@ -410,10 +410,24 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
       expect(await use(client, "save_style", changeStyle)).toMatchObject({
         error: "style_is_public",
       });
+      // One that the map doesn't show, but /ogc gives to anyone.
+      const { style: other } = await use(client, "save_style", {
+        layerId,
+        name: "Not shown",
+        spec: DOTS,
+      });
+      const changeOther = { layerId, styleId: other.id, spec: DOTS };
+      expect((await use(client, "save_style", changeOther)).error).toBe("style_is_public");
       const copy = await use(client, "create_map", { copyOf: mapId });
       expect(copy).toMatchObject({ visibility: "private", layers: [{ styleId: style.id }] });
       expect(copy.id).not.toBe(mapId);
       expect(await use(client, "get_map", { mapId })).toMatchObject({ title: "Open" });
+
+      await sql("update karta.maps set visibility = 'private' where id = $1", [mapId]);
+      expect((await use(client, "save_style", changeOther)).style.id).toBe(other.id);
+      await sql("update karta.layers set visibility = 'public' where id = $1", [layerId]);
+      expect((await use(client, "save_style", changeOther)).error).toBe("style_is_public");
+      await sql("update karta.layers set visibility = 'private' where id = $1", [layerId]);
     });
 
     it("tells a layer that is hidden from one that doesn't exist", async () => {

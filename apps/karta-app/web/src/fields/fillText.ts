@@ -3,7 +3,7 @@
  * a value is only ever text: its marks are escaped, and in an address it is encoded, so
  * that data can neither look like the author's words nor lead where they didn't.
  */
-import { safeAddress } from "@karta/job-types/map-page";
+import { addressHere, safeAddress } from "@karta/job-types/map-page";
 import { type FieldView, formatLine } from "./format.ts";
 
 const FIELD = /\{([^{}]+)\}/g;
@@ -33,7 +33,8 @@ export function fillText(
     if (/\]\(\s*<?$/.test(before) || /^\s{0,3}\[[^\]]+\]:\s*<?$/.test(before)) {
       const end = text[at + name.length + 2];
       if (end === undefined || /[)>\s]/.test(end)) {
-        const address = safeAddress(String(value).trim());
+        // Only the author's own links stay on this site or change the map's filters.
+        const address = addressHere(String(value)) ? null : safeAddress(String(value).trim());
         return address ? encodeAll(encodeURI(decode(address))) : "";
       }
     }
