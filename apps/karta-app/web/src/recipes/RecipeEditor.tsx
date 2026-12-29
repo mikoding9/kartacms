@@ -388,13 +388,11 @@ function StepCard({
             id={headingId}
             data-handle={step.id}
             tabIndex={-1}
-            className="flex items-center gap-2 rounded text-sm font-medium text-neutral-900 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+            className="rounded text-sm font-medium break-words text-neutral-900 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
           >
             <span className="sr-only">Step {number}: </span>
-            <span className="min-w-0 break-words">
-              {step.tool === "custom" ? labelOf(step, manifests) : <StepName tool={step.tool} />}
-            </span>
-            <Icon className="size-4 shrink-0 text-neutral-500" aria-hidden />
+            {step.tool === "custom" ? labelOf(step, manifests) : <StepName tool={step.tool} />}
+            <Icon className="mx-2 hidden size-4 align-[-0.2em] text-neutral-500 sm:inline" aria-hidden />
             {step.tool === "custom" && <Badge>Experimental</Badge>}
           </h3>
           {help && <p className="text-xs break-words text-neutral-600">{help}</p>}
@@ -636,6 +634,11 @@ function ContourFields({
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 sm:grid-cols-2">
         <SelectField
           label="Make"
+          description={
+            step.as === "areas"
+              ? "Their edges follow the cells of the raster, like steps. Areas that don't touch are features of their own."
+              : "They run smoothly between the cells."
+          }
           value={step.as}
           options={[
             { value: "areas", label: "Areas between values" },
@@ -669,7 +672,7 @@ function ContourFields({
           description={
             <>
               From low to high, with commas.
-              {step.as === "areas" && " One value makes two kinds of area: below it and above it."}
+              {step.as === "areas" && " One value gives two parts: below it, and from it up."}
               {range && <span className="block">{range}</span>}
             </>
           }

@@ -128,7 +128,6 @@ describe("Made from (D-253)", () => {
           image: null,
           params: { technology: "solar" },
           inputs: {
-            landcover: "00000000-0000-4000-8000-000000000001",
             regions_2: FLOODS.id,
             excluded_areas: null,
           },
@@ -142,7 +141,6 @@ describe("Made from (D-253)", () => {
     await userEvent.click(
       within(section).getByRole("button", { name: "Step 1: available-land 0.1.0" }),
     );
-    expect(section).toHaveTextContent("landcoverA layer you can't open");
     expect(section).toHaveTextContent("regions_2Flood zones");
     expect(section).toHaveTextContent("excluded_areasNot given");
     expect(section).toHaveTextContent("technologysolar");
@@ -150,6 +148,28 @@ describe("Made from (D-253)", () => {
     expect(section).toHaveTextContent("classes20, 30");
     expect(section).toHaveTextContent("exactNo");
     expect(within(section).getByText("<b>See</b> [this](https://example.org)")).toBeInTheDocument();
+  });
+
+  it("names only the tool and its version when a layer is hidden", async () => {
+    const hidden = "00000000-0000-4000-8000-000000000001";
+    withRecipe({
+      sources: [{ id: hidden, title: null, readable: false, current: true }],
+      usedTools: [
+        {
+          step: 1,
+          name: "available-land",
+          version: "0.1.0",
+          image: null,
+          params: {},
+          inputs: { landcover: hidden },
+          used: {},
+          notes: [],
+        },
+      ],
+    });
+    const section = await madeFrom();
+    expect(section).toHaveTextContent("Step 1: available-land 0.1.0");
+    expect(within(section).queryByRole("button", { name: /^Step 1/ })).not.toBeInTheDocument();
   });
 
   it("saves the recipe as a file with names for its layers", async () => {

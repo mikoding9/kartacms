@@ -44,6 +44,7 @@ export interface UsedTool {
   name: string;
   version: string;
   image: string | null;
+  /** Empty, as are `used` and `notes`, for who can't open every layer of the recipe. */
   params: Record<string, unknown>;
   /** The layer of each input but the first; null: not given. */
   inputs: Record<string, string | null>;

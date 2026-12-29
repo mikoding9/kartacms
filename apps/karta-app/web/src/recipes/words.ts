@@ -116,8 +116,8 @@ interface Words {
 /** The fields that contours make, which nobody has named. */
 export const LEVEL_TITLES: [string, string][] = [
   ["level", "The value of the line"],
-  ["level_min", "Everything in the area is above this"],
-  ["level_max", "Everything in the area is below this"],
+  ["level_min", "Every value in the area is this or more"],
+  ["level_max", "Every value in the area is below this"],
 ];
 
 type Join = Extract<RecipeStep, { tool: "join" }>;

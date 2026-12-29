@@ -333,7 +333,12 @@ function RecipeDetails({
         </div>
       )}
       {data.usedTools?.map((tool) => (
-        <ToolReport key={tool.step} tool={tool} nameOf={words.nameOf} />
+        <ToolReport
+          key={tool.step}
+          tool={tool}
+          nameOf={words.nameOf}
+          whole={sources.every((source) => source.readable)}
+        />
       ))}
       {children}
     </div>
@@ -341,24 +346,30 @@ function RecipeDetails({
 }
 
 /** What a tool was given and said, folded. All of it is text from outside, shown as text. */
-function ToolReport({ tool, nameOf }: { tool: UsedTool; nameOf: (id: string) => string }) {
+function ToolReport({
+  tool,
+  nameOf,
+  whole,
+}: {
+  tool: UsedTool;
+  nameOf: (id: string) => string;
+  /** False when a layer is hidden from the reader: the server then leaves out what it said. */
+  whole: boolean;
+}) {
   const { step, name, version, image, inputs, params, used, notes } = tool;
   const given = [
-    ...Object.entries(inputs).map(([key, id]) => [
-      key,
-      id === null ? "Not given" : nameOf(id).replace(/^a layer you/, "A layer you"),
-    ]),
+    ...Object.entries(inputs).map(([key, id]) => [key, id === null ? "Not given" : nameOf(id)]),
     ...Object.entries(params).map(([key, value]) => [key, valueText(value)]),
   ];
   const reported = Object.entries(used).map(([key, value]) => [key, valueText(value)]);
+  const title = (
+    <span className="min-w-0 break-words">
+      Step {step}: {name} {version}
+    </span>
+  );
+  if (!whole) return <p className="text-neutral-700">{title}</p>;
   return (
-    <Collapsible
-      summary={
-        <span className="min-w-0 break-words">
-          Step {step}: {name} {version}
-        </span>
-      }
-    >
+    <Collapsible summary={title}>
       <div className="space-y-4 rounded-md border border-neutral-200 p-3">
         {given.length > 0 && (
           <div>
