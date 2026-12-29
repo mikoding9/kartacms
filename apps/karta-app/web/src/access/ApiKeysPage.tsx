@@ -22,7 +22,8 @@ import type {
 } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
-import { formatDate } from "../layers/shared.tsx";
+import { APP_NAME } from "../brand/name.ts";
+import { Card, formatDate } from "../layers/shared.tsx";
 import { relativeTime } from "../notifications/format.ts";
 import {
   Alert,
@@ -324,6 +325,7 @@ export function ApiKeysPage() {
         </div>
       )}
       {content}
+      <AgentText />
       <NewPersonalKeyDialog
         open={creating}
         onOpenChange={setCreating}
@@ -339,6 +341,23 @@ export function ApiKeysPage() {
         }}
       />
     </div>
+  );
+}
+
+/** What to tell an AI agent (D-244): where to begin. The key is not in it, so it goes separately. */
+function AgentText({ origin = window.location.origin }: { origin?: string }) {
+  return (
+    <Card
+      className="mt-6"
+      title="Give this to your agent"
+      description="An AI agent, such as Claude Code or Codex, can make a map for you. Make a personal key that reads and writes, and paste it when the agent asks. What the agent makes is private until a person shares it."
+    >
+      <CopyField
+        label="Text for your agent"
+        multiline
+        value={`Make a map with ${APP_NAME}. Start at ${origin}/llms.txt and follow the guide it links to. Ask me for the API key and for what the map should show.`}
+      />
+    </Card>
   );
 }
 
