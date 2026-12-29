@@ -21,8 +21,12 @@ Layers from rasters, recipes to share, and custom tools.
 - **Numbers from a raster:** add the average, lowest, highest or sum of a raster's cells to each area of a layer, from its values or its steepness (D-256). Karta reads the file you uploaded, not the map tiles, so that slopes are right away from the equator too.
 - **Recipes as files** (D-257). **Save as a file…** on a layer made from others, and **Open a file** under **From other layers**, in the same Karta or another. You choose a layer for each one that the recipe needs. The file has no data, but it has titles, field names and the values of conditions.
 - **Custom tools, experimental** (D-255). An operator can add calculations of their own as steps of a recipe. A tool runs in a container beside the worker, without internet and without Karta's passwords. **Settings › Tools** lists the installed ones for admins, and **Made from** shows what a tool was given and what it reported. How tools work can change in any release.
-- **The first custom tool, `available-land`:** how much land in each region could hold wind or solar parks, and how many megawatts at most. It is an upper limit, not a forecast, and its results for wind and solar can't be added. Each release has its image, and it is off unless you add it.
+- **The first custom tool, `available-land`:** how much land in each region could hold wind or solar parks, and how many megawatts at most. It is an upper limit, not a forecast, and its results for wind and solar can't be added. Each release has its image, and it is off unless you add it. Its code is under the MIT licence.
 - In the API, all **experimental**: the recipe steps `slope`, `contours`, `zonal` and `custom`, `GET /api/tools`, and `usedTools` in a layer's recipe. The MCP server has a new tool, `list_custom_tools`, and `make_layer` takes the new steps.
+
+### Changed
+
+- **Several messages at once are a stack.** The newest is in front, and closing it shows the one before. Point at the stack to see up to three. They used to stand above each other and could cover the buttons of an open window.
 
 ## [0.12.0] - 2026-12-29
 

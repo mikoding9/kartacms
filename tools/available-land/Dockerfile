@@ -11,7 +11,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* /usr/bin/pebble
 RUN useradd --system --uid 10010 --no-create-home karta
 WORKDIR /app
-COPY karta_tool.py available-land/tool.py ./
+COPY LICENSE karta_tool.py available-land/tool.py ./
 ENV KARTA_TOOL_HOST=0.0.0.0 \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1

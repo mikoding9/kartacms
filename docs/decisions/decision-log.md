@@ -2810,7 +2810,7 @@ Reason: a new part of the API is better after somebody has used it. With only `s
 - **`karta-app` never calls a tool.** The worker asks for the manifests at its start, every five minutes and before a run, and writes them to `karta.tools`. The API gives out no addresses.
 - **A tool that is gone** from the setting stops the recipes that use it (`tool_gone`). One whose manifest no longer fits stops them too (`tool_changed`). One that doesn't answer fails the run, as any error does. The layer keeps its data each time.
 - **Every worker needs the same `KARTA_TOOLS`.** Each writes down what it has. One without the setting would empty the list, and stop a recipe that it runs.
-- **The first tool** is `tools/available-land`: how much land in each region could hold wind or solar parks. A release publishes its image, and nothing starts it unless the operator adds it.
+- **The first tool** is `tools/available-land`: how much land in each region could hold wind or solar parks. A release publishes its image, and nothing starts it unless the operator adds it. It and `karta_tool.py` are under MIT, not AGPL-3.0, so that anyone can start a tool of their own from them.
 
 **Not done, and why:**
 - **A tool as a Hatchet worker.** Hatchet's token opens every job.

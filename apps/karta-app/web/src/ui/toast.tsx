@@ -1,9 +1,11 @@
 /**
  * The result of something the user did, e.g. "Saved." or "The basemap could
- * not be deleted" (Base UI Toast, D-140, D-142). The shell shows them in the
- * bottom-right corner. Errors stay until dismissed and are announced at once;
- * the others go by themselves after a while, paused while hovered. One manager
- * for the app, so `toast.*` works from anywhere, not only inside React.
+ * not be deleted" (Base UI Toast, D-140, D-142). The shell shows them at the
+ * bottom centre. Errors stay until dismissed and are announced at once;
+ * the others go by themselves after a while, paused while hovered. Several at
+ * once are a stack: the newest in front, the older ones showing their edge
+ * behind it. Hovering or focusing it spreads them out. One manager for the
+ * app, so `toast.*` works from anywhere, not only inside React.
  *
  * Inline alerts remain for what is not the result of an action: a page that
  * could not load, an error beside a field in an open form, a standing warning.
@@ -68,15 +70,37 @@ const toneOf = (type: string | undefined): ToastTone =>
 
 export function Toaster() {
   return (
-    <Toast.Provider toastManager={manager} timeout={TOAST_MS} limit={4}>
+    <Toast.Provider toastManager={manager} timeout={TOAST_MS} limit={3}>
       <Toast.Portal>
-        <Toast.Viewport className="fixed bottom-4 left-1/2 z-50 flex w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2 outline-none">
+        <Toast.Viewport className="fixed bottom-4 left-1/2 z-50 w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 outline-none">
           <ToastList />
         </Toast.Viewport>
       </Toast.Portal>
     </Toast.Provider>
   );
 }
+
+/**
+ * The stack, after Base UI's example. Each toast lies at the bottom of the
+ * viewport; its index (0 is the newest) moves it up a little and makes it
+ * smaller. Spread out, each one stands above those before it.
+ */
+const STACK = [
+  "[--gap:0.5rem] [--peek:0.625rem]",
+  "[--scale:calc(max(0,1-var(--toast-index)*0.06))]",
+  "[--height:var(--toast-frontmost-height,var(--toast-height))]",
+  "[--spread:calc(var(--toast-swipe-movement-y)-var(--toast-offset-y)-var(--toast-index)*var(--gap))]",
+  "[--stacked:calc(var(--toast-swipe-movement-y)-var(--toast-index)*var(--peek)-(1-var(--scale))*var(--height))]",
+  "absolute inset-x-0 bottom-0 z-[calc(1000-var(--toast-index))] origin-bottom",
+  "h-(--height) data-expanded:h-(--toast-height)",
+  "[transform:translate(var(--toast-swipe-movement-x),var(--stacked))_scale(var(--scale))]",
+  "data-expanded:[transform:translate(var(--toast-swipe-movement-x),var(--spread))]",
+  // The space between two toasts belongs to the stack, so it stays spread out.
+  "after:absolute after:inset-x-0 after:top-full after:h-[calc(var(--gap)+1px)] after:content-['']",
+  "[transition:transform_0.4s_cubic-bezier(0.22,1,0.36,1),opacity_0.3s,height_0.15s] motion-reduce:transition-none",
+  "data-limited:opacity-0 data-ending-style:opacity-0 data-starting-style:opacity-0",
+  "data-starting-style:[transform:translateY(100%)]",
+].join(" ");
 
 function ToastList() {
   const { toasts } = Toast.useToastManager();
@@ -86,17 +110,11 @@ function ToastList() {
       <Toast.Root
         key={item.id}
         toast={item}
-        className={
-          "flex items-start gap-3 rounded-md border p-3 text-sm shadow-lg " +
-          "transition-[opacity,translate] duration-200 motion-reduce:transition-none " +
-          "data-ending-style:opacity-0 data-starting-style:translate-y-2 data-starting-style:opacity-0 " +
-          "data-limited:hidden " +
-          className
-        }
+        className={`${STACK} rounded-md border text-sm shadow-lg select-none ${className}`}
       >
-        <Toast.Content className="flex flex-1 items-start gap-2.5">
+        <Toast.Content className="flex items-start gap-2.5 overflow-hidden p-3 transition-opacity duration-200 data-behind:opacity-0 data-expanded:opacity-100 motion-reduce:transition-none">
           <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <div className="flex-1">
+          <div className="min-w-0 flex-1 wrap-anywhere">
             {item.title !== undefined && <Toast.Title render={<p />} className="font-medium" />}
             <Toast.Description
               render={<div />}

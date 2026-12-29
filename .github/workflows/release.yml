@@ -88,7 +88,7 @@ jobs:
             file: tools/available-land/Dockerfile
             target: ""
             description: "Experimental custom tool for kartaCMS: available land for wind or solar"
-            licenses: AGPL-3.0-only AND MIT
+            licenses: MIT
           - arch: amd64
             runner: ubuntu-24.04
           - arch: arm64
@@ -297,7 +297,7 @@ jobs:
             licenses: AGPL-3.0-only
           - image: karta-tool-available-land
             description: "Experimental custom tool for kartaCMS: available land for wind or solar"
-            licenses: AGPL-3.0-only AND MIT
+            licenses: MIT
     env:
       IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.image }}
       VERSION: ${{ needs.check.outputs.version }}

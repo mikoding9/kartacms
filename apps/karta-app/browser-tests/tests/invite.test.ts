@@ -20,7 +20,8 @@ test("invite a viewer, who sees only what their team may read", async ({ page, a
     await form.getByRole("radio", { name: "Viewer" }).check();
     await form.getByRole("combobox", { name: "Teams" }).fill(team.name);
     await page.getByRole("option", { name: team.name }).click();
-    await form.getByRole("button", { name: "Add user" }).click();
+    // By keyboard: a message about another test's job may lie over the button.
+    await form.getByRole("button", { name: "Add user" }).press("Enter");
     const done = page.getByRole("dialog", { name: `Invite link for ${name}` });
     return done.getByRole("textbox", { name: "Invite link" }).inputValue();
   });

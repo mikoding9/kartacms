@@ -3,8 +3,10 @@
 A custom tool is your own calculation as a step of a kartaCMS recipe: Karta sends it layers and parameters, it gives back one new layer. It runs in a container of its own, without internet and without Karta's passwords. **This is experimental: how tools work can change in any release.**
 
 - [`available-land/`](available-land/README.md): the first sample, for energy modelling.
-- [`karta_tool.py`](karta_tool.py): one file that makes a Python script a tool. Copy it beside yours. MIT licence, only Python's standard library, Python 3.11 or newer.
+- [`karta_tool.py`](karta_tool.py): one file that makes a Python script a tool. Copy it beside yours. It needs only Python's standard library, and Python 3.11 or newer.
 - [The manifest and the protocol](../packages/schemas/tools/README.md), for tools in other languages.
+
+Everything in this folder is under the [MIT licence](LICENSE), so you can start your own tool from it and choose its licence yourself.
 
 ## Making one
 

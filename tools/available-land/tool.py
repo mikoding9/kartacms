@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Available land and installable capacity for each region (a custom tool, experimental).
 
 Counts the cells of a land cover map where wind or solar parks may stand: an allowed class,
