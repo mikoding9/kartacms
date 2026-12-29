@@ -12,7 +12,9 @@ import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError, notThere } from "../errors.js";
+import type { JobUser } from "../jobs/access.js";
 import type { DbOrTx } from "../jobs/service.js";
+import { lastErrorOf, seesScheduleWordsSql, withoutToolWords } from "../jobs/tool-words.js";
 import { HostLimiter } from "../net/limiter.js";
 import { isAllowedHeaderName, isAllowedHeaderValue } from "../net/safe-fetch.js";
 import { type Downloader, OutboundError } from "../net/types.js";
@@ -70,7 +72,7 @@ export interface ScheduleFailure {
 
 export interface ScheduleService {
   /** The route's guard has checked that the caller manages the layer. */
-  get(layerId: string): Promise<ScheduleJson | null>;
+  get(layerId: string, user: JobUser): Promise<ScheduleJson | null>;
   /** Also drops a run that has not begun; refused while one is under way. */
   set(
     layerId: string,
@@ -82,7 +84,7 @@ export interface ScheduleService {
   /** "Reload now": a round takes it, on a replica that works in the background (D-185). */
   requestRun(layerId: string, user: CurrentUser): Promise<ScheduleJson>;
   /** Of the layers the person manages, those whose last run failed, newest first. */
-  failures(user: Pick<CurrentUser, "id" | "isAdmin">): Promise<ScheduleFailure[]>;
+  failures(user: Pick<CurrentUser, "id" | "isAdmin" | "key">): Promise<ScheduleFailure[]>;
 }
 
 /** Wanted or under way. */
@@ -160,7 +162,7 @@ export function createScheduleService(
     }
   }
 
-  async function json(tx: DbOrTx, row: ScheduleRow): Promise<ScheduleJson> {
+  async function json(tx: DbOrTx, row: ScheduleRow, user: JobUser): Promise<ScheduleJson> {
     const [person] = row.setBy
       ? await tx
           .select({ id: schema.users.id, name: schema.users.name })
@@ -182,7 +184,7 @@ export function createScheduleService(
       lastRunAt: row.lastRunAt,
       endedAt: now ? null : row.lastEndedAt,
       lastStatus: now ? "running" : row.lastStatus,
-      lastError: now ? null : row.lastError,
+      lastError: now ? null : await lastErrorOf(tx, row, user),
       failures: row.failures,
       jobId: row.runRequestedAt ? null : row.jobId,
       setBy: person ?? null,
@@ -238,9 +240,9 @@ export function createScheduleService(
   }
 
   return {
-    async get(layerId) {
+    async get(layerId, user) {
       const row = await find(db, layerId);
-      return row ? json(db, row) : null;
+      return row ? json(db, row, user) : null;
     },
 
     async set(layerId, input, user) {
@@ -356,7 +358,7 @@ export function createScheduleService(
             .onConflictDoUpdate({ target: schema.layerSchedules.layerId, set: values })
             .returning();
           if (!saved) throw new Error("Saving the schedule returned no row.");
-          return json(tx, saved);
+          return json(tx, saved, user);
         });
       } catch (e) {
         if (e instanceof ApiError) throw e;
@@ -390,7 +392,7 @@ export function createScheduleService(
       if (options.recipes && (await hasRecipe(db, layerId))) {
         await options.recipes.run(layerId, user);
         const row = await find(db, layerId);
-        if (row) return json(db, row);
+        if (row) return json(db, row, user);
       }
       const asked = await transact(db, async (tx) => {
         const { layer } = await assertManages(tx, user, layerId);
@@ -406,7 +408,7 @@ export function createScheduleService(
           .where(eq(schema.layerSchedules.layerId, layerId))
           .returning();
         if (!wanted) throw new Error("Asking for a run returned no row.");
-        return json(tx, wanted);
+        return json(tx, wanted, user);
       });
       options.wake?.();
       return asked;
@@ -419,6 +421,7 @@ export function createScheduleService(
           layer: { id: schema.layers.id, slug: schema.layers.slug, title: schema.layers.title },
           endedAt: s.lastEndedAt,
           error: s.lastError,
+          sees: seesScheduleWordsSql(user),
           failures: s.failures,
           enabled: s.enabled,
           jobId: s.jobId,
@@ -435,9 +438,16 @@ export function createScheduleService(
         )
         .orderBy(desc(s.lastEndedAt), desc(s.layerId))
         .limit(FAILURE_LIST_LIMIT);
-      return rows.flatMap(({ endedAt, enabled, ...rest }) =>
+      return rows.flatMap(({ endedAt, enabled, sees, error, ...rest }) =>
         endedAt
-          ? [{ ...rest, endedAt, stopped: isStopped({ enabled, failures: rest.failures }) }]
+          ? [
+              {
+                ...rest,
+                error: withoutToolWords(error, sees),
+                endedAt,
+                stopped: isStopped({ enabled, failures: rest.failures }),
+              },
+            ]
           : [],
       );
     },

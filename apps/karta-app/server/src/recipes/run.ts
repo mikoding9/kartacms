@@ -25,6 +25,9 @@ export const STOP_MESSAGES: Record<Stopped, string> = {
   source_gone: "This recipe has stopped: one of its source layers was deleted.",
   no_access:
     "This recipe has stopped: the person whose rights it uses can't use one of its source layers any more, or may not make this layer.",
+  tool_gone: "This recipe has stopped: a tool that it uses is no longer installed.",
+  tool_changed:
+    "This recipe has stopped: a tool that it uses has changed, and the recipe no longer fits it. Someone has to change the recipe.",
 };
 
 /** The recipe of a layer that the caller has locked. */
@@ -33,9 +36,29 @@ export async function recipeOf(tx: DbOrTx, layerId: string): Promise<RecipeRow |
   return row;
 }
 
+/**
+ * The first problem is in a step with a custom tool, which has another manifest than when it
+ * was last used.
+ */
+function toolChanged({ problems, tools }: Judged, { recipe, lastRun }: RecipeRow): boolean {
+  const number = problems[0]?.step;
+  const step = number ? recipe.steps[number - 1] : undefined;
+  if (step?.tool !== "custom" || typeof tools.usable.get(step.name) !== "object") return false;
+  const before = lastRun?.tools.find((tool) => tool.name === step.name);
+  return before !== undefined && before.manifest_hash !== tools.hashes.get(step.name);
+}
+
 /** Not in a job's own words: whoever manages the layer reads them, and may not open its sources. */
-function misfit({ problems }: Judged): ApiError {
+function misfit({ problems, tools }: Judged, { recipe }: RecipeRow): ApiError {
   const step = problems[0]?.step;
+  const custom = step ? recipe.steps[step - 1] : undefined;
+  if (custom?.tool === "custom" && typeof tools.usable.get(custom.name) !== "object") {
+    return new ApiError(
+      422,
+      "invalid_recipe",
+      `The tool of step ${step} of the recipe can't be used now. An admin can see why.`,
+    );
+  }
   return new ApiError(
     422,
     "invalid_recipe",
@@ -63,7 +86,10 @@ export async function recordRun(
   const { isAdmin } = await uploadRights(tx, { id: ownerId });
   const judged = await judge(tx, { id: ownerId, isAdmin }, recipe.recipe, { lock: true });
   if (judged.stop) return { stop: judged.stop };
-  if (judged.recipe === null) throw misfit(judged);
+  if (judged.recipe === null) {
+    if (toolChanged(judged, recipe)) return { stop: "tool_changed" };
+    throw misfit(judged, recipe);
+  }
   await checkReplace(tx, layerId, "vector", { ofRecipe: true });
   if (await madeTooOften(tx, layerId)) return { later: true };
   if (await mustWait(tx, storage, ownerId)) return { later: true };

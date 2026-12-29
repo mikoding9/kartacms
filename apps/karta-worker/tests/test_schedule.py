@@ -96,6 +96,7 @@ def test_the_cron_of_the_old_sweep_goes(monkeypatch: pytest.MonkeyPatch) -> None
         monkeypatch.setattr(app, name, MagicMock())
     monkeypatch.setattr(app, "grants", MagicMock())
     monkeypatch.setattr(app, "temp_files", MagicMock())
+    monkeypatch.setattr(app, "tool_registry", MagicMock())
     monkeypatch.setattr(app, "reconcile_schedules", reconcile)
     with pytest.raises(Started):
         app.main([])
