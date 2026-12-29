@@ -6,11 +6,12 @@ export function MarkdownText({
   text,
   className,
   breaks = false,
+  linksHere = false,
 }: { text: string; className?: string } & MarkdownOptions) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (ref.current) return showMarkdown(ref.current, text, undefined, { breaks });
-  }, [text, breaks]);
+    if (ref.current) return showMarkdown(ref.current, text, undefined, { breaks, linksHere });
+  }, [text, breaks, linksHere]);
   return (
     <div className={className}>
       <div ref={ref} />

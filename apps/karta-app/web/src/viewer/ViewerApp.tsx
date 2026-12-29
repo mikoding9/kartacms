@@ -1250,7 +1250,7 @@ function ViewerHeader({
               hidden={!descriptionOpen}
               className="mt-0.5 mb-2 max-h-40 overflow-y-auto text-sm text-neutral-700"
             >
-              <MarkdownText text={meta.description ?? ""} breaks />
+              <MarkdownText text={meta.description ?? ""} breaks linksHere />
             </div>
           </div>
         )}

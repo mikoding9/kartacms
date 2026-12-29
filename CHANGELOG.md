@@ -9,9 +9,19 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Added
 
 - **A guide for AI agents, on every server.** Give an agent your server's address and an API key: `/llms.txt` leads it to a guide with three complete examples, and to a description of only the calls that make a map, in less than 100 KB instead of the full 880. They need no sign-in and say nothing about what is on the server. The guide is on the website too (D-244).
+
 ### Changed
 
+- **Links in a map's texts can stay on your Karta:** `/m/storms` and `#filter=…` work in its description, text blocks and popup texts, where they were dropped. A button and a picture take a bare `#filter=…` too. It changes the filters of the map in place. Values of the data still link to full web addresses only.
+- The API description and the guides say how a program reads a private layer through a public map: `?map=<the map's slug>`.
+- `PATCH /api/maps/{id}` with `visibility` still answers 400, and now says where to send it.
+
+### Fixed
+
+- A GeoPackage with a true/false field that has a default loads. Its columns then get no defaults in Karta; the values are all there.
+- A legend writes limits that were worked out from the data as the style form does: 8.61, not 8.6099996566772. Which features are in which class stays the same.
 - Hatchet Lite 0.126.7 instead of 0.126.0. It updates its own database at the first start, in a few seconds, and keeps jobs that wait.
+- **A job that starts a second time isn't disturbed by its first run.** When a worker is silent for 30 seconds, its jobs start again elsewhere. If the first worker was only slow, it could end the new run's job, or delete its table or its export file. Now it changes nothing any more (D-246).
 
 ## [0.10.3] - 2026-12-28
 

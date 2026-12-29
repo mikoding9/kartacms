@@ -2535,6 +2535,7 @@ Reason: MapLibre has all of this; the form had one text in one place. Common cho
 - **A field's usage has `order`** beside `look`, `label` and `filter` ([D-229](#d-229)), an addition, so that the dialog says what goes when the field is removed.
 
 Reason: a glow, a railway, a border and a road beside a road are the first things people try with a second drawing.
+
 <a id="d-233"></a>
 **D-233. Class edges can be typed, any class's colour changed, a colour can run smoothly, and a chart can have its own colours. Extends [D-062](#d-062), [D-214](#d-214) and [D-229](#d-229).**
 - **"Own" is a third method for classes.** The edges are typed: 1 to 9 numbers that rise, so 2 to 10 classes. They start from the edges that are there, without those that repeat, and rounded to six digits where they were worked out. Edges outside the data are allowed, as the data may grow; equal ones are not. The form checks each while it is typed and says what is wrong at that one. The style gets them when the field is left or Enter is pressed, and only as a whole list in order: `1,23` on the way to `1,234` never counts. Save, of the style and of a map with its own, refuses while one is wrong, and shows it. Another method replaces typed edges, and the form says so. Another field keeps them.
@@ -2579,6 +2580,7 @@ Reason: typed edges, a smooth colour, more than twelve kinds, and colours for a 
 - **Known, and left so:** on a map with terrain a raised shape stands on the ground under it in steps, as MapLibre does it, and the legend says a raised shape's colour, not that its height means something.
 
 Reason: buildings with a height and density of points are among the first things people ask a map for, and the form is where they look.
+
 <a id="d-235"></a>
 **D-235. An API key that writes may set a map's thumbnail. Partly supersedes [D-172](#d-172) and [D-230](#d-230).**
 - **What opens:** `PUT /api/maps/{id}/thumbnail`, with a `write` key, for the maps its user may edit at that moment: their own private ones, and every map with an admin's key. A `read` key is refused.
@@ -2695,3 +2697,15 @@ Reason: the owner wants to know if people find the website, and which pages they
 - **A person publishes.** A key still makes nothing public ([D-172](#d-172)), and the guide says so.
 
 Reason: in our test of 0.10.1 an agent could make a map with a key, but learned the format of a style and of a page by trial, and the full description of the API is too long for it to read.
+
+<a id="d-246"></a>
+**D-246. Only a job's latest attempt writes to it. Refines [D-155](#d-155) and [D-100](#d-100).**
+
+- **What went wrong:** Hatchet gives a run to another worker after 30 seconds without a sign of life. Both runs have the same id, so the first one, when it woke up, still passed for the job's owner. It could fail or complete the job, mark the upload failed, drop the new table and delete the new export file.
+- **The attempt's number decides.** `attempts` is counted at each start, and each update of the job names it. The photo import did this already.
+- **An attempt deletes only what it made itself.** A loaded table's name and an export's key now hold the attempt's number, so a retried load gets a table with another name. The export's row gets the key when the export completes. No migration is needed.
+- **A table that an old attempt still holds** is left to the cleanup, as a replaced one is. The new attempt doesn't wait for it.
+- **One life-cycle in the worker** (`job_run.py`) instead of seven copies.
+- **Not covered:** the scheduled tasks. A second start of a cleanup makes a job of its own, and deleting twice does no harm.
+
+Reason: a job that a slow machine takes back could lose data that was already loaded.

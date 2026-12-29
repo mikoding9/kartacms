@@ -158,7 +158,7 @@ export function startPopup(content: HTMLElement, popup?: OpenPopup): () => void 
   }
   if (cut) place();
   for (const text of content.querySelectorAll<HTMLElement>(".karta-popup-text")) {
-    stops.push(showMarkdown(text, text.textContent ?? "", place));
+    stops.push(showMarkdown(text, text.textContent ?? "", place, { linksHere: true }));
   }
   const stop = () => {
     for (const end of stops) end();
