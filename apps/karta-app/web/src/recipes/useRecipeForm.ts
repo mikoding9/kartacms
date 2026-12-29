@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "../api/client.ts";
 import { type RecipeLayers, useRecipeCheck } from "./api.ts";
 import { fieldsOf, type RecipeDraft, readDraft, toolOf } from "./draft.ts";
-import { cutTitle, describeRecipe, HIDDEN_LAYER, suggestTitle } from "./words.ts";
+import { cutTitle, describeRecipe, HIDDEN_LAYER, LEVEL_TITLES, suggestTitle } from "./words.ts";
 
 export function useRecipeForm(
   first: RecipeDraft,
@@ -86,9 +86,14 @@ export function useRecipeForm(
       shape: check?.steps.at(-1) ?? read.result,
       sourceFields: source ? fieldsOf(source) : [],
       fieldTitles: new Map(
-        draft.steps
-          .flatMap((step) => toolOf(manifests, step.name)?.output.fields ?? [])
-          .map((field) => [field.name, field.title]),
+        draft.steps.flatMap((step): [string, string | undefined][] =>
+          step.tool === "contours"
+            ? LEVEL_TITLES
+            : (toolOf(manifests, step.name)?.output.fields ?? []).map(({ name, title }) => [
+                name,
+                title,
+              ]),
+        ),
       ),
       checking,
     },

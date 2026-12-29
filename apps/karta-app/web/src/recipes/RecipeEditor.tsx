@@ -59,7 +59,7 @@ import {
   usesWhere,
 } from "./draft.ts";
 import { layerOptions } from "./layerOptions.ts";
-import { StepPicker, Term, TOOL_ICON } from "./StepPicker.tsx";
+import { StepName, StepPicker, TOOL_ICON } from "./StepPicker.tsx";
 import { LabelledNumber, ToolForm } from "./ToolForm.tsx";
 import { TOOLS, type Tool } from "./words.ts";
 
@@ -392,8 +392,7 @@ function StepCard({
           >
             <span className="sr-only">Step {number}: </span>
             <span className="min-w-0 break-words">
-              {labelOf(step, manifests)}
-              <Term tool={step.tool} />
+              {step.tool === "custom" ? labelOf(step, manifests) : <StepName tool={step.tool} />}
             </span>
             <Icon className="size-4 shrink-0 text-neutral-500" aria-hidden />
             {step.tool === "custom" && <Badge>Experimental</Badge>}
@@ -419,7 +418,7 @@ function StepCard({
       <div className="mt-3 space-y-3 sm:pl-9">
         {step.tool === "slope" && (
           <SelectField
-            label="In"
+            label="Measured in"
             className="max-w-xs"
             value={step.percent ? "percent" : "degree"}
             options={SLOPE_UNITS}

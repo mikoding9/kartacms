@@ -33,11 +33,18 @@ export const TOOL_ICON: Record<Tool, IconType> = {
   custom: LuWrench,
 };
 
-/** What GIS calls the step, where Karta says it plainer. */
-export const Term = ({ tool }: { tool: Tool }) =>
-  TOOLS[tool].term && (
-    <span className="text-xs font-normal text-neutral-500"> ({TOOLS[tool].term})</span>
+/** The step's name, and what GIS calls it where Karta says it plainer. */
+export const StepName = ({ tool }: { tool: Tool }) => {
+  const { label, term } = TOOLS[tool];
+  return term ? (
+    <>
+      {label}{" "}
+      <span className="ml-0.5 font-sans text-xs font-normal text-neutral-500">({term})</span>
+    </>
+  ) : (
+    label
   );
+};
 
 export function StepPicker({
   steps,
@@ -77,14 +84,12 @@ export function StepPicker({
       <ul ref={list} className="grid gap-1 sm:grid-cols-2">
         {steps.map((tool) => (
           <Choice key={tool} tool={tool} help={TOOLS[tool].help} onPick={() => onPick(tool)}>
-            {TOOLS[tool].label}
-            <Term tool={tool} />
+            <StepName tool={tool} />
           </Choice>
         ))}
         {tools.map(({ name, title, description }) => (
           <Choice key={name} tool="custom" help={description} onPick={() => onPick("custom", name)}>
-            <span className="mr-2 break-words">{title}</span>
-            <Badge>Experimental</Badge>
+            <span className="break-words">{title}</span> <Badge>Experimental</Badge>
           </Choice>
         ))}
       </ul>

@@ -30,7 +30,7 @@ export function ToolsPage() {
       <PageHeader
         title="Tools"
         badges={<Badge>Experimental</Badge>}
-        description="Steps of your own for making a layer from other layers. Whoever runs the server installs them."
+        description="Extra steps for making a layer from other layers. Whoever runs the server installs them."
       />
       {error ? (
         <Alert title="The tools could not be loaded">{error.message}</Alert>
@@ -72,7 +72,7 @@ function ToolRow({ tool }: { tool: InstalledTool }) {
       {description && <p className="break-words text-neutral-600">{description}</p>}
       {state !== "ok" && message && <p className="break-words text-neutral-900">{message}</p>}
       <p className="text-xs break-words text-neutral-500">
-        <span className="font-mono">{name}</span>
+        {title && <span className="font-mono">{name}</span>}
         {version && ` · version ${version}`}
         {state !== "ok" && seenAt && (
           <>

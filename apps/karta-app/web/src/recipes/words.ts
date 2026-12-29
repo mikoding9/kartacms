@@ -113,6 +113,13 @@ interface Words {
   withRules?: boolean;
 }
 
+/** The fields that contours make, which nobody has named. */
+export const LEVEL_TITLES: [string, string][] = [
+  ["level", "The value of the line"],
+  ["level_min", "Everything in the area is above this"],
+  ["level_max", "Everything in the area is below this"],
+];
+
 type Join = Extract<RecipeStep, { tool: "join" }>;
 
 /** What a join adds: "the name of the Districts feature around each". */

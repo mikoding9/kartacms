@@ -158,7 +158,7 @@ export const installed = (overrides: Partial<InstalledTool> = {}): InstalledTool
 });
 
 export const LAYERS: Layer[] = [SCHOOLS, FLOODS, DISTRICTS];
-export const BY_ID = new Map(LAYERS.map((layer) => [layer.id, layer]));
+export const BY_ID = new Map([...LAYERS, ...RASTERS].map((layer) => [layer.id, layer]));
 
 /** A layer made from the three by RECIPE. */
 export const MADE: Layer = {

@@ -1,4 +1,5 @@
 /** The layer page of a made layer and of its sources (D-253). */
+import { readRecipeFile } from "@karta/job-types/recipe-file";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +8,7 @@ import { LayerDetailPage, type LayerTab } from "../layers/LayerDetailPage.tsx";
 import { findToast, renderAt, type StubRoutes, stubFetch, UNMANAGED } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import type { LayerRecipe } from "./api.ts";
-import { FLOODS, layerRecipe, MADE, madeSchedule, SCHOOLS } from "./fixtures.ts";
+import { FLOODS, LAYERS, layerRecipe, MADE, madeSchedule, SCHOOLS } from "./fixtures.ts";
 
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
@@ -105,6 +106,8 @@ describe("Made from (D-253)", () => {
     ["row_rule", /has a row rule now/, /ask an admin to take the rule off/],
     ["source_gone", /was deleted/, /use another layer, or keep the layer as it is/],
     ["no_access", /can no longer export/, /Someone who can export them can press Run now/],
+    ["tool_gone", /isn't installed any more/, /do without it, or ask whoever runs/],
+    ["tool_changed", /doesn't fit it any more/, /fill in the step of that tool again/],
   ] as const)("says why it stopped (%s) and what to do", async (stopped, why, what) => {
     withRecipe({ stopped, current: false });
     const section = await madeFrom();
@@ -113,6 +116,93 @@ describe("Made from (D-253)", () => {
     expect(section).toHaveTextContent(what);
     expect(section).toHaveTextContent("The layer keeps the data it has.");
     expect(section).not.toHaveTextContent("made again by itself, at most");
+  });
+
+  it("tells what a tool was given and reported, folded, and as text only", async () => {
+    withRecipe({
+      usedTools: [
+        {
+          step: 1,
+          name: "available-land",
+          version: "0.1.0",
+          image: null,
+          params: { technology: "solar" },
+          inputs: {
+            landcover: "00000000-0000-4000-8000-000000000001",
+            regions_2: FLOODS.id,
+            excluded_areas: null,
+          },
+          used: { mw_per_km2: 4.6, classes: [20, 30], exact: false },
+          notes: ["<b>See</b> [this](https://example.org)"],
+        },
+      ],
+    });
+    const section = await madeFrom();
+    expect(section).not.toHaveTextContent("Reported by the tool");
+    await userEvent.click(
+      within(section).getByRole("button", { name: "Step 1: available-land 0.1.0" }),
+    );
+    expect(section).toHaveTextContent("landcoverA layer you can't open");
+    expect(section).toHaveTextContent("regions_2Flood zones");
+    expect(section).toHaveTextContent("excluded_areasNot given");
+    expect(section).toHaveTextContent("technologysolar");
+    expect(section).toHaveTextContent("Reported by the tool");
+    expect(section).toHaveTextContent("classes20, 30");
+    expect(section).toHaveTextContent("exactNo");
+    expect(within(section).getByText("<b>See</b> [this](https://example.org)")).toBeInTheDocument();
+  });
+
+  it("saves the recipe as a file with names for its layers", async () => {
+    let saved: Blob | undefined;
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, {
+        createObjectURL: (blob: Blob) => {
+          saved = blob;
+          return "blob:x";
+        },
+        revokeObjectURL: () => {},
+      }),
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    withRecipe(
+      {},
+      {
+        "GET /api/layers": { body: { layers: LAYERS } },
+        "GET /api/tools": { body: { tools: [] } },
+      },
+    );
+    await madeFrom();
+    await menu("Save as a file…");
+    expect(await screen.findByText(/The file does tell the titles of the layers/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Save file" }));
+    expect(click).toHaveBeenCalledOnce();
+    const text = (await saved?.text()) ?? "";
+    expect(text).not.toContain(SCHOOLS.id);
+    const { file } = readRecipeFile(text);
+    expect(file?.title).toBe(MADE.title);
+    expect(
+      file?.layers.map((item) => [item.title, item.fields.map((field) => field.name)]),
+    ).toEqual([
+      ["Schools", []],
+      ["Flood zones", []],
+      ["Districts", ["name"]],
+    ]);
+    click.mockRestore();
+  });
+
+  it("doesn't save a recipe with a layer that the reader can't export", async () => {
+    withRecipe(
+      {},
+      {
+        "GET /api/layers": { body: { layers: [SCHOOLS] } },
+        "GET /api/tools": { body: { tools: [] } },
+      },
+    );
+    await madeFrom();
+    await menu("Save as a file…");
+    expect(await screen.findByText(/Only someone who may export every layer/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save file" })).toBeDisabled();
   });
 
   it("doesn't name a source that can't be opened, and says which was deleted", async () => {

@@ -102,12 +102,12 @@ export function ToolForm({
         <Collapsible
           defaultOpen={optional.some(([name]) => step.params[name] !== undefined)}
           summary={
-            <>
+            <span>
               {required.size > 0 ? "More settings" : "Settings"}
               {optional.some(([name]) => errors.params?.[name]) && (
                 <span className="font-normal text-red-600">, with a mistake</span>
               )}
-            </>
+            </span>
           }
           className="text-sm"
         >
@@ -207,7 +207,7 @@ function ParamField({
     </Lines>
   );
   const shared = { label, error, className: "max-w-xl" };
-  const whenEmpty = preset !== undefined && `Left empty: ${preset}.`;
+  const byDefault = preset !== undefined && `Default: ${preset}.`;
 
   const names = fieldParam(param);
   if (names) {
@@ -253,7 +253,7 @@ function ParamField({
       return (
         <MultiSelectField
           {...shared}
-          description={about(whenEmpty)}
+          description={about(byDefault)}
           value={chosen.map((item) => String(list.indexOf(item)))}
           max={param.maxItems}
           placeholder={preset ?? "Choose"}
@@ -312,7 +312,7 @@ function ParamField({
     return (
       <LabelledNumber
         {...shared}
-        description={about(whenEmpty)}
+        description={about(byDefault)}
         value={typeof value === "number" ? value : null}
         placeholder={preset}
         min={param.minimum}
@@ -328,7 +328,7 @@ function ParamField({
     return param.items.type === "string" ? (
       <TextArea
         {...shared}
-        description={about(whenEmpty || "One on each line.")}
+        description={about(byDefault || "One on each line.")}
         value={text}
         placeholder={preset}
         onChange={(event) => set(event.target.value)}
@@ -336,7 +336,7 @@ function ParamField({
     ) : (
       <TextField
         {...shared}
-        description={about(whenEmpty || "With commas between them.")}
+        description={about(byDefault || "With commas between them.")}
         value={text}
         placeholder={preset}
         autoComplete="off"
@@ -348,7 +348,7 @@ function ParamField({
   return (
     <TextField
       {...shared}
-      description={about(whenEmpty)}
+      description={about(byDefault)}
       value={typeof value === "string" ? value : ""}
       placeholder={preset}
       autoComplete="off"

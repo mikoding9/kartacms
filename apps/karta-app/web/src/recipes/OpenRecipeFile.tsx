@@ -34,7 +34,11 @@ function rank(wanted: RecipeFileLayer, layer: Layer): number {
 /** "Areas with the fields risk and depth". */
 function about({ kind, geometryFamily, fields }: RecipeFileLayer): string {
   const what =
-    kind === "raster" ? "A raster" : geometryFamily ? FAMILY_LABEL[geometryFamily] : "Features";
+    kind === "raster"
+      ? "A raster of values"
+      : geometryFamily
+        ? FAMILY_LABEL[geometryFamily]
+        : "Features";
   if (fields.length === 0) return `${what}.`;
   const names = fields.map((field) => field.name).join(", ");
   return `${what} with the ${fields.length === 1 ? "field" : "fields"} ${names}.`;

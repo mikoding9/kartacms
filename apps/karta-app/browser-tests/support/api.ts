@@ -46,11 +46,23 @@ export class Api {
   }
 
   /** Uploads a GeoJSON file, as the panel does, and gives the layer made from it. */
-  async layer(data: object, title = unique("Layer")): Promise<Named> {
-    const body = Buffer.from(JSON.stringify(data));
-    const contentType = "application/geo+json";
+  layer(data: object, title = unique("Layer")): Promise<Named> {
+    return this.upload(Buffer.from(JSON.stringify(data)), "geojson", "application/geo+json", title);
+  }
+
+  /** The same with a GeoTIFF. */
+  raster(tiff: Buffer, title = unique("Raster")): Promise<Named> {
+    return this.upload(tiff, "tif", "image/tiff", title);
+  }
+
+  private async upload(
+    body: Buffer,
+    ending: string,
+    contentType: string,
+    title: string,
+  ): Promise<Named> {
     const sent = await this.call("POST", "/api/uploads", {
-      filename: `${title.toLowerCase().replaceAll(" ", "_")}.geojson`,
+      filename: `${title.toLowerCase().replaceAll(" ", "_")}.${ending}`,
       size: body.length,
       contentType,
     });

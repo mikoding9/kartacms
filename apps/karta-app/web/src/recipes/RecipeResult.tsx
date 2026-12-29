@@ -19,7 +19,7 @@ export function RecipeResult({
   shape: RecipeShape;
   /** The source's own: the others are marked as new. */
   sourceFields: readonly LayerAttribute[];
-  /** What a tool calls the fields it adds. */
+  /** What new fields mean, where a step can say it. */
   fieldTitles: ReadonlyMap<string, string | undefined>;
   checking: boolean;
 }) {
