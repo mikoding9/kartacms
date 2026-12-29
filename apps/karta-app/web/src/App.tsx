@@ -51,6 +51,10 @@ const EditRecipePage = lazy(() =>
   import("./recipes/pages.ts").then((m) => ({ default: m.EditRecipePage })),
 );
 
+const ToolsPage = lazy(() =>
+  import("./settings/ToolsPage.tsx").then((m) => ({ default: m.ToolsPage })),
+);
+
 /** The API reference brings Scalar; it loads only when someone opens it (D-108). */
 const ApiReferencePage = lazy(() => {
   zodWithoutEval();
@@ -209,6 +213,11 @@ export function App() {
                   <Route path="/settings/catalogue">
                     <AdminOnly>
                       <CataloguePage />
+                    </AdminOnly>
+                  </Route>
+                  <Route path="/settings/tools">
+                    <AdminOnly>
+                      <ToolsPage />
                     </AdminOnly>
                   </Route>
                   <Route path="/settings/webhooks">

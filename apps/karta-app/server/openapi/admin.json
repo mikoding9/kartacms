@@ -13595,7 +13595,7 @@
                       "type": "string"
                     },
                     "additionalProperties": {},
-                    "description": "The recipe: `{version: 1, source, steps}`. `source` is a layer's id. `steps` has at most 10, each working on the result of the one before:\n\n- `{tool: \"filter\", where}`: keeps the features that match. `where` is a row rule, as for permissions, here and below.\n- `{tool: \"buffer\", distance}`: the area within so many metres of each feature.\n- `{tool: \"clip\" | \"erase\", layer, where?}`: the part of each feature inside, or outside, the areas of another layer.\n- `{tool: \"select\", layer, where?, relation, distance?, keep: \"matching\" | \"others\"}`: keeps whole features by where they lie.\n- `{tool: \"join\", layer, where?, relation, distance?, take?: [{field, as}], stats?: [{op, field?, as}]}`: adds fields of one matching feature, and numbers over all matching ones.\n- `{tool: \"dissolve\", by: [field], stats?}`: merges the features with the same values.\n\n`relation` is `intersects`, `within`, `contains` or `near`, which needs `distance` in metres. `op` is `count`, `sum`, `avg`, `min` or `max`. `as` names the new field. A recipe uses at most 10 layers."
+                    "description": "The recipe: `{version: 1, source, steps}`. `source` is a layer's id. `steps` has at most 10, each working on the result of the one before:\n\n- `{tool: \"filter\", where}`: keeps the features that match. `where` is a row rule, as for permissions, here and below.\n- `{tool: \"buffer\", distance}`: the area within so many metres of each feature.\n- `{tool: \"clip\" | \"erase\", layer, where?}`: the part of each feature inside, or outside, the areas of another layer.\n- `{tool: \"select\", layer, where?, relation, distance?, keep: \"matching\" | \"others\"}`: keeps whole features by where they lie.\n- `{tool: \"join\", layer, where?, relation, distance?, take?: [{field, as}], stats?: [{op, field?, as}]}`: adds fields of one matching feature, and numbers over all matching ones.\n- `{tool: \"dissolve\", by: [field], stats?}`: merges the features with the same values.\n- `{tool: \"slope\", unit: \"degree\" | \"percent\"}`: the steepness of a raster of heights.\n- `{tool: \"contours\", interval | levels, as: \"lines\" | \"areas\"}`: lines of equal value of a raster, with the field `level`, or the areas between them, with `level_min` and `level_max`. `levels` has at most 200 rising values.\n- `{tool: \"zonal\", layer, measure: \"value\" | \"slope_degree\" | \"slope_percent\", stats: [{op: \"mean\" | \"min\" | \"max\" | \"sum\", as}]}`: adds numbers over the cells of a raster layer that lie in each area.\n- `{tool: \"custom\", name, inputs, params}`: a tool that the operator installed, from `GET /tools`. `inputs` has a layer for each input but the first, which is the result so far.\n\nThe source may be an uploaded raster of values. Then the first steps are `slope`, if it is needed, and `contours`; everything after them works on features.\n\n`relation` is `intersects`, `within`, `contains` or `near`, which needs `distance` in metres. `op` is `count`, `sum`, `avg`, `min` or `max`. `as` names the new field. A recipe uses at most 10 layers."
                   },
                   "follow": {
                     "type": "boolean",
@@ -33853,7 +33853,7 @@
           "Recipes"
         ],
         "summary": "Make a layer from other layers",
-        "description": "Queues a `recipe_run` job that makes a private, live layer with the starting style (D-253). The sources are vector layers from an upload or a registered table, and the caller needs to read and export all of each. A layer on which any team has a row rule can't be one. To make the layer again on a schedule, set it once the layer is there (`PUT /layers/{id}/schedule`, without `url`).\n\n**Experimental:** new, for you to try. It may change in any version, so don't build on it yet.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "description": "Queues a `recipe_run` job that makes a private, live layer with the starting style (D-253). The sources are vector layers from an upload or a registered table, and uploaded rasters of values whose original file is still there, and the caller needs to read and export all of each. A layer on which any team has a row rule can't be one. To make the layer again on a schedule, set it once the layer is there (`PUT /layers/{id}/schedule`, without `url`).\n\n**Experimental:** new, for you to try. It may change in any version, so don't build on it yet.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
         "x-stability-level": "experimental",
         "requestBody": {
           "required": true,
@@ -33885,7 +33885,7 @@
                       "type": "string"
                     },
                     "additionalProperties": {},
-                    "description": "The recipe: `{version: 1, source, steps}`. `source` is a layer's id. `steps` has at most 10, each working on the result of the one before:\n\n- `{tool: \"filter\", where}`: keeps the features that match. `where` is a row rule, as for permissions, here and below.\n- `{tool: \"buffer\", distance}`: the area within so many metres of each feature.\n- `{tool: \"clip\" | \"erase\", layer, where?}`: the part of each feature inside, or outside, the areas of another layer.\n- `{tool: \"select\", layer, where?, relation, distance?, keep: \"matching\" | \"others\"}`: keeps whole features by where they lie.\n- `{tool: \"join\", layer, where?, relation, distance?, take?: [{field, as}], stats?: [{op, field?, as}]}`: adds fields of one matching feature, and numbers over all matching ones.\n- `{tool: \"dissolve\", by: [field], stats?}`: merges the features with the same values.\n\n`relation` is `intersects`, `within`, `contains` or `near`, which needs `distance` in metres. `op` is `count`, `sum`, `avg`, `min` or `max`. `as` names the new field. A recipe uses at most 10 layers."
+                    "description": "The recipe: `{version: 1, source, steps}`. `source` is a layer's id. `steps` has at most 10, each working on the result of the one before:\n\n- `{tool: \"filter\", where}`: keeps the features that match. `where` is a row rule, as for permissions, here and below.\n- `{tool: \"buffer\", distance}`: the area within so many metres of each feature.\n- `{tool: \"clip\" | \"erase\", layer, where?}`: the part of each feature inside, or outside, the areas of another layer.\n- `{tool: \"select\", layer, where?, relation, distance?, keep: \"matching\" | \"others\"}`: keeps whole features by where they lie.\n- `{tool: \"join\", layer, where?, relation, distance?, take?: [{field, as}], stats?: [{op, field?, as}]}`: adds fields of one matching feature, and numbers over all matching ones.\n- `{tool: \"dissolve\", by: [field], stats?}`: merges the features with the same values.\n- `{tool: \"slope\", unit: \"degree\" | \"percent\"}`: the steepness of a raster of heights.\n- `{tool: \"contours\", interval | levels, as: \"lines\" | \"areas\"}`: lines of equal value of a raster, with the field `level`, or the areas between them, with `level_min` and `level_max`. `levels` has at most 200 rising values.\n- `{tool: \"zonal\", layer, measure: \"value\" | \"slope_degree\" | \"slope_percent\", stats: [{op: \"mean\" | \"min\" | \"max\" | \"sum\", as}]}`: adds numbers over the cells of a raster layer that lie in each area.\n- `{tool: \"custom\", name, inputs, params}`: a tool that the operator installed, from `GET /tools`. `inputs` has a layer for each input but the first, which is the result so far.\n\nThe source may be an uploaded raster of values. Then the first steps are `slope`, if it is needed, and `contours`; everything after them works on features.\n\n`relation` is `intersects`, `within`, `contains` or `near`, which needs `distance` in metres. `op` is `count`, `sum`, `avg`, `min` or `max`. `as` names the new field. A recipe uses at most 10 layers."
                   },
                   "follow": {
                     "default": true,
@@ -34056,7 +34056,7 @@
                       "type": "string"
                     },
                     "additionalProperties": {},
-                    "description": "The recipe: `{version: 1, source, steps}`. `source` is a layer's id. `steps` has at most 10, each working on the result of the one before:\n\n- `{tool: \"filter\", where}`: keeps the features that match. `where` is a row rule, as for permissions, here and below.\n- `{tool: \"buffer\", distance}`: the area within so many metres of each feature.\n- `{tool: \"clip\" | \"erase\", layer, where?}`: the part of each feature inside, or outside, the areas of another layer.\n- `{tool: \"select\", layer, where?, relation, distance?, keep: \"matching\" | \"others\"}`: keeps whole features by where they lie.\n- `{tool: \"join\", layer, where?, relation, distance?, take?: [{field, as}], stats?: [{op, field?, as}]}`: adds fields of one matching feature, and numbers over all matching ones.\n- `{tool: \"dissolve\", by: [field], stats?}`: merges the features with the same values.\n\n`relation` is `intersects`, `within`, `contains` or `near`, which needs `distance` in metres. `op` is `count`, `sum`, `avg`, `min` or `max`. `as` names the new field. A recipe uses at most 10 layers."
+                    "description": "The recipe: `{version: 1, source, steps}`. `source` is a layer's id. `steps` has at most 10, each working on the result of the one before:\n\n- `{tool: \"filter\", where}`: keeps the features that match. `where` is a row rule, as for permissions, here and below.\n- `{tool: \"buffer\", distance}`: the area within so many metres of each feature.\n- `{tool: \"clip\" | \"erase\", layer, where?}`: the part of each feature inside, or outside, the areas of another layer.\n- `{tool: \"select\", layer, where?, relation, distance?, keep: \"matching\" | \"others\"}`: keeps whole features by where they lie.\n- `{tool: \"join\", layer, where?, relation, distance?, take?: [{field, as}], stats?: [{op, field?, as}]}`: adds fields of one matching feature, and numbers over all matching ones.\n- `{tool: \"dissolve\", by: [field], stats?}`: merges the features with the same values.\n- `{tool: \"slope\", unit: \"degree\" | \"percent\"}`: the steepness of a raster of heights.\n- `{tool: \"contours\", interval | levels, as: \"lines\" | \"areas\"}`: lines of equal value of a raster, with the field `level`, or the areas between them, with `level_min` and `level_max`. `levels` has at most 200 rising values.\n- `{tool: \"zonal\", layer, measure: \"value\" | \"slope_degree\" | \"slope_percent\", stats: [{op: \"mean\" | \"min\" | \"max\" | \"sum\", as}]}`: adds numbers over the cells of a raster layer that lie in each area.\n- `{tool: \"custom\", name, inputs, params}`: a tool that the operator installed, from `GET /tools`. `inputs` has a layer for each input but the first, which is the result so far.\n\nThe source may be an uploaded raster of values. Then the first steps are `slope`, if it is needed, and `contours`; everything after them works on features.\n\n`relation` is `intersects`, `within`, `contains` or `near`, which needs `distance` in metres. `op` is `count`, `sum`, `avg`, `min` or `max`. `as` names the new field. A recipe uses at most 10 layers."
                   },
                   "layerId": {
                     "description": "The made layer, when its recipe is changed.",
@@ -34085,6 +34085,13 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "vector",
+                              "raster"
+                            ]
+                          },
                           "geometryFamily": {
                             "anyOf": [
                               {
@@ -34099,7 +34106,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "Null: mixed, or not known."
+                            "description": "Null: mixed, not known, or a raster."
                           },
                           "fields": {
                             "type": "array",
@@ -34119,9 +34126,15 @@
                                 "type"
                               ]
                             }
+                          },
+                          "categorical": {
+                            "description": "A raster of class codes, which only a custom tool can use.",
+                            "type": "boolean",
+                            "const": true
                           }
                         },
                         "required": [
+                          "kind",
                           "geometryFamily",
                           "fields"
                         ]
@@ -38900,6 +38913,170 @@
           },
           "500": {
             "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/tools": {
+      "get": {
+        "operationId": "listTools",
+        "tags": [
+          "Recipes"
+        ],
+        "summary": "List the custom tools",
+        "description": "The tools that the operator of this Karta installed, for the `custom` step of a recipe. Titles, descriptions and everything in `manifest` are the tool's own words: plain text, not checked by Karta. Empty on most servers.\n\n**Experimental:** new, for you to try. It may change in any version, so don't build on it yet.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "x-stability-level": "experimental",
+        "responses": {
+          "200": {
+            "description": "The tools, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tools": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "description": "What a recipe's step calls it."
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "version": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "image": {
+                            "description": "The image it runs from, as the operator states it. Karta can't verify it.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "ok",
+                              "unreachable",
+                              "invalid"
+                            ],
+                            "description": "`unreachable`: it didn't answer when Karta last asked. `invalid`: what it says about itself is wrong."
+                          },
+                          "message": {
+                            "description": "Why it can't be used, for people.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "seenAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "When it last answered."
+                          },
+                          "manifest": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Its inputs, parameters and result, as packages/schemas/tools/tool_manifest.schema.json defines them. The last good one; null when there never was one."
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "title",
+                          "description",
+                          "version",
+                          "image",
+                          "state",
+                          "message",
+                          "seenAt",
+                          "manifest"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "tools"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ability_required`: The user's role does not let them publish: only publishers and admins can.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`recipes_unavailable`: This replica has no recipes.",
             "content": {
               "application/json": {
                 "schema": {
@@ -44370,14 +44547,16 @@
                 "enum": [
                   "row_rule",
                   "source_gone",
-                  "no_access"
+                  "no_access",
+                  "tool_gone",
+                  "tool_changed"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Why it is no longer made again by itself: `row_rule` (a team has a row rule on a source), `source_gone` (a source was deleted), `no_access` (the person whose rights it uses can't use a source any more, or was deleted). Someone with the rights starts it again by saving it or running it."
+            "description": "Why it is no longer made again by itself: `row_rule` (a team has a row rule on a source), `source_gone` (a source was deleted), `no_access` (the person whose rights it uses can't use a source any more, or was deleted), `tool_gone` (a custom tool is no longer installed), `tool_changed` (a custom tool has changed, and the recipe no longer fits it). Someone with the rights starts it again by saving it or running it."
           },
           "owner": {
             "anyOf": [
@@ -44402,13 +44581,94 @@
               "minimum": -9007199254740991,
               "maximum": 9007199254740991
             },
-            "description": "How many features there were in the source and after each step. Empty when the caller can't open the source."
+            "description": "How many features there were in the source and after each step. Empty when the caller can't open the source, or a team has a row rule on it and the caller is no admin."
           },
           "bytes": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
             "description": "The size of the data."
+          },
+          "usedTools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "The step's number, from 1."
+                },
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "image": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "manifestHash": {
+                  "type": "string"
+                },
+                "params": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {},
+                  "description": "With the defaults."
+                },
+                "inputs": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "description": "The layer of each input but the first; null: not given."
+                },
+                "used": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {},
+                  "description": "The values it says that it worked with."
+                },
+                "notes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "step",
+                "name",
+                "version",
+                "image",
+                "manifestHash",
+                "params",
+                "inputs",
+                "used",
+                "notes"
+              ]
+            },
+            "description": "The custom tools that made the present data. `used` and `notes` are what the tool reports itself: Karta doesn't check them, and they are plain text. `params`, `used` and `notes` are empty when the caller can't open all layers of the recipe, and, but for admins, when one is gone or a team has a row rule on it."
           },
           "lastRun": {
             "anyOf": [
@@ -44490,6 +44750,7 @@
           "madeAt",
           "stepCounts",
           "bytes",
+          "usedTools",
           "lastRun"
         ],
         "description": "How a layer is made from other layers (D-253)."

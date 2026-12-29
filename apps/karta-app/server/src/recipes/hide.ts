@@ -3,7 +3,21 @@
  * the server refuses it when it is sent back.
  */
 import type { Recipe, RecipeStat, RecipeStep } from "@karta/job-types/recipe";
-import type { RowRule } from "@karta/job-types/row-rule";
+import { type RowRule, ruleFields } from "@karta/job-types/row-rule";
+import type { RecipeLastRun } from "../db/schema.js";
+
+/** A custom tool that the last run used, and what it reported. */
+export interface UsedTool {
+  step: number;
+  name: string;
+  version: string;
+  image: string | null;
+  manifestHash: string;
+  params: Record<string, unknown>;
+  inputs: Record<string, string | null>;
+  used: Record<string, unknown>;
+  notes: string[];
+}
 
 /** A field at one point of the recipe. */
 interface Name {
@@ -11,14 +25,6 @@ interface Name {
   shown: string;
   /** It comes from a layer the reader can't open, so what is asked of it tells of that one. */
   secret: boolean;
-}
-
-/** The fields that a condition reads. */
-function fieldsOf(where: RowRule): string[] {
-  if ("all" in where) return where.all.flatMap(fieldsOf);
-  if ("any" in where) return where.any.flatMap(fieldsOf);
-  if ("not" in where) return fieldsOf(where.not);
-  return "attr" in where ? [where.attr] : [];
 }
 
 /**
@@ -38,9 +44,11 @@ export function hideLayers(recipe: Recipe, hidden: ReadonlyMap<string, string>):
   };
   /** The fields that steps have added so far; any other is the source's own. */
   const added = new Map<string, Name>();
+  /** What any other field may be from, after a tool that read a hidden layer. */
+  let othersSecret = sourceHidden;
   const nameOf = (field: string): Name =>
     added.get(field) ??
-    (sourceHidden ? { shown: madeUpName(field), secret: true } : { shown: field, secret: false });
+    (othersSecret ? { shown: madeUpName(field), secret: true } : { shown: field, secret: false });
   /** Adds a field made from a secret one, or not. A new name that is the old one tells it. */
   const add = (as: string, field: string | undefined, secret: boolean): string => {
     const shown = secret && as.toLowerCase() === field?.toLowerCase() ? madeUpName(as) : as;
@@ -53,9 +61,33 @@ export function hideLayers(recipe: Recipe, hidden: ReadonlyMap<string, string>):
     return read === undefined ? { op, as: shown } : { op, field: read.shown, as: shown };
   };
   const steps = recipe.steps.map((step): RecipeStep => {
-    if (step.tool === "buffer") return step;
+    if (step.tool === "buffer" || step.tool === "slope") return step;
+    if (step.tool === "contours") {
+      // Karta's own names. The values asked for are of the raster, as those of a condition.
+      for (const field of ["level", "level_min", "level_max"]) {
+        added.set(field, { shown: field, secret: sourceHidden });
+      }
+      const { interval: _, levels: __, ...rest } = step;
+      return sourceHidden ? rest : step;
+    }
+    if (step.tool === "custom") {
+      const inputs = Object.entries(step.inputs);
+      const secret =
+        othersSecret ||
+        inputs.some(([, id]) => hidden.has(id)) ||
+        [...added.values()].some((field) => field.secret);
+      if (!secret) return step;
+      // Which settings and which fields after it tell of the hidden layer, only the tool knows.
+      added.clear();
+      othersSecret = true;
+      return {
+        ...step,
+        inputs: Object.fromEntries(inputs.map(([name, id]) => [name, hidden.get(id) ?? id])),
+        params: {},
+      };
+    }
     if (step.tool === "filter") {
-      const fields = fieldsOf(step.where);
+      const fields = ruleFields(step.where);
       // Without a field it is about places alone, those of the source.
       const secret = fields.length === 0 ? sourceHidden : fields.some((f) => nameOf(f).secret);
       return secret ? { ...step, where: { all: [] } as unknown as RowRule } : step;
@@ -70,6 +102,10 @@ export function hideLayers(recipe: Recipe, hidden: ReadonlyMap<string, string>):
       return { ...step, by, ...(stats && { stats }) };
     }
     const layer = hidden.get(step.layer);
+    if (step.tool === "zonal") {
+      for (const { as } of step.stats) added.set(as, { shown: as, secret: layer !== undefined });
+      return layer === undefined ? step : { ...step, layer };
+    }
     if (step.tool !== "join") {
       if (layer === undefined) return step;
       const { where: _, ...rest } = step;
@@ -97,4 +133,30 @@ export function hideLayers(recipe: Recipe, hidden: ReadonlyMap<string, string>):
     };
   });
   return { ...recipe, source: hidden.get(recipe.source) ?? recipe.source, steps };
+}
+
+/**
+ * What the custom tools of the last run said (D-260), as the same reader sees it. A tool may
+ * say anything of any layer, so its values and sentences are left out unless `seesWords`:
+ * the reader can open all layers, none has a row rule, and none is gone, as for its errors
+ * (jobs/tool-words.ts).
+ */
+export function shownTools(
+  lastRun: RecipeLastRun | null,
+  hidden: ReadonlyMap<string, string>,
+  seesWords: boolean,
+): UsedTool[] {
+  return (lastRun?.tools ?? []).map((tool) => ({
+    step: tool.step,
+    name: tool.name,
+    version: tool.version,
+    image: tool.image,
+    manifestHash: tool.manifest_hash,
+    params: seesWords ? tool.params : {},
+    inputs: Object.fromEntries(
+      Object.entries(tool.inputs).map(([name, id]) => [name, id && (hidden.get(id) ?? id)]),
+    ),
+    used: seesWords ? tool.used : {},
+    notes: seesWords ? tool.notes : [],
+  }));
 }

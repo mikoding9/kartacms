@@ -1,6 +1,6 @@
 import type { Recipe, RecipeStep } from "@karta/job-types/recipe";
 import { describe, expect, it } from "vitest";
-import { BY_ID, DISTRICTS, FLOODS, RECIPE, SCHOOLS } from "./fixtures.ts";
+import { BY_ID, DISTRICTS, ELEVATION, FLOODS, LANDCOVER, RECIPE, SCHOOLS } from "./fixtures.ts";
 import { describeRecipe, describeStep, distanceText, HIDDEN_LAYER, suggestTitle } from "./words.ts";
 
 const words = { nameOf: (id: string) => BY_ID.get(id)?.title ?? HIDDEN_LAYER };
@@ -89,8 +89,48 @@ describe("a recipe in words (D-253)", () => {
         ],
       },
     ],
+    [
+      "with the average and highest value of Elevation in each",
+      {
+        tool: "zonal",
+        layer: ELEVATION.id,
+        measure: "value",
+        stats: [
+          { op: "mean", as: "a" },
+          { op: "max", as: "b" },
+        ],
+      },
+    ],
+    [
+      "with the average steepness in degrees of Elevation in each",
+      {
+        tool: "zonal",
+        layer: ELEVATION.id,
+        measure: "slope_degree",
+        stats: [{ op: "mean", as: "a" }],
+      },
+    ],
+    [
+      "through the tool “available-land” with Land cover",
+      { tool: "custom", name: "available-land", inputs: { landcover: LANDCOVER.id }, params: {} },
+    ],
   ])("says: Schools %s", (text, step) => {
     expect(say(step)).toBe(`Schools ${text}`);
+  });
+
+  it("turns a raster into areas and lines", () => {
+    const raster = (...steps: RecipeStep[]) =>
+      describeRecipe({ version: 1, source: ELEVATION.id, steps }, words);
+    const areas = { tool: "contours" as const, levels: [10], as: "areas" as const };
+    expect(raster({ tool: "slope", unit: "degree" }, areas)).toBe(
+      "The steepness of Elevation in degrees, then as areas split at 10",
+    );
+    expect(raster({ tool: "contours", interval: 100, as: "lines" })).toBe(
+      "Elevation as lines every 100",
+    );
+    expect(raster({ ...areas, levels: [1, 2, 3, 4, 5, 6000] })).toBe(
+      "Elevation as areas split at 6 values from 1 to 6,000",
+    );
   });
 
   it("puts the area around the source first", () => {
@@ -166,6 +206,20 @@ describe("a title from a recipe", () => {
       "The area within 500 m of Schools",
     );
     expect(title()).toBe("A copy of Schools");
+  });
+
+  it("says that areas are by steepness, and names a tool", () => {
+    const steps: RecipeStep[] = [
+      { tool: "slope", unit: "percent" },
+      { tool: "contours", levels: [10], as: "areas" },
+    ];
+    expect(suggestTitle({ version: 1, source: ELEVATION.id, steps }, words)).toBe(
+      "Steepness of Elevation as areas split at 10",
+    );
+    const tool: RecipeStep = { tool: "custom", name: "land", inputs: {}, params: {} };
+    expect(suggestTitle(of(near, tool), { ...words, toolTitle: () => "Available land" })).toBe(
+      "Available land: Schools",
+    );
   });
 
   it("fits what the server takes, whatever the layers are called", () => {

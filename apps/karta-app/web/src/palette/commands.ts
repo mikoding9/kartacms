@@ -113,6 +113,13 @@ export const PAGES: PaletteItem[] = [
     needs: "administer",
   },
   {
+    id: "page:/settings/tools",
+    group: "Pages",
+    label: "Settings › Tools",
+    href: "/settings/tools",
+    needs: "administer",
+  },
+  {
     id: "page:/account",
     group: "Pages",
     label: "Settings › Account",

@@ -1,7 +1,7 @@
 /**
  * What a person may make a layer from (D-253). A source is a vector layer from an upload or
- * a registered table, without a row rule for any team, that the person reads and exports
- * whole. The same question is asked when a recipe is checked, when it is saved, and before
+ * a registered table, or a raster of values whose file is still there (D-261), without a row
+ * rule for any team, that the person reads and exports whole. The same question is asked when a recipe is checked, when it is saved, and before
  * each run, then with the rights its owner has at that moment.
  *
  * What a person can't open is said to be missing: one answer for both, and never its title.
@@ -13,6 +13,7 @@ import {
   type RecipeCheck,
   type RecipeProblem,
   type RecipeShape,
+  rasterShape,
   recipeLayers,
 } from "@karta/job-types/recipe";
 import { asc, inArray, sql } from "drizzle-orm";
@@ -21,6 +22,7 @@ import { ApiError } from "../errors.js";
 import type { DbOrTx } from "../jobs/service.js";
 import { readsLayerSql } from "../permissions/managed.js";
 import { MAX_DEPTH, type Stopped } from "./made.js";
+import { type InstalledTools, installedTools, toolNames } from "./tools.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -36,9 +38,8 @@ interface Source {
   title: string;
   revision: number;
   readable: boolean;
-  shape: RecipeShape;
-  /** Why it can't be used, for someone who can open it; null when it can. */
-  problem: string | null;
+  /** A text says why it can't be used, for someone who can open it. */
+  shape: RecipeShape | string;
   ruled: boolean;
 }
 
@@ -47,7 +48,13 @@ export interface Judged extends RecipeCheck {
   sources: Source[];
   /** Why a run that nobody asked for must stop for good; null when it may go on. */
   stop: Stopped | null;
+  /** Of the custom tools it uses, those that are installed. */
+  tools: InstalledTools;
 }
+
+const NO_DATA =
+  "This layer can't be used: only points, lines and areas from an upload or a table can, and uploaded rasters.";
+const NO_FILE = "This layer can't be used: its original file is gone. Upload it again.";
 
 /**
  * The layers that a recipe names. With `lock` they are held until the transaction ends, in
@@ -75,6 +82,7 @@ async function readSources(
       srid: l.srid,
       geometryType: l.geometryType,
       attributes: l.attributes,
+      raster: l.raster,
     })
     .from(l)
     .where(inArray(l.id, known))
@@ -87,6 +95,9 @@ async function readSources(
       id: l.id,
       ruled: sql<boolean>`exists (select 1 from ${schema.permissions} rp
         where rp.layer_id = ${sql`${l}.id`} and rp.row_filter is not null)`,
+      // It can't be deleted while a layer uses it, and the layer is locked.
+      hasFile: sql<boolean>`exists (select 1 from ${schema.uploads} ru
+        where ru.id = ${l.uploadId} and ru.status not in ('pending', 'aborted'))`,
       reads: user.isAdmin ? sql<boolean>`true` : readsLayerSql(sql`${l}.id`, user.id),
       exports: user.isAdmin
         ? sql<boolean>`true`
@@ -104,17 +115,25 @@ async function readSources(
   return layers.flatMap((layer) => {
     const right = byId.get(layer.id);
     if (!right) return [];
-    const usable =
+    let shape: RecipeShape | string = NO_DATA;
+    if (layer.kind === "raster" && layer.sourceType === "upload") {
+      shape = right.hasFile ? rasterShape(layer.raster) : NO_FILE;
+    } else if (
       layer.kind === "vector" &&
       layer.sourceType !== "remote" &&
       layer.sourceTable !== null &&
       layer.geometryColumn !== null &&
-      layer.srid !== null;
+      layer.srid !== null
+    ) {
+      shape = {
+        kind: "vector",
+        geometryFamily: geometryFamily(layer.geometryType),
+        fields: layer.attributes.filter((a) => a.name !== layer.geometryColumn),
+      };
+    }
     let problem: string | null = null;
-    if (!usable) {
-      problem =
-        "This layer can't be used: only points, lines and areas from an upload or a table can.";
-    } else if (right.ruled) {
+    if (typeof shape === "string") problem = shape;
+    else if (right.ruled) {
       problem =
         "This layer can't be used: a team sees only some of its features, and the new layer would show them all.";
     } else if (!right.exports) {
@@ -126,11 +145,7 @@ async function readSources(
         title: layer.title,
         revision: layer.revision,
         readable: right.reads,
-        shape: {
-          geometryFamily: geometryFamily(layer.geometryType),
-          fields: layer.attributes.filter((a) => a.name !== layer.geometryColumn),
-        },
-        problem,
+        shape: problem ?? shape,
         ruled: right.ruled,
       },
     ];
@@ -147,19 +162,18 @@ export async function judge(
   // One more than it may have is enough to say so.
   const ids = recipeLayers(recipe).slice(0, RECIPE_LIMITS.sources + 1);
   const sources = await readSources(tx, user, ids, lock);
+  const tools = await installedTools(tx, recipe);
   const checked = checkRecipe(
     recipe,
-    new Map(
-      sources
-        .filter((s) => s.readable)
-        .map((s) => [s.id, s.problem === null ? s.shape : s.problem]),
-    ),
+    new Map(sources.filter((s) => s.readable).map((s) => [s.id, s.shape])),
+    tools.usable,
   );
   let stop: Stopped | null = null;
   if (sources.length < ids.length) stop = "source_gone";
   else if (sources.some((s) => s.ruled)) stop = "row_rule";
-  else if (sources.some((s) => !s.readable || s.problem !== null)) stop = "no_access";
-  return { ...checked, sources, stop };
+  else if (sources.some((s) => !s.readable || typeof s.shape === "string")) stop = "no_access";
+  else if (toolNames(recipe).some((name) => !tools.usable.has(name))) stop = "tool_gone";
+  return { ...checked, sources, stop, tools };
 }
 
 /** 422 invalid_recipe unless nothing is wrong. */

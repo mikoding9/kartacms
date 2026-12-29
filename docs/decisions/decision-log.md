@@ -2822,3 +2822,53 @@ Reason: removing an instance by hand means typing `DROP DATABASE` and `DROP ROLE
 - **The cost:** after the upgrade everyone signs in once more, since the old cookie is no longer read. Scripts that keep the cookies they are sent go on working; one that builds the name itself must follow. API keys are not affected.
 
 Reason: an installation that shares a parent domain with other sites must not have its session replaced or shadowed by a cookie set from a sibling host. `__Secure-` allows a `Domain`, so any HTTPS host under the parent domain could set a cookie of the same name for all of them: with a wrong value it signs people out for good, and with the value of the attacker's own session it puts them into the attacker's account. `__Host-` does not allow a `Domain`.
+
+<a id="d-260"></a>
+**D-260. An operator can add custom tools: small HTTP services beside the worker, each a step of a recipe. Experimental. Extends [D-253](#d-253).**
+
+- **What a tool is:** a container that says in a manifest which layers and settings it takes and which fields it adds, and answers a few requests ([`packages/schemas/tools`](../../packages/schemas/tools/README.md)). The panel makes the step's form from the manifest. `tools/karta_tool.py` does the protocol for a tool in Python.
+- **A step, and nothing beside recipes.** So rights, sources, following, times and the swap of the table are those of D-253. The first input is the features so far. Each other layer that it gets is a source like any other, with the same questions asked of it.
+- **Only the operator installs one,** with `KARTA_TOOLS` on the worker and a container of their own. No role in the panel can, admins neither. Everyone who may make layers may use what is installed.
+- **What it reaches:** the worker sends it the files and fetches the result. It gets no password, and no address of PostgreSQL, the storage or Hatchet. The Compose file puts it in a network with the worker alone, without a way out, and runs it with the fewest rights.
+- **What it says isn't trusted.** Its answers are counted and timed, redirects are refused, and its texts are shown as plain text. The result must be a GeoPackage with one layer and the fields that the manifest names. What it adds beyond them is dropped, a missing one or a wrong type fails the run, and the limits of a step hold. **Whether its numbers are right, Karta can't tell.**
+- **Provenance:** `recipes.last_run` keeps the tool's version, its image as the operator states it, a hash of the manifest, the settings, the layers, and which values the tool says it used. "Made from" shows them as reported by the tool.
+- **A tool's own words can give away something of a layer.** So they stand in an error after `It says:` only, and `karta-app` cuts them off for whoever can't open every layer of that run. The settings and the report are left out for them too.
+- **`karta-app` never calls a tool.** The worker asks for the manifests at its start, every five minutes and before a run, and writes them to `karta.tools`. The API gives out no addresses.
+- **A tool that is gone** from the setting stops the recipes that use it (`tool_gone`). One whose manifest no longer fits stops them too (`tool_changed`). One that doesn't answer fails the run, as any error does. The layer keeps its data each time.
+- **Every worker needs the same `KARTA_TOOLS`.** Each writes down what it has. One without the setting would empty the list, and stop a recipe that it runs.
+- **The first tool** is `tools/available-land`: how much land in each region could hold wind or solar parks. A release publishes its image, and nothing starts it unless the operator adds it. It and `karta_tool.py` are under MIT, not AGPL-3.0, so that anyone can start a tool of their own from them.
+
+**Not done, and why:**
+- **A tool as a Hatchet worker.** Hatchet's token opens every job.
+- **A container started for each run.** That needs Docker's socket, which is as good as root on the machine.
+- **A command inside the worker.** It would run beside the keys of the database and the storage.
+- **Addresses of the storage for the tool.** It would need a way to the storage. A folder shared with the worker would let one tool read another's files.
+- **Several results, or a raster as the result.** One recipe makes one vector layer.
+- **OGC API Processes.** It needs an answer to who may start what from outside. It is on the roadmap for later.
+
+Reason: each field of work has calculations of its own, and Karta can't have them all. One service for each tool costs a little memory all the time, and keeps other people's code away from Karta's keys.
+
+<a id="d-261"></a>
+**D-261. A recipe can start from a raster, and take numbers from one. Extends [D-253](#d-253).**
+
+- **Three steps:** `slope`, `contours` (lines, or areas between values) and `zonal` (average, lowest, highest or sum of the cells in each area). A recipe still ends in points, lines or areas: a raster becomes a layer only through `contours`.
+- **The original file is read,** with the band and the nodata value of the layer's settings, never the tiles made from it. Those are in Web Mercator, where a metre at 60 degrees north is two on the map, so a slope would come out about half as steep. A raster whose file is gone is refused.
+- **Slope** is worked out in the file's own grid where that is made for its place. Longitude and latitude, Mercator and a few like them are first brought to an equal-area system around the raster's centre. A raster of more than 20 degrees is refused, since directions are stretched too much there. Heights without a unit count as metres, and the job's result says so.
+- **Only measurements.** The numbers of a raster of classes, such as land cover, have no slope and no average, so it is refused for all three steps. A custom tool may get one. Pictures and rasters of several bands are refused everywhere.
+- **A cell belongs to an area when its centre does.** An area too small to hold a centre gets no number, not 0, and the job's result says how many there were (`small_areas`).
+- **Areas are made by sorting the cells into classes and drawing around them** (`gdal raster reclassify` and `polygonize`). Their edges follow the cells, like steps. A value on a limit belongs to the area above it, and each area that hangs together is one feature. `gdal_contour -p` would give smooth edges, but its time grows with the square of the number of areas: minutes for a slope of 2,000 by 2,000 cells. Lines come from `gdal_contour` and are smooth.
+- **Limits:** 250 million cells (`KARTA_RECIPE_MAX_PIXELS`), 200 levels, and those of every step.
+
+**Left out for now:** a raster as the result, such as the slope as a layer of its own. It needs the building of raster layers apart from uploads.
+
+Reason: where the ground is flat enough is among the first questions of siting, and the answer is in a raster.
+
+<a id="d-262"></a>
+**D-262. A recipe can be saved as a file and opened in another Karta. Extends [D-253](#d-253).**
+
+- **What is in it:** the recipe with names in place of the layers' ids, and for each layer its title, its kind and the fields that the recipe names; also the names and versions of its custom tools ([`recipe_file.schema.json`](../../packages/schemas/recipes/recipe_file.schema.json)). No data. But titles, field names and the values of conditions are in it, and the dialog says so.
+- **Who can save one:** whoever manages the made layer and may export every layer it is made from.
+- **Opening one** asks for a layer in place of each. What doesn't fit is named, and nothing is guessed. After that it is a recipe like one made by hand: the same check, and the rights of whoever opened it. A file installs no tool.
+- **Only the panel reads and writes files,** at most 1 MB. The server never sees one, so there is no route for it.
+
+Reason: a good recipe is useful to others with the same kind of data. A folder of such files is all that a toolbox for a field of work needs.

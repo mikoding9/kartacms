@@ -84,6 +84,7 @@ const EXPECTED: Record<string, string> = {
   runLayerSchedule: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   // Made from another layer (D-253), which Planners may export and nobody else.
   checkRecipe: "ability_required ability_required 2xx 2xx 2xx 2xx",
+  listTools: "ability_required ability_required 2xx 2xx 2xx 2xx",
   createRecipe: "ability_required ability_required 2xx not_in_team 2xx 2xx",
   getLayerRecipe: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   changeLayerRecipe: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
@@ -432,7 +433,7 @@ const LISTS: Record<
   },
 };
 /** Lists of what everyone may use. */
-const SHARED_LISTS = ["listBasemaps", "listSpriteSets", "listFonts"];
+const SHARED_LISTS = ["listBasemaps", "listSpriteSets", "listFonts", "listTools"];
 
 /** One of each kind of thing, made for others; `title` is in the name of each. */
 interface Things {

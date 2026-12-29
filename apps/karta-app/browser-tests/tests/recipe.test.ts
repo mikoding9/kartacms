@@ -1,6 +1,7 @@
+import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { unique } from "../support/api.ts";
-import { fields } from "../support/data.ts";
+import { fields, heights } from "../support/data.ts";
 import { expect, expectAccessible, test } from "../support/test.ts";
 
 /** A square of 0.45° with its lower left corner there. */
@@ -108,5 +109,86 @@ test("make a layer from two others, and again when one has changed", async ({ pa
     await expect(rows.getByRole("gridcell", { name: "New Field" })).toBeVisible();
     await expect(rows.getByRole("gridcell", { name: "West Field" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Add feature" })).toHaveCount(0);
+  });
+});
+
+test("make areas by steepness from a raster of heights", async ({ page, api }) => {
+  test.setTimeout(180_000);
+  const raster = await api.raster(heights(), unique("Heights"));
+  await page.setViewportSize({ width: 1280, height: 1600 });
+  await page.goto("/layers/new?source=recipe");
+  await choose(page, "Layer", `${raster.title} (raster)`);
+  // Only what a raster can go through is offered.
+  await expect(page.getByRole("button", { name: /^Filter/ })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Steepness/ }).click();
+  await page.getByRole("button", { name: "Add step", exact: true }).click();
+  await page.getByRole("button", { name: /^Areas or lines by value/ }).click();
+  await page.getByRole("textbox", { name: "Values" }).fill("10");
+  await expect(page.getByRole("region", { name: "What you get" })).toContainText("level_max");
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Create layer" }).click();
+
+  const title = `Steepness of ${raster.title} as areas split at 10`;
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible({
+    timeout: 60_000,
+  });
+  const madeFrom = page.getByRole("region", { name: "Made from" });
+  // Level ground, and the slope.
+  await expect(madeFrom).toContainText("2 features");
+  await expect(madeFrom.getByRole("link", { name: raster.title })).toBeVisible();
+});
+
+test("save a recipe as a file, and open it with other layers", async ({ page, api }) => {
+  test.setTimeout(180_000);
+  const [source, zones, others] = await Promise.all([
+    api.layer(fields, unique("Fields")),
+    api.layer(flood, unique("Zones")),
+    api.layer(flood, unique("Other zones")),
+  ]);
+  const { job } = await api.call("POST", "/api/recipes", {
+    title: unique("Dry fields"),
+    follow: false,
+    recipe: {
+      version: 1,
+      source: source.id,
+      steps: [
+        { tool: "erase", layer: zones.id, where: { attr: "name", op: "eq", value: "River" } },
+      ],
+    },
+  });
+  const [made] = (await api.job(job.id)).layerIds;
+  await page.setViewportSize({ width: 1280, height: 1600 });
+
+  const file = await test.step("save it", async () => {
+    await page.goto(`/layers/${made}`);
+    await page.getByRole("button", { name: "Recipe actions" }).click();
+    await page.getByRole("menuitem", { name: "Save as a file…" }).click();
+    await expect(page.getByRole("dialog", { name: "Save the recipe as a file" })).toContainText(
+      "the values in its conditions",
+    );
+    await expectAccessible(page);
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Save file" }).click(),
+    ]);
+    expect(download.suggestedFilename()).toMatch(/\.karta-recipe\.json$/);
+    return readFile(await download.path());
+  });
+  // Names stand for the layers: an id means nothing elsewhere.
+  expect(file.toString()).not.toContain(zones.id);
+
+  await test.step("open it, and choose another layer", async () => {
+    await page.goto("/layers/new?source=recipe");
+    await page
+      .getByLabel("Recipe file")
+      .setInputFiles({ name: "recipe.json", mimeType: "application/json", buffer: file });
+    const dialog = page.getByRole("dialog", { name: "Choose the layers" });
+    await expect(dialog).toBeVisible();
+    await expectAccessible(page);
+    await choose(page, zones.title, others.title);
+    await dialog.getByRole("button", { name: "Open the recipe" }).click();
+    await expect(page.getByTestId("recipe-words")).toHaveText(
+      `${source.title} without the parts inside ${others.title} where name is “River”.`,
+    );
   });
 });

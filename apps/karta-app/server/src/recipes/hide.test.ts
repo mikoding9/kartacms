@@ -1,6 +1,6 @@
 import type { Recipe } from "@karta/job-types/recipe";
 import { describe, expect, it } from "vitest";
-import { hideLayers } from "./hide.js";
+import { hideLayers, shownTools } from "./hide.js";
 
 const recipe = (...steps: Recipe["steps"]): Recipe => ({ version: 1, source: "main", steps });
 const where = (attr: string) => ({ attr, op: "gt" as const, value: 4711 });
@@ -123,4 +123,94 @@ describe("hideLayers", () => {
       },
     ]);
   });
+
+  it("hides which values a hidden raster is asked for, and keeps Karta's own names", () => {
+    const steps: Recipe["steps"] = [
+      { tool: "slope", unit: "percent" },
+      { tool: "contours", levels: [4711], as: "areas" },
+      { tool: "filter", where: where("level_max") },
+      {
+        tool: "zonal",
+        layer: "other",
+        measure: "value",
+        stats: [{ op: "mean", as: "height" }],
+      },
+      { tool: "filter", where: where("height") },
+    ];
+    expect(hideLayers(recipe(...steps), new Map([["main", "shown"]])).steps).toEqual([
+      steps[0],
+      { tool: "contours", as: "areas" },
+      { tool: "filter", where: EMPTY },
+      steps[3],
+      steps[4],
+    ]);
+    expect(hideLayers(recipe(...steps), new Map([["other", "shown"]])).steps).toEqual([
+      steps[0],
+      steps[1],
+      steps[2],
+      { ...steps[3], layer: "shown" },
+      { tool: "filter", where: EMPTY },
+    ]);
+  });
+
+  it("hides the settings of a tool that reads a hidden layer, and all fields after it", () => {
+    const tool = {
+      tool: "custom" as const,
+      name: "land",
+      inputs: { cover: "other", roads: "open" },
+      params: { field: "secret_a" },
+    };
+    const after = { tool: "filter" as const, where: where("secret_b") };
+    const cases: [Recipe["steps"], string][] = [
+      [[tool, after], "other"],
+      [[tool, after], "main"],
+      [
+        [
+          {
+            tool: "join" as const,
+            layer: "far",
+            relation: "within" as const,
+            take: [{ field: "secret_a", as: "secret_a" }],
+          },
+          tool,
+          after,
+        ],
+        "far",
+      ],
+    ];
+    for (const [steps, hidden] of cases) {
+      const seen = hideLayers(recipe(...steps), new Map([[hidden, "shown"]]));
+      expect(JSON.stringify(seen)).not.toContain("secret");
+      expect(seen.steps.at(-2)).toMatchObject({ name: "land", params: {} });
+      expect(seen.steps.at(-1)).toEqual({ tool: "filter", where: EMPTY });
+    }
+    // Another layer, read only after it.
+    const clip = { tool: "clip" as const, layer: "late" };
+    expect(hideLayers(recipe(tool, clip), new Map([["late", "shown"]])).steps[0]).toBe(tool);
+  });
+});
+
+it("leaves out what a tool reported from those who may not see it", () => {
+  const lastRun = {
+    tools: [
+      {
+        step: 1,
+        name: "land",
+        version: "1.0.0",
+        image: null,
+        manifest_hash: "h",
+        params: { field: "secret" },
+        inputs: { cover: "other", roads: null },
+        used: { secret: 1 },
+        notes: ["secret"],
+      },
+    ],
+  };
+  expect(shownTools(lastRun, new Map(), true)).toMatchObject([
+    { manifestHash: "h", params: { field: "secret" }, used: { secret: 1 }, notes: ["secret"] },
+  ]);
+  const seen = shownTools(lastRun, new Map([["other", "shown"]]), false);
+  expect(JSON.stringify(seen)).not.toContain("secret");
+  expect(seen[0]?.inputs).toEqual({ cover: "shown", roads: null });
+  expect(shownTools(null, new Map(), true)).toEqual([]);
 });

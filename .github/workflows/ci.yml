@@ -105,6 +105,8 @@ jobs:
       - name: Write .env from .env.example with CI values
         run: python3 -I scripts/ci-env.py
       - name: docker compose config for each preset and combination
+        env:
+          KARTA_TOOL_AVAILABLE_LAND_IMAGE: karta-tool-available-land
         run: |
           check() {
             echo "== $1: $(COMPOSE_FILE=$1 docker compose config --services | sort | tr '\n' ' ')"
@@ -123,7 +125,9 @@ jobs:
             deploy/compose.background.yaml
             deploy/compose.yaml:deploy/compose.background.yaml
             deploy/compose.full.yaml:deploy/compose.background.yaml
-            deploy/compose.worker.yaml:deploy/compose.app.yaml:deploy/compose.background.yaml"
+            deploy/compose.worker.yaml:deploy/compose.app.yaml:deploy/compose.background.yaml
+            deploy/compose.yaml:deploy/compose.tool-available-land.yaml
+            deploy/compose.worker.yaml:deploy/compose.tool-available-land.yaml"
           for files in $presets deploy/compose.dev.yaml; do check "$files" repo; done
           docker compose -f deploy/compose.build.yaml config --quiet
           # The dev preset never holds a second worker or the app.
@@ -205,6 +209,30 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
+
+  # D-260: the first custom tool, in the image that a release publishes. The tests of
+  # karta_tool.py run with the others, in the job above; jsonschema is only for one of them.
+  tools:
+    name: Custom tools (GDAL, inside the tool's image)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.worker != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: The manifest's JSON Schema agrees with the fixtures
+        run: uv run --locked --with jsonschema==4.26.0 pytest tools/tests -k json_schema
+      - name: Build the image
+        run: docker build -f tools/available-land/Dockerfile -t karta-tool-available-land tools
+      - name: The manifest and the protocol, as it will run
+        run: >-
+          docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL
+          --security-opt no-new-privileges karta-tool-available-land python3 tool.py check
+      - name: Tests on places counted by hand
+        run: |
+          docker run --rm --user 0 -v "$PWD/tools:/tools:ro" karta-tool-available-land sh -c \
+            "apt-get update -qq && apt-get install -qq python3-pytest >/dev/null && python3 -m pytest -p no:cacheprovider /tools/available-land/tests"
 
   codegen:
     name: Generated types are up to date

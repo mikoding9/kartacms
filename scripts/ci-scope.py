@@ -15,7 +15,8 @@ PAGES = re.compile(
 )
 SITE = re.compile(r"apps/site/.*")
 WEB = re.compile(r"apps/karta-app/web/.*")
-WORKER = re.compile(r"apps/karta-worker/.*")
+# The custom tools (D-260) too: the worker's tests run against them, and nothing else does.
+WORKER = re.compile(r"(apps/karta-worker|tools)/.*")
 # What the website's build and lint read, besides its own files.
 SITE_READS = re.compile(
     r"docs/brand/.*|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.pnpmfile\.cjs"

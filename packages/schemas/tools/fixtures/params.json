@@ -1,0 +1,223 @@
+{
+  "$comment": "Cases for every check of a run's parameters, against `manifest` of manifests.json. `becomes` is what the tool gets: with the defaults.",
+  "cases": [
+    {
+      "name": "only what is required",
+      "valid": true,
+      "params": {
+        "label": "a"
+      },
+      "becomes": {
+        "label": "a",
+        "count": 2,
+        "size": "small"
+      }
+    },
+    {
+      "name": "everything",
+      "valid": true,
+      "params": {
+        "label": "a",
+        "field": "name",
+        "count": 10,
+        "share": 0.5,
+        "size": "large",
+        "exact": false,
+        "codes": [3, 1]
+      },
+      "becomes": {
+        "label": "a",
+        "field": "name",
+        "count": 10,
+        "share": 0.5,
+        "size": "large",
+        "exact": false,
+        "codes": [3, 1]
+      }
+    },
+    {
+      "name": "a whole number written with a point",
+      "valid": true,
+      "params": {
+        "label": "a",
+        "count": 5.0
+      },
+      "becomes": {
+        "label": "a",
+        "count": 5,
+        "size": "small"
+      }
+    },
+    {
+      "name": "20 characters outside the basic plane",
+      "valid": true,
+      "params": {
+        "label": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "becomes": {
+        "label": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "count": 2,
+        "size": "small"
+      }
+    },
+    {
+      "name": "nothing",
+      "valid": false,
+      "params": {}
+    },
+    {
+      "name": "not an object",
+      "valid": false,
+      "params": []
+    },
+    {
+      "name": "null for a parameter",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "count": null
+      }
+    },
+    {
+      "name": "an unknown parameter",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "colour": "red"
+      }
+    },
+    {
+      "name": "a number for a text",
+      "valid": false,
+      "params": {
+        "label": 1
+      }
+    },
+    {
+      "name": "an empty text",
+      "valid": false,
+      "params": {
+        "label": ""
+      }
+    },
+    {
+      "name": "a text that is too long",
+      "valid": false,
+      "params": {
+        "label": "aaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "a fraction for a whole number",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "count": 1.5
+      }
+    },
+    {
+      "name": "true for a number",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "count": true
+      }
+    },
+    {
+      "name": "a text for a number",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "count": "2"
+      }
+    },
+    {
+      "name": "under the minimum",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "count": 0
+      }
+    },
+    {
+      "name": "over the maximum",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "count": 11
+      }
+    },
+    {
+      "name": "on an exclusive minimum",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "share": 0
+      }
+    },
+    {
+      "name": "on an exclusive maximum",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "share": 1
+      }
+    },
+    {
+      "name": "not one of the choices",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "size": "Small"
+      }
+    },
+    {
+      "name": "1 for true",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "exact": 1
+      }
+    },
+    {
+      "name": "an empty list",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "codes": []
+      }
+    },
+    {
+      "name": "a list that is too long",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "codes": [1, 2, 3, 4]
+      }
+    },
+    {
+      "name": "the same number twice",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "codes": [1, 1.0]
+      }
+    },
+    {
+      "name": "a wrong value in a list",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "codes": [-1]
+      }
+    },
+    {
+      "name": "a list in a list",
+      "valid": false,
+      "params": {
+        "label": "a",
+        "codes": [[1]]
+      }
+    }
+  ]
+}

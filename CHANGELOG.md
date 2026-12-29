@@ -6,9 +6,24 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+Layers from rasters, recipes to share, and custom tools.
+
 ### Upgrading from 0.12.0
 
+- **Upgrade `karta-app` and the worker together.** The first start runs migration 0070, which adds a table and a column.
 - **Everyone signs in once more** on an installation served over HTTPS: the sign-in cookie has a new name, and the old one is no longer read (D-257). API keys go on working. A script that signs in and keeps the cookies it is sent needs no change; one that builds the cookie's name itself must use the new one. Installations on plain HTTP are not affected.
+- **Take the new files in `deploy/`.** `compose.tool-available-land.yaml` is new, and the worker's file passes the new settings on.
+- New settings, all optional: `KARTA_RECIPE_MAX_PIXELS` (250,000,000), and for custom tools `KARTA_TOOLS` (none) and `KARTA_TOOL_MAX_BYTES` (2 GiB). If you use tools, every worker needs the same `KARTA_TOOLS`.
+- Without custom tools, nothing new runs on your server.
+
+### Added
+
+- **Start a recipe from a raster of values,** such as heights (D-261). **Steepness** works out how steep the ground is. **Areas or lines by value** turns the raster into areas between the values you choose, or into lines at them. "Land under 10 degrees" is these two steps and a filter. The edges of such areas follow the cells of the raster, like steps.
+- **Numbers from a raster:** add the average, lowest, highest or sum of a raster's cells to each area of a layer, from its values or its steepness (D-261). Karta reads the file you uploaded, not the map tiles, so that slopes are right away from the equator too.
+- **Recipes as files** (D-262). **Save as a file…** on a layer made from others, and **Open a file** under **From other layers**, in the same Karta or another. You choose a layer for each one that the recipe needs. The file has no data, but it has titles, field names and the values of conditions.
+- **Custom tools, experimental** (D-260). An operator can add calculations of their own as steps of a recipe. A tool runs in a container beside the worker, without internet and without Karta's passwords. **Settings › Tools** lists the installed ones for admins, and **Made from** shows what a tool was given and what it reported. How tools work can change in any release.
+- **The first custom tool, `available-land`:** how much land in each region could hold wind or solar parks, and how many megawatts at most. It is an upper limit, not a forecast, and its results for wind and solar can't be added. Each release has its image, and it is off unless you add it. Its code is under the MIT licence.
+- In the API, all **experimental**: the recipe steps `slope`, `contours`, `zonal` and `custom`, `GET /api/tools`, and `usedTools` in a layer's recipe. The MCP server has a new tool, `list_custom_tools`, and `make_layer` takes the new steps.
 
 ### Added
 
@@ -16,6 +31,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Changed
 
+- **Several messages at once are a stack.** The newest is in front, and closing it shows the one before. Point at the stack to see up to three. They used to stand above each other and could cover the buttons of an open window.
 - **Sign-in cookies are bound to the exact host** (D-257). Over HTTPS they are now named `__Host-karta.session_token`, `__Host-karta.state` and `__Host-karta.dont_remember`, in place of `__Secure-better-auth.…`. A browser takes such a cookie only from the host itself, so another site under the same parent domain can no longer replace someone's session or sign them out. Operators with several installations under one parent domain: see [the operations guide](docs/operations.md#several-installations-under-one-parent-domain).
 
 ## [0.12.0] - 2026-12-29

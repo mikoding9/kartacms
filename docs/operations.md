@@ -25,6 +25,7 @@ done
 ```
 
 - **Run what you checked.** A tag can be moved after the check, a digest can't. `docker buildx imagetools inspect ghcr.io/mikoding9/kartacms/karta-app:X.Y.Z` prints the digest; put it in `.env` as `KARTA_APP_IMAGE=ghcr.io/mikoding9/kartacms/karta-app:X.Y.Z@sha256:…`, and the same for `KARTA_WORKER_IMAGE`. Change them at each upgrade: `KARTA_VERSION` no longer chooses the image then.
+- **The custom tool,** if you use it (experimental, D-260): put `karta-tool-available-land` in the list of images. Its image is named in `.env` as `KARTA_TOOL_AVAILABLE_LAND_IMAGE`, and `KARTA_VERSION` never chooses it: change it at each upgrade.
 - **What is in an image:** add `--predicate-type https://spdx.dev/Document/v2.3 --format json --jq '.[].verificationResult.statement.predicate'` to the image's command. It prints two lists in the SPDX format, for amd64 and arm64, which scanners such as Grype and Trivy read.
 - **Without a GitHub account,** [cosign](https://docs.sigstore.dev/cosign/) 3 checks the images, because the statements are in the registry too:
 

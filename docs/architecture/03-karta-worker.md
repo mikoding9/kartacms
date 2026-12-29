@@ -39,11 +39,8 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 - SELECT and UPDATE on `sprite_sets` and `fonts`, SELECT on `icons`;
 - SELECT, INSERT, UPDATE and DELETE on `attachments` (D-186): it adds those that come from a zip (D-190);
 - SELECT, UPDATE and DELETE on `attachment_imports`, all of these and INSERT on `attachment_import_files`, and DELETE on `uploads`, for the zips (D-190);
-<<<<<<< HEAD
 - SELECT, INSERT and UPDATE on `recipes`, SELECT, INSERT and DELETE on `recipe_sources`, INSERT on `layer_schedules`, and SELECT and DELETE on `kept_layers`, for layers made from others (D-253). Whether a person may use a layer it asks the function `karta.recipe_may_use`, since it can't read accounts;
-=======
-- EXECUTE on `karta.recipe_may_use(person, layer)`, which says whether the owner of a recipe may still use a layer, without showing the worker any account (D-253);
->>>>>>> recipes-worker
+- SELECT, INSERT, UPDATE and DELETE on `tools`, for the custom tools it finds (D-260);
 - SELECT on registered user tables;
 - DDL only in the `karta_data` schema.
 
@@ -112,7 +109,7 @@ The worker writes the catalog rows for what it produces, in the same transaction
 | Reading a zip of photos | | Zip in storage | The list of its files, with the names a field may give them (D-190) | `karta-app`, when the zip has arrived |
 | Import of photos | Pillow | The same zip, and the feature `karta-app` chose for each file | As for one attachment, many times (D-190) | `karta-app`, when the preview is accepted |
 | Tile-cache purge | | Tile cache table | Deletes tiles of old layer revisions and tiles past their layer's maximum age | `karta-app` after a revision bump; the cleanup does it for all layers |
-| Recipe | PostGIS | The layers it names | New table in `karta_data`, as a new layer or as the new data of one (D-253) | `karta-app`, when someone asks or a source has changed |
+| Recipe | PostGIS, for rasters GDAL, and custom tools (D-260, D-261) | The layers it names, and the original file of a raster | New table in `karta_data`, as a new layer or as the new data of one (D-253) | `karta-app`, when someone asks or a source has changed |
 | Empty layer | | | New table in `karta_data`, registered as a layer (D-179) | `karta-app` |
 | Field change | | The layer's catalogue rows | One column of its table, and what names it (D-178) | `karta-app` |
 | Drop uploaded table | | Layer being deleted | Drops its table in `karta_data` (the worker owns it) | `karta-app`, when a layer made from an upload is deleted |
@@ -131,6 +128,15 @@ Notes:
   - The transaction that stores the result locks the sources and asks again whether they are there, have no row rule and are open to the recipe's owner. If not, a layer that exists keeps its data and its recipe is marked as stopped.
   - Errors name the step ("Step 3 (clip): …"), and never a source layer or its fields.
   - The replaced table goes after about 10 minutes: the cleanup drops it, or the next run of the same recipe.
+- Raster steps of a recipe (D-261, `recipe_raster.py`):
+  - They work on files in the run's temporary folder. What `contours` makes is loaded into the step's table, and then the limits of every step hold.
+  - The original upload is read, with the layer's band and nodata value, and written as one band of numbers in which every empty cell is NaN. The disk must have room for 16 bytes a cell, or the run stops before it begins.
+  - `gdaldem slope` runs in the file's own grid, or after `gdalwarp` to an equal-area system. Lines come from `gdal_contour`, areas from `gdal raster reclassify` and `polygonize`, numbers for areas from `gdal raster zonal-stats`. GDAL may still change its `gdal raster` commands, and the tests hold what is relied on.
+  - Values stay as the file has them. Only a slope takes the band's unit and scale into account.
+- Custom tools (D-260, experimental):
+  - `tool_registry.py` reads the manifests of `KARTA_TOOLS` at the worker's start and every five minutes, and writes them to `karta.tools`. Tools that aren't in the setting are deleted there.
+  - `tool_client.py` runs one: it creates a run, sends each input as a GeoPackage in WGS84 or a GeoTIFF with one band, asks how far it is every 2 to 10 seconds, fetches the result and deletes the run, however it ends. A busy tool is waited for, two minutes at most, because the run keeps one of the places for heavy tasks; one that is silent for three minutes has failed.
+  - `vector_files.py` loads the result with GDAL's GeoPackage driver alone and hardened settings, and checks the layer, its fields and its shapes.
 
 - Tile-cache purge (D-076):
   - Each run is a job of type `tile_cache_purge`. `karta-app` enqueues one per layer after a cached layer's revision is bumped, when the layer leaves cached mode, and when someone who manages it empties its cache; it skips the enqueue when that layer already has a queued purge. Hatchet runs one purge per layer at a time.

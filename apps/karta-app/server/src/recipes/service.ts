@@ -19,18 +19,20 @@ import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError, notThere } from "../errors.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
+import { lastErrorOf } from "../jobs/tool-words.js";
 import { assertManages, type Manager } from "../permissions/manage.js";
-import { mayReadLayerSql } from "../permissions/managed.js";
+import { mayReadLayerSql, readsWithoutRulesSql } from "../permissions/managed.js";
 import { refuseOpenJobs } from "../registry/open-jobs.js";
 import { wantRun } from "../schedules/want.js";
 import { assertUploadTeam, uploadRights } from "../uploads/access.js";
 import { assertRoom, type StorageLimit } from "../uploads/limit.js";
 import { type PersonRef, personRef } from "../users/names.js";
-import { hideLayers } from "./hide.js";
+import { hideLayers, shownTools, type UsedTool } from "./hide.js";
 import { type MadeLayer, madeDownFrom, type Stopped } from "./made.js";
 import { bytesLeft, refuseSecondRun, refuseTooOften } from "./retry.js";
 import { assertValid, chainProblem, type Judged, judge, lockRecipes } from "./rights.js";
 import { type RecipeRow, recipeOf } from "./run.js";
+import { listTools, type ToolJson } from "./tools.js";
 
 export interface CheckedRecipe extends Pick<RecipeCheck, "steps" | "problems"> {
   /** Of the recipe's layers, those the person can open. */
@@ -72,6 +74,8 @@ export interface RecipeView {
   /** Features after the source and after each step. */
   stepCounts: number[];
   bytes: number;
+  /** The custom tools that made the present data; empty without any. */
+  usedTools: UsedTool[];
   lastRun: {
     status: "running" | "ok" | "unchanged" | "failed" | "cancelled";
     startedAt: Date | null;
@@ -95,6 +99,8 @@ export interface RecipeService {
   remove(layerId: string, user: Manager): Promise<void>;
   /** The layers made from this one, and from those in turn, that the person can open. */
   madeFrom(layerId: string, user: CurrentUser): Promise<MadeLayer[]>;
+  /** The custom tools that are installed, by name (D-260). */
+  tools(): Promise<ToolJson[]>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -157,6 +163,7 @@ export function createRecipeService(
         title: l.title,
         revision: l.revision,
         readable: mayReadLayerSql(sql`${l}.id`, user.id),
+        whole: readsWithoutRulesSql(sql`${l}.id`, user.id),
       })
       .from(l)
       .where(inArray(l.id, ids));
@@ -186,6 +193,7 @@ export function createRecipeService(
       .select()
       .from(schema.layerSchedules)
       .where(eq(schema.layerSchedules.layerId, row.layerId));
+    const ruled = (id: string) => !user.isAdmin && byId.get(id)?.whole === false;
     const running = run !== undefined && (run.runId !== null || run.runRequestedAt !== null);
     const status = running ? "running" : (run?.lastStatus ?? null);
     return {
@@ -197,15 +205,20 @@ export function createRecipeService(
       owner: personRef(row.ownerId),
       madeAt: row.madeAt,
       // The first is how many features the source has, and the others follow from it.
-      stepCounts: hidden.has(row.recipe.source) ? [] : row.stepCounts,
+      stepCounts: hidden.has(row.recipe.source) || ruled(row.recipe.source) ? [] : row.stepCounts,
       bytes: row.bytes,
+      usedTools: shownTools(
+        row.lastRun,
+        hidden,
+        user.isAdmin || ids.every((id) => byId.get(id)?.whole),
+      ),
       lastRun:
         run && status
           ? {
               status,
               startedAt: run.runRequestedAt ? null : run.lastRunAt,
               endedAt: running ? null : run.lastEndedAt,
-              error: running ? null : run.lastError,
+              error: running ? null : await lastErrorOf(tx, run, user),
               jobId: run.runRequestedAt ? null : run.jobId,
             }
           : null,
@@ -243,7 +256,9 @@ export function createRecipeService(
         Object.assign(values, { ownerId: user.id, stopped: null });
         if (another) {
           // The present data are of the recipe as it was, so of no state of these sources.
-          Object.assign(values, { recipe: judged.recipe, sourceState: {} });
+          // What the tools said is of layers that may no longer be among the sources, so
+          // nobody could tell any more who may read it.
+          Object.assign(values, { recipe: judged.recipe, sourceState: {}, lastRun: null });
           await tx.delete(schema.recipeSources).where(eq(schema.recipeSources.layerId, layerId));
           await tx
             .insert(schema.recipeSources)
@@ -362,6 +377,8 @@ export function createRecipeService(
         await notifyCatalog(tx, { entity: "layer", id: layerId, action: "update" });
       });
     },
+
+    tools: () => listTools(db),
 
     async madeFrom(layerId, user) {
       const l = schema.layers;

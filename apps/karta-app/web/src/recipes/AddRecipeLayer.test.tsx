@@ -1,10 +1,23 @@
+import type { ToolManifest } from "@karta/job-types/tool";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import { AddRecipeLayer } from "./AddRecipeLayer.tsx";
-import { checkRoute, DISTRICTS, FLOODS, LAYERS, MADE, SCHOOLS } from "./fixtures.ts";
+import {
+  checkRoute,
+  DISTRICTS,
+  ELEVATION,
+  FLOODS,
+  installed,
+  LAND_TOOL,
+  LANDCOVER,
+  LAYERS,
+  MADE,
+  RASTERS,
+  SCHOOLS,
+} from "./fixtures.ts";
 
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
@@ -46,6 +59,7 @@ function setup(routes: StubRoutes = {}, layers = LAYERS) {
   const stub = stubFetch({
     "GET /api/layers": { body: { layers, total: layers.length } },
     "GET /api/teams": { body: { teams: [] } },
+    "GET /api/tools": { body: { tools: [] } },
     "POST /api/recipes/check": checkRoute,
     ...routes,
   });
@@ -232,5 +246,259 @@ describe("a layer from other layers (D-253)", () => {
     expect(names).toContain(FLOODS.title);
     expect(names).not.toContain(SCHOOLS.title);
     expect(names).toContain(DISTRICTS.title);
+  });
+});
+
+const EVERYTHING = [...LAYERS, ...RASTERS];
+const TOOLS: StubRoutes = { "GET /api/tools": { body: { tools: [installed()] } } };
+/** What was sent to make the layer. */
+const sent = (calls: { path: string; method: string; body: unknown }[]) =>
+  calls.find((call) => call.path === "/api/recipes")?.body as { title: string; recipe: unknown };
+const created: StubRoutes = {
+  "POST /api/recipes": { status: 202, body: { job: job() } },
+  [`GET /api/jobs/${JOB}`]: { body: { job: job() } },
+};
+
+describe("a raster in a recipe (D-261)", () => {
+  it("makes areas by steepness, and offers only the steps that fit", async () => {
+    const { calls } = setup(created, EVERYTHING);
+    await userEvent.click(await box("Layer"));
+    // Class codes are nothing to calculate with.
+    expect(screen.queryByRole("option", { name: /Land cover/ })).toBeNull();
+    await userEvent.click(await screen.findByRole("option", { name: "Elevation (raster)" }));
+    expect(screen.queryByRole("button", { name: /^Filter/ })).toBeNull();
+    await press(/^Steepness \(slope\)/);
+    expect(screen.getByText(/Add a step that makes lines or areas/)).toBeInTheDocument();
+    await press("Add step");
+    await press(/^Areas or lines by value/);
+    await userEvent.type(screen.getByRole("textbox", { name: "Values" }), "10");
+    expect(within(step(/What you get/)).getByText("level_max")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a step between 1 and 2" })).toBeDisabled();
+    await press("Create layer");
+    await waitFor(() => expect(sent(calls)).toBeDefined());
+    expect(sent(calls)).toMatchObject({
+      title: "Steepness of Elevation as areas split at 10",
+      recipe: {
+        version: 1,
+        source: ELEVATION.id,
+        steps: [
+          { tool: "slope", unit: "degree" },
+          { tool: "contours", levels: [10], as: "areas" },
+        ],
+      },
+    });
+  });
+
+  it("adds numbers of a raster to areas, with names proposed", async () => {
+    const { calls } = setup(created, EVERYTHING);
+    await chooseOption(await box("Layer"), "Districts");
+    await press(/^Numbers from a raster/);
+    await chooseOption(await box("Raster"), "Elevation");
+    await chooseOption(await box("Measure"), "Steepness in degrees, from its heights");
+    await press("Add number");
+    expect(screen.getByRole("textbox", { name: "Name of field 1" })).toHaveValue(
+      "elevation_slope_mean",
+    );
+    expect(screen.getByRole("textbox", { name: "Name of field 2" })).toHaveValue(
+      "elevation_slope_min",
+    );
+    await press("Create layer");
+    await waitFor(() => expect(sent(calls)).toBeDefined());
+    expect(sent(calls).recipe).toMatchObject({
+      steps: [
+        {
+          tool: "zonal",
+          layer: ELEVATION.id,
+          measure: "slope_degree",
+          stats: [
+            { op: "mean", as: "elevation_slope_mean" },
+            { op: "min", as: "elevation_slope_min" },
+          ],
+        },
+      ],
+    });
+  });
+});
+
+describe("an installed tool in a recipe (D-260)", () => {
+  it("isn't mentioned where none is installed", async () => {
+    setup({}, EVERYTHING);
+    await chooseOption(await box("Layer"), "Districts");
+    expect(await screen.findByRole("button", { name: /^Clip/ })).toBeInTheDocument();
+    expect(screen.queryByText("Experimental")).toBeNull();
+    expect(screen.queryByText(/tool/i)).toBeNull();
+  });
+
+  it("is filled in from its manifest, with mistakes beside their fields", async () => {
+    const { calls } = setup({ ...TOOLS, ...created }, EVERYTHING);
+    await chooseOption(await box("Layer"), "Districts");
+    await press(/^Available land for wind or solar Experimental/);
+    const card = () => within(step(/Available land/));
+    expect(card().getByText(/Without it: Protected areas count as available/)).toBeInTheDocument();
+    await press("Create layer");
+    expect(card().getByText("Choose a layer.")).toBeInTheDocument();
+    expect(card().getByText("Choose a field.")).toBeInTheDocument();
+
+    await chooseOption(await box("Land cover"), LANDCOVER.title);
+    await chooseOption(await box("Technology"), "solar");
+    await userEvent.click(await box("Field that names a region"));
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual([
+      "name",
+      "population",
+    ]);
+    await userEvent.click(screen.getByRole("option", { name: "name" }));
+
+    await press("More settings");
+    expect(card().getByText("Default: 50.")).toBeInTheDocument();
+    const classes = screen.getByRole("textbox", { name: "Settlement classes" });
+    await userEvent.type(classes, "50, 300");
+    expect(card().getByText("Must be at most 255.")).toBeInTheDocument();
+    await userEvent.clear(classes);
+    await userEvent.type(classes, "50, 60");
+    expect(card().queryByText("Must be at most 255.")).toBeNull();
+
+    expect(within(step(/What you get/)).getByText("Installable at most (MW)")).toBeInTheDocument();
+    await press("Create layer");
+    await waitFor(() => expect(sent(calls)).toBeDefined());
+    expect(sent(calls)).toMatchObject({
+      title: "Available land for wind or solar: Districts",
+      recipe: {
+        steps: [
+          {
+            tool: "custom",
+            name: "available-land",
+            inputs: { landcover: LANDCOVER.id },
+            params: { technology: "solar", region_field: "name", settlement_classes: [50, 60] },
+          },
+        ],
+      },
+    });
+  });
+
+  it("offers the fields of the layer that was chosen, and forgets those of another", async () => {
+    setup(TOOLS, EVERYTHING);
+    await chooseOption(await box("Layer"), "Districts");
+    await press(/^Available land/);
+    await press("More settings");
+    expect(screen.getByText("Choose the layer first.")).toBeInTheDocument();
+    await chooseOption(await box("Excluded areas (optional)"), "Flood zones");
+    await chooseOption(await box("Field that names an excluded area"), "risk");
+    await chooseOption(await box("Excluded areas (optional)"), "Districts");
+    expect(await box("Field that names an excluded area")).toHaveTextContent("None");
+  });
+});
+
+describe("a field setting with a default (D-260)", () => {
+  const LABEL = "Field that names an excluded area";
+  const withDefault = (field: string): StubRoutes => {
+    const { params } = LAND_TOOL;
+    const manifest: ToolManifest = {
+      ...LAND_TOOL,
+      params: {
+        ...params,
+        properties: {
+          ...params.properties,
+          excluded_name: {
+            type: "string",
+            title: LABEL,
+            default: field,
+            "x-karta-field": { input: "excluded_areas" },
+          },
+        },
+      },
+    };
+    return { "GET /api/tools": { body: { tools: [installed({ manifest })] } } };
+  };
+  const choose = async (field: string) => {
+    setup(withDefault(field), EVERYTHING);
+    await chooseOption(await box("Layer"), "Districts");
+    await press(/^Available land/);
+    await press("More settings");
+    await chooseOption(await box("Excluded areas (optional)"), "Flood zones");
+  };
+
+  it("shows the field that is used while none is chosen", async () => {
+    await choose("risk");
+    expect(await box(LABEL)).toHaveTextContent("risk (default)");
+    await userEvent.click(await box(LABEL));
+    expect(screen.queryByRole("option", { name: "None" })).toBeNull();
+  });
+
+  it("names a default that the layer doesn't have", async () => {
+    await choose("gone");
+    expect(await box(LABEL)).toHaveTextContent("Choose a field");
+    expect(screen.getByText("Default: gone.")).toBeInTheDocument();
+  });
+});
+
+describe("a recipe from a file (D-262)", () => {
+  const FILE = {
+    format: "karta-recipe",
+    version: 1,
+    title: "At risk",
+    recipe: {
+      version: 1,
+      source: "layer1",
+      steps: [{ tool: "clip", layer: "layer2", where: { attr: "risk", op: "eq", value: "high" } }],
+    },
+    layers: [
+      { name: "layer1", title: "Schools", kind: "vector", geometryFamily: "point", fields: [] },
+      {
+        name: "layer2",
+        title: "Rivers",
+        kind: "vector",
+        geometryFamily: "polygon",
+        fields: [{ name: "risk", type: "text" }],
+      },
+    ],
+    tools: [],
+  };
+  const open = async (content: unknown) => {
+    await userEvent.upload(
+      await screen.findByLabelText("Recipe file"),
+      new File([JSON.stringify(content)], "recipe.json", { type: "application/json" }),
+    );
+  };
+
+  it("asks for a layer for each of its own, those that fit first", async () => {
+    setup({}, EVERYTHING);
+    await open(FILE);
+    const dialog = await screen.findByRole("dialog", { name: "Choose the layers" });
+    // The one with the same title is there already.
+    expect(within(dialog).getByRole("combobox", { name: "Schools" })).toHaveTextContent("Schools");
+    const rivers = within(dialog).getByRole("combobox", { name: "Rivers" });
+    await userEvent.click(rivers);
+    expect((await screen.findAllByRole("option"))[0]).toHaveTextContent("Flood zones");
+    await userEvent.click(screen.getByRole("option", { name: "Districts" }));
+    expect(within(dialog).getByText(/has no field “risk”/)).toBeInTheDocument();
+    await chooseOption(rivers, "Flood zones");
+    await press("Open the recipe");
+    expect(
+      screen.getByText("Schools cut to Flood zones where risk is “high”."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("At risk");
+  });
+
+  it("keeps a condition when its layer is only chosen in the editor", async () => {
+    setup({}, EVERYTHING);
+    await open(FILE);
+    await press("Open the recipe");
+    await chooseOption(await box("Keep what is inside"), "Flood zones");
+    expect(
+      screen.getByText("Schools cut to Flood zones where risk is “high”."),
+    ).toBeInTheDocument();
+  });
+
+  it("says why a file can't be opened, and which tool isn't here", async () => {
+    setup({}, EVERYTHING);
+    await open({ hello: 1 });
+    expect(await screen.findByText("This is not a recipe file.")).toBeInTheDocument();
+    const tool = { tool: "custom", name: "land", inputs: {}, params: {} };
+    await open({
+      ...FILE,
+      recipe: { ...FILE.recipe, steps: [...FILE.recipe.steps, tool] },
+      tools: [{ name: "land", version: "1" }],
+    });
+    expect(await screen.findByText(/It needs a tool that can't be used here: land/)).toBeVisible();
   });
 });

@@ -1,3 +1,4 @@
+import type { Recipe } from "@karta/job-types/recipe";
 import { describe, expect, it } from "vitest";
 import {
   draftOf,
@@ -8,10 +9,27 @@ import {
   type RecipeDraft,
   readDraft,
   type StepDraft,
+  stepsFor,
+  toolFits,
 } from "./draft.ts";
-import { BY_ID, DISTRICTS, FLOODS, RECIPE, SCHOOLS } from "./fixtures.ts";
+import {
+  BY_ID,
+  DISTRICTS,
+  ELEVATION,
+  FLOODS,
+  LAND_TOOL,
+  LANDCOVER,
+  RECIPE,
+  SCHOOLS,
+} from "./fixtures.ts";
 
-const points = { geometryFamily: "point" as const, fields: SCHOOLS.attributes };
+const TOOLS = new Map([[LAND_TOOL.name, LAND_TOOL]]);
+
+const points = {
+  kind: "vector" as const,
+  geometryFamily: "point" as const,
+  fields: SCHOOLS.attributes,
+};
 const draft = (...steps: StepDraft[]): RecipeDraft => ({ source: SCHOOLS.id, steps });
 const step = (tool: StepDraft["tool"], update: Partial<StepDraft> = {}): StepDraft => ({
   ...newStep(tool, points),
@@ -84,6 +102,76 @@ describe("a recipe's draft (D-253)", () => {
       "districts_zone",
     ]);
     expect(read.recipe).not.toBeNull();
+  });
+
+  it("gives back raster steps and a tool's settings as they were", () => {
+    const land: Recipe = {
+      version: 1,
+      source: ELEVATION.id,
+      steps: [
+        { tool: "slope", unit: "percent" },
+        { tool: "contours", levels: [10, 20.5], as: "areas" },
+        {
+          tool: "zonal",
+          layer: ELEVATION.id,
+          measure: "slope_degree",
+          stats: [{ op: "max", as: "steepest" }],
+        },
+        { tool: "filter", where: { all: [{ attr: "level_max", op: "le", value: 10 }] } },
+      ],
+    };
+    expect(readDraft(draftOf(land, BY_ID), BY_ID).recipe).toEqual(land);
+    const tool: Recipe = {
+      version: 1,
+      source: DISTRICTS.id,
+      steps: [
+        {
+          tool: "custom",
+          name: LAND_TOOL.name,
+          inputs: { landcover: LANDCOVER.id },
+          params: { technology: "solar", region_field: "name", settlement_classes: [50, 60] },
+        },
+      ],
+    };
+    expect(readDraft(draftOf(tool, BY_ID, TOOLS), BY_ID, [], TOOLS).recipe).toEqual(tool);
+    // Without the tool what was set stays, and the step says why it can't run.
+    const gone = readDraft(draftOf(tool, BY_ID), BY_ID);
+    expect(gone.recipe).toBeNull();
+    expect(gone.steps[0]?.wrong.step).toEqual(["This tool isn't installed here."]);
+  });
+
+  it("offers only the steps that fit there", () => {
+    const at = (source: string, steps: StepDraft[], place: number) => {
+      const now = { source, steps };
+      const read = readDraft(now, BY_ID);
+      return { own: stepsFor(now, read, place), land: toolFits(LAND_TOOL, now, read, place) };
+    };
+    expect(at(ELEVATION.id, [], 0)).toEqual({ own: ["slope", "contours"], land: false });
+    const [slope, contours] = [step("slope"), step("contours", { levels: "10" })];
+    expect(at(ELEVATION.id, [slope], 1).own).toEqual(["contours"]);
+    expect(at(ELEVATION.id, [slope, contours], 1).own).toEqual([]);
+    expect(at(ELEVATION.id, [contours], 0).own).toEqual(["slope"]);
+    const after = at(ELEVATION.id, [contours], 1);
+    expect(after.own).toContain("zonal");
+    expect(after.own).not.toContain("contours");
+    expect(after.land).toBe(true);
+    // Points have no inside.
+    expect(at(SCHOOLS.id, [], 0).own).not.toContain("zonal");
+    expect(at(SCHOOLS.id, [], 0).land).toBe(false);
+  });
+
+  it("says what is wrong with typed values", () => {
+    const values = (levels: string) => {
+      const read = readDraft(
+        { source: ELEVATION.id, steps: [step("contours", { levels })] },
+        BY_ID,
+      );
+      return read.steps[0]?.wrong.values ?? read.steps[0]?.missing.values;
+    };
+    expect(values("")).toBe("Enter at least one value.");
+    expect(values("5, ten")).toMatch(/numbers with commas/);
+    expect(values("5, 3")).toMatch(/more than the value before/);
+    expect(values("5 10;20")).toBeUndefined();
   });
 
   it("puts what the server says beside its step", () => {
