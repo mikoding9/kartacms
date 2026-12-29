@@ -6,12 +6,13 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
-### Fixed
-
-- **A job that starts a second time isn't disturbed by its first run.** When a worker is silent for 30 seconds, its jobs start again elsewhere. If the first worker was only slow, it could end the new run's job, or delete its table or its export file. Now it changes nothing any more (D-246).
 ### Changed
 
 - Hatchet Lite 0.126.7 instead of 0.126.0. It updates its own database at the first start, in a few seconds, and keeps jobs that wait.
+
+### Fixed
+
+- **A job that starts a second time isn't disturbed by its first run.** When a worker is silent for 30 seconds, its jobs start again elsewhere. If the first worker was only slow, it could end the new run's job, or delete its table or its export file. Now it changes nothing any more (D-246).
 
 ## [0.10.3] - 2026-12-28
 
