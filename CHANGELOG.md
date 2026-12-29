@@ -35,6 +35,10 @@ Layers from rasters, recipes to share, and custom tools.
 - **Several messages at once are a stack.** The newest is in front, and closing it shows the one before. Point at the stack to see up to three. They used to stand above each other and could cover the buttons of an open window.
 - **Sign-in cookies are bound to the exact host** (D-257). Over HTTPS they are now named `__Host-karta.session_token`, `__Host-karta.state` and `__Host-karta.dont_remember`, in place of `__Secure-better-auth.…`. A browser takes such a cookie only from the host itself, so another site under the same parent domain can no longer replace someone's session or sign them out. Operators with several installations under one parent domain: see [the operations guide](docs/operations.md#several-installations-under-one-parent-domain).
 
+### Fixed
+
+- **The notes on how long Hatchet keeps runs were unclear:** on an installation with the bundled Hatchet, its first tenant says 30 days (`720h`) in Hatchet's database, although the Compose block sets 7 days (D-240). Nothing was wrong with the disk: Hatchet drops old runs by the server's setting alone, so runs go after 7 days on new and existing installations. The tenant's number only bounds how far back Hatchet's API reads. The decision and `docs/operations.md` now say so. Nothing to run.
+
 ## [0.12.0] - 2026-12-29
 
 Layers made from other layers, which follow them.

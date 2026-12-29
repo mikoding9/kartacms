@@ -482,6 +482,8 @@ Hatchet Lite shows its tasks at `http://127.0.0.1:8888` (`KARTA_HATCHET_PORT`; f
 
 Nobody can make an account there by themselves (D-223). To add someone, set `HATCHET_ALLOW_SIGNUP=true` in `.env`, run `docker compose up -d hatchet-lite`, and invite them in the dashboard. Once they have their account, remove the line and run the command again.
 
+The bundled Hatchet keeps runs for 7 days (`SERVER_LIMITS_DEFAULT_TENANT_RETENTION_PERIOD` in `deploy/compose/compose.hatchet.yaml`, D-240), then drops their tables, a day at a time. It checks at its start and every 15 minutes. The setting counts for every tenant of the server. In Hatchet's database the first tenant says `720h` (`dataRetentionPeriod` in the table `Tenant`): that number drops nothing, and there is no need to change it. Karta's own record of jobs is not shortened by any of this.
+
 | Task | What it is |
 |---|---|
 | `app_schedule_run` | One download or refresh. Failed here means that the schedule's run failed; the reason is on the layer |

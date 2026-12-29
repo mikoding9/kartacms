@@ -26,6 +26,8 @@ services:
       SERVER_ALLOW_SIGNUP: ${HATCHET_ALLOW_SIGNUP:-false}
       # How long it keeps finished runs (D-240): some 80 tables a day, 30 days by its own
       # default. A job waits at most 72 hours, and Karta keeps its own list of jobs.
+      # The server drops the tables by this setting alone. The first tenant still says 720h
+      # in Hatchet's database (dataRetentionPeriod): that number drops nothing.
       SERVER_LIMITS_DEFAULT_TENANT_RETENTION_PERIOD: 168h
       ADMIN_EMAIL: ${HATCHET_ADMIN_EMAIL}
       ADMIN_PASSWORD: ${HATCHET_ADMIN_PASSWORD}
