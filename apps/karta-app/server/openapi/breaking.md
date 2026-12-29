@@ -5,5 +5,3 @@ The API is promised in [docs/api-stability.md](../../../../docs/api-stability.md
 One line for each break: the number of the decision that allows it, then the break exactly as `pnpm api:guard` prints it. Say the same in `CHANGELOG.md`, in words for the people it concerns. After a release, take all the lines out: they are no longer breaks, and the check says so.
 
 ## Named breaks
-
-- D-252: `POST /api/maps/{id}/images`: the error `key_not_allowed` (403) is gone
