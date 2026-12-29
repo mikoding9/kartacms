@@ -554,6 +554,7 @@ function PictureSettings({
           }}
         />
         <Button
+          className="w-full"
           busy={busy}
           aria-describedby={failed ? errorId : undefined}
           onClick={() => input.current?.click()}

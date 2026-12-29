@@ -13,12 +13,13 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Changed
 
 - The ready-made page Dashboard prefers fields that you labelled or kept in the popups. Without a category among them, it shows how a number is spread, and filters by it.
+- Short messages, such as "Saved.", appear at the bottom centre of the panel.
+- Buttons in the map editor's drawers take the full width, or share it.
 
 ### Fixed
 
 - On a phone, an open popup lies over the map's buttons, and the map moves until all of the popup shows. Before, the buttons covered its title, or it ran off the edge.
 - A popup's close button no longer lies over a short text of your own.
-- Messages no longer cover the end of an open drawer in the map editor.
 - The dashboard's figures show their whole names in a window 1280 px wide.
 
 ## [0.10.3] - 2026-12-28

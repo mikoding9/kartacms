@@ -280,31 +280,31 @@ export function MapLayersPanel({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2">
-        <div className="flex gap-2">
-          {layers.length > 0 && (
-            <Button
-              disabled={groupsFull}
-              title={groupsFull ? `A map holds at most ${MAX_MAP_GROUPS} groups.` : undefined}
-              onClick={() => {
-                const id = newGroupId();
-                onChange(addGroup(items, { id, title: NEW_GROUP_TITLE, folded: false }));
-                setAdded(id);
-              }}
-            >
-              <LuFolderPlus className="size-4" aria-hidden />
-              New group
-            </Button>
-          )}
+      <div className="flex gap-2">
+        {layers.length > 0 && (
           <Button
-            onClick={() => setPicking(true)}
-            disabled={full}
-            title={full ? `A map holds at most ${MAX_MAP_LAYERS} layers.` : undefined}
+            className="flex-1"
+            disabled={groupsFull}
+            title={groupsFull ? `A map holds at most ${MAX_MAP_GROUPS} groups.` : undefined}
+            onClick={() => {
+              const id = newGroupId();
+              onChange(addGroup(items, { id, title: NEW_GROUP_TITLE, folded: false }));
+              setAdded(id);
+            }}
           >
-            <LuPlus className="size-4" aria-hidden />
-            Add layers
+            <LuFolderPlus className="size-4" aria-hidden />
+            New group
           </Button>
-        </div>
+        )}
+        <Button
+          className="flex-1"
+          onClick={() => setPicking(true)}
+          disabled={full}
+          title={full ? `A map holds at most ${MAX_MAP_LAYERS} layers.` : undefined}
+        >
+          <LuPlus className="size-4" aria-hidden />
+          Add layers
+        </Button>
       </div>
       {items.length === 0 ? (
         <p className="rounded-md border border-dashed border-neutral-300 p-4 text-center text-sm text-neutral-600">
@@ -844,7 +844,7 @@ function LayerRow({
                 Filter
               </span>
               <Button
-                className="px-2 py-1 text-xs"
+                className="min-w-0 flex-1"
                 aria-label={
                   conditions === 0
                     ? `Filter ${title}`
@@ -854,7 +854,7 @@ function LayerRow({
                 disabled={disabled || !canFilter(info)}
                 onClick={onFilter}
               >
-                <LuFilter className="size-3.5" aria-hidden />
+                <LuFilter className="size-4" aria-hidden />
                 {conditions === 0
                   ? "All rows"
                   : conditions === 1
