@@ -1,5 +1,7 @@
 /** What an AI agent is given (D-244): `/llms.txt`, the guide and the short API description. */
+import { readFileSync } from "node:fs";
 import { PageBlockSchema } from "@karta/job-types/map-design";
+import { checkRecipe, type RecipeShape } from "@karta/job-types/recipe";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -19,6 +21,19 @@ const doc = agentDocument(`${URL_}/`) as {
 const routes = [API_GROUP, PUB_GROUP].flatMap((group) =>
   group.routes.map((route) => ({ ...route, at: `${group.prefix}${route.path}` })),
 );
+
+const recipeSchema = JSON.parse(
+  readFileSync(
+    new URL("../../../../../packages/schemas/recipes/recipe.schema.json", import.meta.url),
+    "utf8",
+  ),
+) as {
+  properties: {
+    steps: {
+      items: { oneOf: { properties: { tool: { const: string } }; required: string[] }[] };
+    };
+  };
+};
 
 describe("the short API description", () => {
   it("is small enough to read whole", () => {
@@ -56,13 +71,54 @@ describe("the guide", () => {
     expect(agentGuide()).toMatch(/^# Make maps with an AI agent\n\n[A-Z]/);
   });
 
-  it("calls only what the short description has", () => {
+  it("calls only what the short description has, or what it calls experimental (D-254)", () => {
     const calls = [...agentGuide().matchAll(/`(GET|POST|PUT|PATCH|DELETE) (\/[^`?]+)/g)];
     expect(calls.length).toBeGreaterThan(8);
     const unknown = calls
       .map(([, method = "", path = ""]) => ({ method: method.toLowerCase(), path }))
       .filter(({ method, path }) => !doc.paths[path]?.[method]);
-    expect(unknown).toEqual([]);
+    const experimental = routes.filter((route) => route.stability === "experimental");
+    expect(
+      unknown.filter(({ method, path }) =>
+        experimental.every((route) => route.method !== method || route.at !== path),
+      ),
+    ).toEqual([]);
+    expect(agentGuide()).toContain("**This part is experimental:**");
+  });
+
+  it("has a recipe that fits the sample data (D-253)", () => {
+    const [, text = ""] = /^```json\n(\{ "version": 1.*?)^```$/ms.exec(agentGuide()) ?? [];
+    const point = (fields: Record<string, string>): RecipeShape => ({
+      geometryFamily: "point",
+      fields: Object.entries(fields).map(([name, type]) => ({ name, type })),
+    });
+    const { problems, steps } = checkRecipe(
+      JSON.parse(text),
+      new Map([
+        ["<id of the cities>", point({ name: "text", population: "integer" })],
+        ["<id of the earthquakes>", point({ magnitude: "real", depth_km: "real" })],
+      ]),
+    );
+    expect(problems).toEqual([]);
+    expect(steps.at(-1)?.fields.map(({ name }) => name)).toEqual([
+      "name",
+      "population",
+      "strong",
+      "strongest",
+    ]);
+  });
+
+  it("names each tool of a recipe with what it needs", () => {
+    const table = agentGuide().split("| `tool` | Gives | Needs |")[1]?.split("\n\n")[0] ?? "";
+    const { oneOf } = recipeSchema.properties.steps.items;
+    for (const { properties, required } of oneOf) {
+      const line = table
+        .split("\n")
+        .find((row) => row.split("|")[1]?.includes(`\`${properties.tool.const}\``));
+      expect(line, properties.tool.const).toBeDefined();
+      for (const name of required.filter((r) => r !== "tool"))
+        expect(line).toContain(`\`${name}\``);
+    }
   });
 });
 

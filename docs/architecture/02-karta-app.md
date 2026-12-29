@@ -22,7 +22,7 @@ At least one replica must have `background` or `all`. Replicas without it hold n
 | Work | Where | When | What |
 |---|---|---|---|
 | A round | Timer | Every 15 seconds, after "Reload now", and when a schedule's job ends | Settles the runs whose jobs have ended, and gives those that are due to Hatchet. After a round that failed, the next comes a minute later |
-| `app_schedule_run` | Hatchet | One for each run | Fetches the file and records its replace, or refreshes a registered table. At most four at once over all replicas, two for the schedules of one person (D-223), and one per host |
+| `app_schedule_run` | Hatchet | One for each run | Fetches the file and records its replace, refreshes a registered table, or records the run of a recipe (D-253). At most four at once over all replicas, two for the schedules of one person (D-223), and one per host |
 | Maps of sample data | Timer | After each round, and when the load of an upload ends | Makes the map of sample data whose load has succeeded (D-219) |
 | The clean-up of uploads | Timer | Every 10 minutes | Abandoned uploads, files that arrived late, and files of old schedules. One replica at a time, under a lock of its own |
 
@@ -355,6 +355,20 @@ Routes in `src/routes/layer-fields.ts`; `src/registry/field-changes.ts` checks a
 - **Saves from before a change** don't bring an old name back. A rename raises the revision of each map whose filter it rewrites (`map_changed`). A style's `PATCH` takes the `updatedAt` it was read with and answers `style_changed` (409) when it is another now. Settings that name a field are checked again under the layer's lock (`fields_changed`, 409). A layer's `fields` are replaced as a whole, so its `PATCH` takes the list it was made from as `previousFields` and gives the same answer when the layer has another one now: a form that was open for long never deletes the labels or rules (D-180) that someone else saved. The list can take at most 256 KB as JSON (`fields_too_large`, 413).
 - **How a value is shown** is `display` in its field's settings: `link`, `image` or `markdown` (D-159, D-189), and for the first two an optional `template` such as `https://photos.example.com/{value}.jpg` (D-188). `@karta/job-types/field-display` says what suits a type: any of them for text, a template with a link or an image for whole numbers. A save that doesn't fit is `400 invalid_fields`; a stored setting that no longer fits is left out where it is read. `@karta/job-types/address-template` checks a template by filling it with two values that must give the same origin, and fills it in the browser, which checks the origin again. The server never asks for these addresses.
 
+## Layers made from other layers (D-253)
+
+Routes in `src/routes/recipes.ts`, all `experimental` (D-254); the code is in `src/recipes/`. A recipe is checked by `checkRecipe` (`packages/schemas/typescript/src/recipe.ts`), which the panel uses too: it works out the fields and the kind of shape after each step.
+
+- `POST /api/recipes/check` checks and makes nothing. `POST /api/recipes` checks, records a `recipe_run` job and answers 202 with it. `GET`, `PUT` and `DELETE /api/layers/:id/recipe`, and `POST …/recipe/run`, are for whoever manages the layer. `GET /api/layers/:id/made-layers` lists what is made from a layer, and from that in turn, as far as the reader may see it.
+- **Rights** (`rights.ts`): each source must be a vector layer in PostGIS that the person reads whole and may export, and that has no row rule for any team. The layers are locked in the order of their ids, and the rights are read in a second statement, so a rule stored at the same moment is seen. A source that is closed to the person reads as one that isn't there.
+- **Two owners:** the layer belongs to its team, the recipe to the person who last saved or ran it. A run uses that person's rights as they are then.
+- **What others see** (`hide.ts`): someone who manages the made layer but can't open a source gets a made-up id for it, no title, and neither the conditions nor the field names that came from it. Such a recipe can't be sent back.
+- **Following** (`schedules/want.ts`, `runner.ts`): each made layer has a row in `layer_schedules` without an address. A round wants a run when a source's `revision` differs from `recipes.source_state`, at most every 10 minutes for one layer. It isn't wanted while the schedule is paused or the recipe has stopped. Times can be set as well, for sources that change outside Karta.
+- **A row rule** stored on a source sets `recipes.stopped` in the same transaction (`made.ts`). The answer names the made layers in `madeLayers`.
+- **Refused on a made layer** (409 `layer_has_recipe`): feature edits and restores, new data, field changes, attachments, and an address in its schedule. A layer's JSON says `hasRecipe`.
+- **Too often:** three runs within 10 minutes make the next one wait. One that a person asks for gets 409 `made_too_often`; one that Karta starts comes later.
+- **A first run that failed** can be retried as a job. A run of a layer that exists can't: the recipe is run again instead, as it is now.
+
 ## Maps (D-067 to D-069)
 
 Routes under `/api` (`src/routes/maps.ts`, `src/maps/service.ts`). Any signed-in user reads the maps they may and changes their own (D-085); a publisher may make their own public (D-170); map keys need an admin.
@@ -415,6 +429,7 @@ Routes under `/api` (`src/routes/api-keys.ts`, `src/keys/`). Map keys need an ad
 - **Who comes in**: a personal API key in `Authorization`. A session gets `api_key_required` (401), and an `Origin` other than the public address gets `cross_origin_request_refused` (403) before the key is looked at.
 - **Tools** (`tools.ts`) call the routes of `/api` inside the process (`call.ts`): a function call with the caller's key, without the network. Guards, limits, checks, errors and the audit log are therefore those of the API. The audit log gets `via: "mcp"` in its details.
 - **Only tools refuse** what the API would allow: saving a map that is public or has a map key of its own (`map_is_public`, `map_is_embedded`), or a style that visitors see (`style_is_public`). `PUT /api/maps/:id` is sent with `visibility: "private"`, which the service refuses for a map that was made public meanwhile.
+- **`make_layer`** checks a recipe, starts its job and, called again with the job, says how far it is and which layer it made (D-253).
 - **Limit**: 60 calls a minute and key of the tools that change something, in memory, per replica. The rest of `/api` has no such limit.
 - **`check_map`** (`check.ts`) finds missing fields, empty layers, a page without a legend, layers without credits, and labels and texts with too little contrast. It reads the map; it doesn't draw it.
 
@@ -545,7 +560,7 @@ A layer can keep its data up to date by itself: `GET`, `PUT` and `DELETE /api/la
 
 ### Loads per person (D-223)
 
-`src/jobs/loads.ts`. `record` refuses a load (`vector_ingest`, `raster_build`) with 409 `too_many_loads` when the person who starts it has `KARTA_USER_UNFINISHED_LOADS` that are queued or running, under a lock per person; so does a retry. `POST /api/uploads` refuses too, before the file is sent. Loads of schedules have no person and don't count. `enqueue` sends whose load it is as metadata: who started it, or for a schedule who set it. It isn't in the payload, so it doesn't stay in the job's row when the person is deleted.
+`src/jobs/loads.ts`. `record` refuses a load (`vector_ingest`, `raster_build`, `recipe_run`) with 409 `too_many_loads` when the person who starts it has `KARTA_USER_UNFINISHED_LOADS` that are queued or running, under a lock per person; so does a retry. `POST /api/uploads` refuses too, before the file is sent. Loads of schedules have no person and don't count. `enqueue` sends whose load it is as metadata: who started it, or for a schedule who set it. It isn't in the payload, so it doesn't stay in the job's row when the person is deleted.
 
 ### Storage per person (D-196)
 
@@ -555,6 +570,8 @@ A layer can keep its data up to date by itself: `GET`, `PUT` and `DELETE /api/la
   - their uploads that are not aborted, by `uploads.counts_for`. That is the uploader, or who set the schedule that fetched the file. It gives no rights; `uploaded_by` does. A multipart upload that arrived with another size loses its file, and then counts for nobody, unless storage could not delete it;
   - their attachments by `created_by`, as long as the row is there: deleted ones too, until the clean-up. A refused one goes a day later. A caption can be set only on one that is `processing` or `ready`, so it can't put that off;
   - for an import of photos, beside the photos it has added, what is left of the zip's size or the photos still to come, whichever is more, for who sent it. The total stays what its start checked, until the zip is deleted at the end.
+  - the tables of layers they had made from others, by `recipes.owner_id` and `recipes.bytes`, and of those they kept without the recipe, in `kept_layers` (D-253).
+- **A recipe's run** gets the room that is left as its limit. A person with a limit has one such run at a time, so two can't both fill the same room (`src/recipes/retry.ts`).
 - **`assertRoom`** comes last in the transaction that adds something: it takes an advisory lock on the person, then reads the sum with the new rows in it. Whoever holds that lock waits for no other, so it can't be part of a deadlock. Two uploads at the same moment can't both take the last room.
 - **Checked** when an upload, an attachment or a zip is started, and again when it is completed, since the limit may have been lowered. A refused completion leaves it pending, to be completed once there is room. The start of an import checks the photos it would add, as far as they are more than the zip.
 - **Refused** with `409 storage_limit` and `limit` in bytes. `used` is there only when it is the reader's own.

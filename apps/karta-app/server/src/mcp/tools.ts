@@ -153,6 +153,22 @@ const page = {
   offset: z.int().min(0).default(0),
 };
 
+/** Whose new layers will be: the team named, or the only one there is. An admin's may be nobody's. */
+function teamFor({ user }: ToolContext, teamId: string | undefined): { teamId?: string } {
+  const own = user.teams.map(({ id: ownId, name }) => ({ id: ownId, name }));
+  if (!teamId && !user.isAdmin && own.length > 1) {
+    throw new ToolError("team_required", "Say in `teamId` whose the new layers will be.", {
+      teams: own,
+    });
+  }
+  const team = teamId ?? (user.isAdmin ? undefined : own[0]?.id);
+  return team ? { teamId: team } : {};
+}
+
+const newLayersTeam = id("team")
+  .optional()
+  .describe("Whose the new layers will be; needed when you are in more than one team.");
+
 /** What to give the person: the page, and the editor, where they share it. */
 const mapAddresses = (
   { publicAppUrl }: ToolContext,
@@ -753,24 +769,16 @@ const uploadFile = tool({
     filename: z.string().min(1).max(255).describe("With its ending, such as `trees.gpkg`."),
     size: z.int().min(1).describe("The exact size in bytes."),
     contentType: z.string().max(255).default("application/octet-stream"),
-    teamId: id("team")
-      .optional()
-      .describe("Whose the new layers will be; needed when you are in more than one team."),
+    teamId: newLayersTeam,
   }),
-  async run({ teamId, ...file }, { call, user }) {
-    const own = user.teams.map(({ id: ownId, name }) => ({ id: ownId, name }));
-    if (!teamId && !user.isAdmin && own.length > 1) {
-      throw new ToolError("team_required", "Say in `teamId` whose the new layers will be.", {
-        teams: own,
-      });
-    }
-    const team = teamId ?? (user.isAdmin ? undefined : own[0]?.id);
+  async run({ teamId, ...file }, context) {
+    const { call } = context;
     const started = await call<
       { upload: UploadJson } & (
         | { method: "single"; url: string; headers: Record<string, string> }
         | { method: "multipart"; partSize: number; partCount: number }
       )
-    >("POST", "/uploads", { body: { ...file, ...(team ? { teamId: team } : {}) } });
+    >("POST", "/uploads", { body: { ...file, ...teamFor(context, teamId) } });
     const uploadId = started.upload.id;
     if (started.method === "single") {
       const { url, headers } = started;
@@ -825,20 +833,61 @@ const finishUpload = tool({
       }));
     }
     const { jobs } = await call<{ jobs: JobJson[] }>("GET", `/uploads/${uploadId}`);
-    const ids = [...new Set(jobs.flatMap((j) => j.layerIds))];
-    const { layers } = ids.length
-      ? await call<{ layers: LayerJson[] }>("GET", "/layers", {
-          query: { id: ids.slice(0, 100).join(",") },
-        })
-      : { layers: [] };
     return {
       uploadId,
       filename: upload.filename,
       status: upload.status,
       error: upload.error,
       jobs: jobs.map(({ status, progress, error }) => ({ status, progress, error })),
-      layers: layers.map((l) => ({ id: l.id, title: l.title, geometryType: l.geometryType })),
+      layers: await layersOf(call, jobs),
     };
+  },
+});
+
+/** The layers that these jobs made. */
+async function layersOf(call: CallApi, jobs: JobJson[]) {
+  const ids = [...new Set(jobs.flatMap((j) => j.layerIds))];
+  if (ids.length === 0) return [];
+  const { layers } = await call<{ layers: LayerJson[] }>("GET", "/layers", {
+    query: { id: ids.slice(0, 100).join(",") },
+  });
+  return layers.map((l) => ({ id: l.id, title: l.title, geometryType: l.geometryType }));
+}
+
+const makeLayer = tool({
+  name: "make_layer",
+  title: "Make a layer from other layers, or see how it goes",
+  description:
+    "Experimental. Makes a new private layer from layers you may read and export, by a recipe: a source and steps such as a filter, a join or a buffer. No source is changed. With `checkOnly` it makes nothing and says what each step gives and what is wrong. Otherwise it starts a job: call again with `jobId` alone every few seconds while `status` is `queued` or `running`; `layers` then has the new one.",
+  readOnly: false,
+  input: z.strictObject({
+    title: z.string().min(1).max(200).optional().describe("Needed for a new layer."),
+    recipe: z
+      .looseObject({ source: z.string(), steps: z.array(z.looseObject({ tool: z.string() })) })
+      .optional()
+      .describe(
+        '`{"version": 1, "source": layer id, "steps": [{"tool": …}]}`, 10 steps at most. See “Make a layer from other layers” in read_guide.',
+      ),
+    teamId: newLayersTeam,
+    follow: z.boolean().optional().describe("Make it again when a source changes; true without."),
+    checkOnly: z.boolean().default(false),
+    jobId: id("job").optional().describe("From the first answer; give nothing else with it."),
+  }),
+  async run({ jobId, checkOnly, title, recipe, teamId, follow }, context) {
+    const { call } = context;
+    if (jobId) {
+      if (recipe) {
+        throw new ToolError("invalid_body", "Give a `recipe` or a `jobId`, not both.");
+      }
+      const { job } = await call<{ job: JobJson }>("GET", `/jobs/${jobId}`);
+      const { status, progress, error } = job;
+      return { jobId, status, progress, error, layers: await layersOf(call, [job]) };
+    }
+    if (checkOnly) return call("POST", "/recipes/check", { body: { recipe } });
+    const { job } = await call<{ job: JobJson & { id: string } }>("POST", "/recipes", {
+      body: { title, recipe, follow, ...teamFor(context, teamId) },
+    });
+    return { jobId: job.id, status: job.status, next: "make_layer with this `jobId` alone" };
   },
 });
 
@@ -857,6 +906,7 @@ export const TOOLS: readonly Tool[] = [
   checkMapTool,
   uploadFile,
   finishUpload,
+  makeLayer,
 ];
 
 /** What to do next, for the errors of /api whose message speaks to someone in the panel. */
@@ -873,5 +923,7 @@ export const NEXT: Record<string, string> = {
   basemap_not_found: "Call list_basemaps.",
   invalid_body: "Read the format in read_guide.",
   invalid_style: "Read the format in read_guide.",
+  invalid_recipe:
+    "Each of `problems` names its `step`, from 1 (0 is the source), and the place in it. Mend them, and try with `checkOnly` first.",
   upload_incomplete: "Send the file to the address from upload_file first, then call this again.",
 };

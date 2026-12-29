@@ -12,7 +12,7 @@ This is the first version. Its address and its tools may still change.
 | It can | It can't |
 |---|---|
 | Read the layers, fields and rows that you may read | See more than you |
-| Write styles, and upload files | Delete anything |
+| Write styles, upload files, and [make layers from other layers](/docs/guides/make-a-layer-from-other-layers/) | Delete anything |
 | Make, change and check private maps | Make anything public, or share it |
 | Copy a public map and work on the copy | Change a public map, or a style of a layer that is public or on such a map |
 | | Manage people, teams, permissions or keys |

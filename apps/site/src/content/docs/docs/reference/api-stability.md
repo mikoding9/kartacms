@@ -39,11 +39,18 @@ So write your script to **ignore what it doesn't know**: a field it hasn't seen,
 ## What is not promised
 
 - Operations marked **Internal**. They serve the admin panel and can change in any version.
+- Operations marked **Experimental**, for now: see below.
 - The text of `message` in an error. It is for people: use `error`.
 - The order of fields in JSON.
 - What is in a job's `result`.
 - The names of the metrics.
 - The tables of Karta's own database. Use the API.
+
+## Experimental operations
+
+Some new operations are marked **Experimental** in the reference. They work, and you are welcome to try them and tell us what you think. But they can still change or go in any version, also a small one, and nothing warns a script of it but the changelog.
+
+Once we are sure of them, they become **Stable**, and the promise holds for them too. A guide that uses one says that it is experimental.
 
 ## When something has to go
 

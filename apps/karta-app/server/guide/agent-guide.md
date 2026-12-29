@@ -371,7 +371,38 @@ Give the layer on the map a `filter`. The tiles, popups, numbers, charts and fil
 - **A `filter` inside a style layer only hides the drawing.** Numbers and charts still count every row, so they won't match what people see.
 - **A layer is on a map once.** For two looks of the same rows, use two style layers in its style.
 
-**When the answer isn't a field,** such as the cities near a strong earthquake: read all rows of both layers, work it out yourself, and name the rows in the style, with `["match", ["get", "name"], ["Taipei", "Manila"], "#0b2a5b", "#9aa5b1"]`. Popups and charts know nothing of it. It stays as it is when the data changes, so say on the page how and when you worked it out.
+**When the answer isn't a field,** such as the cities near a strong earthquake, make a layer that has it, as below. If your user may not, read all rows of both layers, work it out yourself, and name the rows in the style, with `["match", ["get", "name"], ["Taipei", "Manila"], "#0b2a5b", "#9aa5b1"]`. Popups and charts know nothing of that. It stays as it is when the data changes, so say on the page how and when you worked it out.
+
+## Make a layer from other layers
+
+**This part is experimental:** it may change in any version. A **recipe** says which layer to start with and what to do with its features, step by step. Karta makes a new, private layer from it, and makes it again when one of its layers changes. For this your user must be a Publisher or an admin, and may read and export all of each layer. Layers with a row rule, remote layers and rasters can't be used.
+
+The cities with a strong earthquake within 100 km, and how many there were:
+
+```json
+{ "version": 1, "source": "<id of the cities>", "steps": [
+  { "tool": "join", "layer": "<id of the earthquakes>", "relation": "near", "distance": 100000,
+    "where": { "attr": "magnitude", "op": "ge", "value": 7 },
+    "stats": [{ "op": "count", "as": "strong" }, { "op": "max", "field": "magnitude", "as": "strongest" }] },
+  { "tool": "filter", "where": { "attr": "strong", "op": "gt", "value": 0 } }
+] }
+```
+
+| `tool` | Gives | Needs |
+|---|---|---|
+| `filter` | The features that match | `where` |
+| `select` | Whole features, by where they lie | `layer`, `relation`, `keep`: `matching` or `others` |
+| `join` | Every feature, with new fields | `layer`, `relation`, and `take` or `stats` |
+| `buffer` | The area around each feature | `distance` |
+| `clip`, `erase` | The part inside, or outside, the areas of a layer | `layer` |
+| `dissolve` | One feature for each value; other fields go | `by`: a list of fields, `[]` for one feature in all. `stats` if you like |
+
+- **`relation`** is how a feature lies to one of the other layer: `intersects`, `within`, `contains` or `near`. Only `near` takes a `distance`. Distances are in metres.
+- **`where`** has the tests of a map's `filter`, above. Beside `layer` it chooses which of that layer's features count.
+- **`take`** copies fields of one matching feature: `[{"field": "name", "as": "district"}]`. **`stats`** counts or adds up all that match: `count`, `sum`, `avg`, `min`, `max`.
+- **`as`** is a new name. One that is there already is refused.
+
+`POST /api/recipes/check` with `{"recipe": …}` makes nothing. It gives the fields after each step, and `problems`. `POST /api/recipes` with `{"title": …, "teamId": …, "recipe": …}` answers with a `job`. Ask `/api/jobs/<id>` until its `status` is `succeeded`: `layerIds` has the new layer. `/api/openapi.json` describes these calls. They aren't in the short description.
 
 ## The legend's words
 

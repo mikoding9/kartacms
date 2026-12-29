@@ -82,7 +82,7 @@ See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key
 | Setting | Default | What it limits |
 |---|---|---|
 | `KARTA_UPLOAD_MAX_BYTES` | 2 GB | One uploaded file |
-| `KARTA_USER_STORAGE_MAX_BYTES` | No limit | What each person may store: uploads, files their schedules fetch, photos and PDFs. Admins have no limit |
+| `KARTA_USER_STORAGE_MAX_BYTES` | No limit | What each person may store: uploads, files their schedules fetch, photos and PDFs, and the tables of layers they make from other layers. Admins have no limit |
 | `KARTA_USER_UNFINISHED_LOADS` | 100 | Files of one person that can wait to be loaded or be loading |
 | `KARTA_USER_LOAD_CONCURRENCY` | 4 | Files of one person that load at once, vector files and rasters each. The others wait their turn |
 | `KARTA_ATTACHMENT_MAX_BYTES` | 20 MB | One photo or PDF. At most 200 MB |
@@ -92,8 +92,12 @@ See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key
 | `KARTA_INGEST_TIMEOUT_SECONDS` | 7200 | Loading one file |
 | `KARTA_BUILD_TIMEOUT_SECONDS` | 7200 | Building one published layer or raster |
 | `KARTA_SCHEDULE_TIMEOUT_MS` | 30 minutes | One download of a layer that reloads by itself |
+| `KARTA_RECIPE_MAX_FEATURES` | 1,000,000 | The features in each layer that a [recipe](/docs/guides/make-a-layer-from-other-layers/) reads, and after each of its steps |
+| `KARTA_RECIPE_TIMEOUT_SECONDS` | 900 | One run of a recipe |
+| `KARTA_RECIPE_MAX_BYTES` | 10 GiB | What the result of a recipe may take in the database |
+| `KARTA_POSTGRES_PROCESS_MEMORY` | Two fifths of its memory | The memory of one process of the included PostgreSQL. A query that needs more fails, and the others go on. `0` is no limit |
 
-The limit for each person counts the original files. Tables, tiles and exports come on top. As a rough guide, plan for 3 to 5 times as much disk space.
+The limit for each person counts the original files, and the tables of layers made from other layers. Other tables, tiles and exports come on top. As a rough guide, plan for 3 to 5 times as much disk space.
 
 ## Exports
 

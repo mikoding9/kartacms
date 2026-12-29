@@ -19,6 +19,8 @@ A direction, not a commitment: nothing here is designed or scheduled, and each p
 
 ### Version 2: derive
 
+The first part is built: layers made from vector layers by a saved recipe, with filter, select by place, join, buffer, clip, erase and dissolve, made again when a source changes ([D-253](decisions/decision-log.md#d-253)). What follows is the whole direction, with that part in it.
+
 New layers made from existing ones, by **recipes**. A recipe is a saved chain of tools with its parameters. The layer it makes remembers its recipe and sources, and is made again when a source changes, so the maps that use it stay current.
 
 - **Built-in tools** on PostGIS (buffer, clip, dissolve, spatial join) and GDAL (slope, contours, zonal statistics).
@@ -31,7 +33,8 @@ Start small: a few built-in tools, saved recipes and running again on change, tr
 To settle before any code:
 
 - Custom tools get no database credentials. They receive files and return files, and the normal ingest loads the result, so the user's tables are never altered.
-- Who may see a layer derived from data that has row rules. Without an answer, a recipe can leak rows its reader was never allowed to see.
+
+Settled with the first part: a layer that has a row rule for any team can't be used in a recipe, so a recipe leaks no rows that its reader may not see ([D-253](decisions/decision-log.md#d-253)).
 
 ### Version 3: collect
 

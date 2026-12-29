@@ -1308,6 +1308,8 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
         "save_map",
         "upload_file",
         "finish_upload",
+        // Makes new layers only.
+        "make_layer",
       ]);
       const upload = TOOLS.find((tool) => tool.name === "upload_file");
       expect(upload?.input.safeParse(file).success).toBe(false);

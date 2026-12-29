@@ -149,7 +149,7 @@ A key that may change things, of someone who manages the layer, can send a zip o
 
 ## Let an AI agent do it
 
-An agent that speaks the Model Context Protocol (MCP) can use the same key at `$KARTA_URL/api/mcp`. Its tools go through the operations on this page, with the same rights and errors, and leave out deleting, sharing and changing what is public. A key makes at most 60 changes a minute there. The address isn't part of the API promise yet. How to connect: [Connect an AI agent](https://kartacms.com/docs/guides/connect-an-agent/).
+An agent that speaks the Model Context Protocol (MCP) can use the same key at `$KARTA_URL/api/mcp`. Its tools go through the operations on this page, with the same rights and errors, and leave out deleting, sharing and changing what is public. A key makes at most 60 changes a minute there. It can also make a layer from other layers, by operations that are still experimental. The address isn't part of the API promise yet. How to connect: [Connect an AI agent](https://kartacms.com/docs/guides/connect-an-agent/).
 
 ## When something is refused
 

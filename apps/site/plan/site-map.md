@@ -38,6 +38,7 @@ One task per page, in five groups in the sidebar: Add data, Edit data, Make and 
 | Upload a raster | `docs/status.md` (M12) |
 | Replace a layer's data | `docs/status.md` (M16) |
 | Keep a layer up to date | `docs/status.md` (M31) |
+| Make a layer from other layers | New (D-253) |
 | Fields and rules | `docs/status.md` (M25, M32, M33) |
 | Load data from a script | Adapted from `docs/automation.md` |
 | Connect an AI agent | New (D-245); the clients' own documentation for their settings |
