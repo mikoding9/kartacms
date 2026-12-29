@@ -153,8 +153,14 @@ const page = {
   offset: z.int().min(0).default(0),
 };
 
-const mapAddress = ({ publicAppUrl }: ToolContext, mapId: string) =>
-  `${publicAppUrl}/maps/${mapId}`;
+/** What to give the person: the page, and the editor, where they share it. */
+const mapAddresses = (
+  { publicAppUrl }: ToolContext,
+  { id, slug }: { id: string; slug: string },
+) => ({
+  page: `${publicAppUrl}/m/${slug}`,
+  editor: `${publicAppUrl}/maps/${id}`,
+});
 
 const mapAnswer = (map: MapJson, context: ToolContext) => ({
   id: map.id,
@@ -165,7 +171,7 @@ const mapAnswer = (map: MapJson, context: ToolContext) => ({
   keywords: map.keywords,
   visibility: map.visibility,
   canEdit: map.canEdit,
-  address: mapAddress(context, map.id),
+  addresses: mapAddresses(context, map),
   basemapId: map.basemapId,
   noBasemap: map.noBasemap,
   view: map.view,
@@ -352,10 +358,15 @@ const sampleFeatures = tool({
       .describe(
         "Only rows that match, in CQL2 text, such as `population > 1000 AND kind = 'city'`.",
       ),
+    sort: z
+      .string()
+      .max(200)
+      .optional()
+      .describe("By a field: `population` from the smallest, `-population` from the largest."),
   }),
-  async run({ layerId, limit, fields, filter }, { call }) {
+  async run({ layerId, limit, fields, filter, sort }, { call }) {
     const { items } = await call<ItemsJson>("GET", `/layers/${layerId}/items`, {
-      query: { limit, filter },
+      query: { limit, filter, sort },
     });
     const rows: unknown[] = [];
     let length = 0;
@@ -474,7 +485,7 @@ const listMaps = tool({
         visibility: map.visibility,
         canEdit: map.canEdit,
         layerCount: map.layerCount,
-        address: mapAddress(context, map.id),
+        addresses: mapAddresses(context, map),
       })),
     };
   },
@@ -616,7 +627,7 @@ const saveMap = tool({
         revision: map.revision,
         title: map.title,
         slug: map.slug,
-        address: mapAddress(context, map.id),
+        addresses: mapAddresses(context, map),
       },
       warnings,
     };
@@ -696,7 +707,7 @@ const checkMapTool = tool({
       problems: found.filter((f) => f.level === "problem").map(({ level: _, ...f }) => f),
       hints: found.filter((f) => f.level === "hint").map(({ level: _, ...f }) => f),
       ...(notLookedInto.length ? { rowsNotCheckedOf: notLookedInto } : {}),
-      address: mapAddress(context, map.id),
+      addresses: mapAddresses(context, map),
     };
   },
 });

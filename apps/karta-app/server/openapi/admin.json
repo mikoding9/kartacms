@@ -9055,7 +9055,7 @@
                           "type": "string"
                         },
                         "additionalProperties": {},
-                        "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                        "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
                       },
                       {
                         "type": "null"
@@ -9320,7 +9320,7 @@
                           "type": "string"
                         },
                         "additionalProperties": {},
-                        "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                        "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
                       },
                       {
                         "type": "null"
@@ -17467,7 +17467,7 @@
                                 "type": "string"
                               },
                               "additionalProperties": {},
-                              "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                              "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
                             },
                             {
                               "type": "null"
@@ -23557,7 +23557,7 @@
                           "type": "string"
                         },
                         "additionalProperties": {},
-                        "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                        "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
                       },
                       {
                         "type": "null"
@@ -23877,7 +23877,7 @@
                                                   "type": "string"
                                                 },
                                                 "additionalProperties": {},
-                                                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                                                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
                                               },
                                               {
                                                 "type": "null"
@@ -27318,7 +27318,7 @@
                                         "type": "string"
                                       },
                                       "additionalProperties": {},
-                                      "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                                      "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
                                     },
                                     {
                                       "type": "null"
@@ -42120,7 +42120,7 @@
                   "type": "string"
                 },
                 "additionalProperties": {},
-                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
               },
               {
                 "type": "null"
@@ -43268,7 +43268,7 @@
                   "type": "string"
                 },
                 "additionalProperties": {},
-                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
               },
               {
                 "type": "null"
@@ -47100,7 +47100,7 @@
                   "type": "string"
                 },
                 "additionalProperties": {},
-                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
               },
               {
                 "type": "null"
@@ -48628,7 +48628,7 @@
             "type": "string"
           },
           "spec": {
-            "description": "The style: MapLibre style layers for this layer's source, checked against the assembled style when saved. `metadata[\"karta:legend\"]` holds its legend settings (`LegendSettings` in the /pub document, D-161)."
+            "description": "The style: MapLibre style layers for this layer's source, checked against the assembled style when saved. `metadata[\"karta:legend\"]` holds its legend settings: `title`, `hidden`, and `labels` by row key: `value:<value>`, `other`, `class:<start>`, `nodata`, `layer:<style layer id>` (D-161)."
           },
           "isDefault": {
             "type": "boolean"

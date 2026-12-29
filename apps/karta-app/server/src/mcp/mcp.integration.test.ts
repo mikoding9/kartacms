@@ -252,7 +252,10 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
       const made = await use(one, "create_map", { title: "Two places", layerIds: [layerId] });
       expect(made).toMatchObject({
         visibility: "private",
-        address: `${TEST_APP_URL}/maps/${made.id}`,
+        addresses: {
+          page: `${TEST_APP_URL}/m/${made.slug}`,
+          editor: `${TEST_APP_URL}/maps/${made.id}`,
+        },
       });
       const saved = await use(two, "save_map", {
         mapId: made.id,

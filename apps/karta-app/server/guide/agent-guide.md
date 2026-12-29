@@ -104,8 +104,10 @@ api "/api/layers/$quakes/items?limit=1&sort=-magnitude" | jq '.items[0].properti
 api "/api/layers/$quakes/items/count" -G --data-urlencode 'filter=magnitude >= 7' | jq .count
 ```
 
-- **Two layers can have the same title.** Tell them apart by their fields, or ask the person.
-- **`filter` is CQL2:** `depth = 'Deep' AND magnitude >= 7`. Quote text with single quotes.
+- **Two layers can have the same title.** Tell them apart by their fields and by the dates they cover, or ask the person. The examples here use the sample data, which may not be the layer you need.
+- **`filter` in an address is CQL2:** `depth = 'Deep' AND magnitude >= 7`. Quote text with single quotes. A moment is `time >= TIMESTAMP('2026-12-01T00:00:00Z')`.
+- **For "this month" or "now",** ask for the first and the last date with `sort=time` and `sort=-time`, and say on the page which days the data covers.
+- **For all rows,** ask with `limit=200`, and send the answer's `next` as `cursor` until there is none.
 - **To see how values are spread,** save a chart of the field in a map and ask for its data, as in example 2. A chart of `bars` with `"limit": 20` counts the most common values. A `histogram` shows where the numbers lie.
 - **Look for odd values:** a depth of 0 that means "unknown", a year 1005, empty fields. Say on the page what you left out.
 
@@ -155,7 +157,7 @@ JSON
 ```
 
 - The last colour of `match` is for all other values. The legend calls that row `other`.
-- `circle-sort-key` draws the strong ones first, so small dots stay on top.
+- `circle-sort-key` draws the lowest first. With the minus, that is the strongest, so small dots stay on top.
 - In `text`, `{magnitude}` stands for the feature's value. It is Markdown.
 - This style belongs to the map alone. To add one to the layer, for every map, send `{"name": "By depth", "spec": {…}}` to `POST /api/layers/{id}/styles`, and name its id as `styleId` in place of `style`.
 
@@ -186,7 +188,7 @@ save_map "$map" <<JSON
       "layers": [
         {
           "id": "cities", "type": "circle",
-          "layout": { "circle-sort-key": ["get", "population"] },
+          "layout": { "circle-sort-key": ["-", 0, ["get", "population"]] },
           "paint": {
             "circle-color": ["step", ["get", "population"], "#f7c873", 1000000, "#ee8a4a", 5000000, "#c23b5a", 10000000, "#5b1a6e"],
             "circle-radius": ["interpolate", ["linear"], ["zoom"],
@@ -249,7 +251,6 @@ slug=$(api "/api/maps/$map" | jq -r .map.slug)
 api "/pub/maps/$slug/data/countries" | jq .
 ```
 
-- In the legend, `class:` is the first class and `class:1000000` the one that starts there.
 - A chart block needs `form` and `field`. `measure` is the number of rows, unless you say `sum`, `avg`, `min` or `max` of a field.
 - Large names come first. The others wait for `minzoom`.
 
@@ -355,6 +356,67 @@ save_map "$map" <<JSON
 JSON
 ```
 
+## Show only some of the rows
+
+Give the layer on the map a `filter`. The tiles, popups, numbers, charts and filters of the page then all have only those rows:
+
+```json
+{ "layerId": "…", "filter": { "all": [
+  { "attr": "magnitude", "op": "ge", "value": 7 },
+  { "attr": "depth", "op": "in", "values": ["Deep", "Intermediate"] }
+] } }
+```
+
+- **One test, or several** in `all`, `any` or `not`. `op` is `eq`, `ne`, `lt`, `le`, `gt`, `ge` or `contains` with `value`, `in` or `not_in` with `values`, `is_null` or `not_null` with neither.
+- **A `filter` inside a style layer only hides the drawing.** Numbers and charts still count every row, so they won't match what people see.
+- **A layer is on a map once.** For two looks of the same rows, use two style layers in its style.
+
+**When the answer isn't a field,** such as the cities near a strong earthquake: read all rows of both layers, work it out yourself, and name the rows in the style, with `["match", ["get", "name"], ["Taipei", "Manila"], "#0b2a5b", "#9aa5b1"]`. Popups and charts know nothing of it. It stays as it is when the data changes, so say on the page how and when you worked it out.
+
+## The legend's words
+
+Karta makes the legend from the style. `labels` in `karta:legend` gives its rows better words, by these keys:
+
+| Key | Row |
+|---|---|
+| `value:Deep` | A value of `match` |
+| `other` | The last colour of `match`: all other values |
+| `class:`, `class:1000000` | The first class of `step`, and the one that starts at 1,000,000 |
+| `nodata` | Rows without a value, where the style gives them a colour |
+| `layer:quakes` | A style layer in one colour, by its `id` |
+
+`title` is the legend's heading, and `"hidden": true` leaves the layer out. A key that fits no row is ignored without a warning, so compare each with the style.
+
+## The blocks of a page
+
+A panel has a `place`: `dock-left`, `dock-right`, `dock-top` or `dock-bottom` beside the map, or `top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom` or `bottom-right` on it. Every block has an `id` of its own and a `type`. What isn't in this table is refused, but for `show` and `look`, which every block has.
+
+| `type` | Must have | May have |
+|---|---|---|
+| `title` | | `text` instead of the map's title, `size`: `s` to `xl`, `align` |
+| `text` | | `text` in Markdown, tables too; without it, the map's description. `heading`, `folded`, `align` |
+| `picture` | `image` | `alt` (200 characters at most), `height` (the most, in pixels), `href`, `align` |
+| `legend` | | `heading`, `folded`, `only`: ids of layers |
+| `layers` | | A list of the layers with their legends: `legend`, `switches`, `heading`, `folded`, `only` |
+| `number` | `layer` | `measure`, `text` with `{value}`, `rows`, `decimals`, `size`, `align`, `heading`, `folded` |
+| `chart` | `layer`, `form`, `field` | `measure`, `rows`, `limit`, `sort`, `steps`, `every`, `by`, `color`, `colors`, `decimals`, `clicks`, `heading`, `folded` |
+| `filter` | `layer`, `form`, `field` | `label`, `also`, `heading`, `folded` |
+| `views` | | Buttons to the design's `views`: `only`, `direction`, `heading` |
+| `button` | `label`, `action` | `variant`, `wide` |
+| `search` | | `placeholder` |
+| `basemaps` | `basemaps`: their ids | `heading` |
+| `tools` | `tools`: `zoom`, `compass`, `fit`, `locate`, `fullscreen`, `distance`, `area`, `download` | `direction` |
+| `scale`, `divider` | | `unit`; `line`, `space` |
+
+- **`form` of a chart:** `bars`, `pie`, `ring` and `stack` for values, `histogram` for a number, `line` for dates. A number can't be charted in classes of your own: use a `histogram`. **Of a filter:** `values`, `range`, `dates` or `switch`.
+- **`action` of a button:** `{"type": "view", "view": "fiji"}` goes to one of the design's `views`, `{"type": "fit"}` back to the opening view, `{"type": "link", "href": "https://…"}` to a page.
+- **`rows`** is `view`, what is on the screen, or `all`. A finding in words needs `all`, or it seems wrong when the map moves.
+- **`search`** finds features by the text fields that the layer's manager made searchable, and no places of the basemap. Without such a field it has nothing to find.
+
+## Phones
+
+There is one `view` for all screens. A phone shows its middle, so put there what must be seen. Panels go into a sheet from below that begins nearly closed: the title and the first sentence show, so the finding belongs there. A picture is as wide as the panel, about 330 pixels: draw it twice as wide, with text that reads at half its size.
+
 ## How to make it beautiful
 
 **Say one thing.** The title is the question or the finding, not the name of the file. What doesn't help to answer it goes: basemap roads, a second chart, a field in the popup.
@@ -380,6 +442,10 @@ JSON
 **Labels.** Few, and the most important first, with `symbol-sort-key`. Give them a halo. Hide the basemap's names if yours do their work.
 
 **Legend.** Words and units, not field names: "70 to 300 km", not `Intermediate`. Say what "other" and "no data" mean. The legend shows sizes by itself when `circle-radius` comes from one field.
+
+**Address.** The page's address is made of the title. Send a short `slug` when you save, such as `strong-earthquakes`.
+
+**Popup.** `{depth_km}` is written as the layer's settings say, with a unit if it has one. Look at `fields` of the layer, and write the unit yourself if there is none.
 
 **Page.** One panel at the side, and nothing over the middle of the map. The title, two sentences, the legend, at most three charts, then the source. Short headings. Check that text reads well on its background.
 

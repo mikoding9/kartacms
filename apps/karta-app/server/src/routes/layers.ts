@@ -848,7 +848,7 @@ export function layerRoutes(
 /** A row rule (D-084), as packages/schemas/rules/row_rule.schema.json describes it. */
 export const RowRuleJson = z.record(z.string(), z.unknown()).meta({
   description:
-    "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules.",
+    'A row rule (D-084): tests on the layer\'s attributes or geometry, combined with `all`, `any` and `not`, such as `{"all": [{"attr": "kind", "op": "in", "values": ["park"]}, {"attr": "area", "op": "ge", "value": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules.',
 });
 
 const RemoteRuleJson = z.strictObject({
