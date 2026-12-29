@@ -10,7 +10,7 @@ const WITH_TOOLS = `# Making a map with these tools
 5. check_map. Mend what it finds, and save again.
 6. Give the person the map's address. Only a person makes a map public.
 
-When no layer has the answer, but two together do, make_layer makes a new one from them. Try the recipe with \`checkOnly\` first.
+When no layer has the answer, but two together do, make_layer makes a new one from them. Try the recipe with \`checkOnly\` first. list_custom_tools has what its \`custom\` step can use.
 
 The guide below is written for the web API. You have these tools instead: skip its scripts and its key, and take from it the rules, how styles, legends and pages are written, and the mistakes to avoid. What an example sends as a layer's style or as \`design\` is what save_map takes.
 

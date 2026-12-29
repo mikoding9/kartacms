@@ -89,6 +89,7 @@ describe("the guide", () => {
   it("has a recipe that fits the sample data (D-253)", () => {
     const [, text = ""] = /^```json\n(\{ "version": 1.*?)^```$/ms.exec(agentGuide()) ?? [];
     const point = (fields: Record<string, string>): RecipeShape => ({
+      kind: "vector",
       geometryFamily: "point",
       fields: Object.entries(fields).map(([name, type]) => ({ name, type })),
     });

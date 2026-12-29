@@ -83,7 +83,7 @@ export async function madeDownFrom(tx: DbOrTx, layerId: string): Promise<string[
 export async function stopRecipesOf(
   tx: DbOrTx,
   sourceId: string,
-  why: Exclude<Stopped, "no_access">,
+  why: "row_rule" | "source_gone",
   audit: Pick<AuditService, "record"> | undefined,
 ): Promise<MadeLayer[]> {
   const held = await tx
