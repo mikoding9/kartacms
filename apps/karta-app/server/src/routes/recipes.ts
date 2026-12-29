@@ -184,7 +184,7 @@ const RecipeSchema = named(
   z.strictObject({
     recipe: RecipeJson.meta({
       description:
-        "The recipe, as `POST /recipes` takes it. A layer that the caller can't open has a made-up id here, the same as in `sources`, and what the recipe says of its fields is left out or replaced by the new names. Such a recipe can't be saved again.",
+        "The recipe, as `POST /recipes` takes it. A layer that the caller can't open has a made-up id here, the same as in `sources`, and what the recipe says of its fields is left out or replaced by the new names; of such a source, a filter has no conditions. Such a recipe can't be saved again.",
     }),
     sources: z.array(
       z.strictObject({
@@ -211,7 +211,8 @@ const RecipeSchema = named(
     }),
     madeAt: Timestamp.meta({ description: "When the present data was made." }),
     stepCounts: z.array(z.number().int()).meta({
-      description: "How many features there were in the source and after each step.",
+      description:
+        "How many features there were in the source and after each step. Empty when the caller can't open the source.",
     }),
     bytes: z.number().int().meta({ description: "The size of the data." }),
     lastRun: z

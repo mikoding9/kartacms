@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
+import { madeByRecipe } from "../openapi/recipe-error.js";
 import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import {
@@ -316,6 +317,7 @@ const replaceRefusals = [
   replaceLayerNotReplaceable,
   replaceReplaceActive,
   replaceLayerBusy,
+  madeByRecipe,
   replaceAttachmentsLost,
   replaceImportActive,
   replaceLayerNotFound,
@@ -541,6 +543,7 @@ export const uploadDocs: RouteDoc[] = [
       replaceLayerNotReplaceable,
       replaceReplaceActive,
       replaceLayerBusy,
+      madeByRecipe,
       replaceAttachmentsLost,
       replaceImportActive,
       {

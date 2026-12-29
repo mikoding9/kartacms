@@ -7,7 +7,7 @@
  * can only lose it. So a change asks `refuseRecipe` under the layer's lock, and what it
  * finds there holds.
  */
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import type { AuditService } from "../audit/service.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
@@ -62,15 +62,9 @@ export async function stopRecipesOf(
   why: Exclude<Stopped, "no_access">,
   audit: Pick<AuditService, "record"> | undefined,
 ): Promise<MadeLayer[]> {
-  const made = await tx
-    .select({
-      id: schema.layers.id,
-      slug: schema.layers.slug,
-      title: schema.layers.title,
-      stopped: r.stopped,
-    })
+  const held = await tx
+    .select({ layerId: r.layerId, stopped: r.stopped })
     .from(r)
-    .innerJoin(schema.layers, eq(schema.layers.id, r.layerId))
     .where(
       inArray(
         r.layerId,
@@ -78,7 +72,20 @@ export async function stopRecipesOf(
       ),
     )
     .orderBy(asc(r.layerId))
-    .for("update", { of: r });
+    .for("update");
+  if (held.length === 0) return [];
+  const l = schema.layers;
+  const named = await tx
+    .select({ id: l.id, slug: l.slug, title: l.title })
+    .from(l)
+    .where(
+      inArray(
+        l.id,
+        held.map((row) => row.layerId),
+      ),
+    );
+  const before = new Map(held.map((row) => [row.layerId, row.stopped]));
+  const made = named.map((layer) => ({ ...layer, stopped: before.get(layer.id) ?? null }));
   const running = made.filter((layer) => layer.stopped === null);
   // A source that is gone stays gone, whatever stopped the recipe before.
   const changed = why === "source_gone" ? made : running;
@@ -133,6 +140,9 @@ export async function stopRecipe(tx: DbOrTx, layerId: string, why: Stopped): Pro
   return stopped.length > 0;
 }
 
+export const hasRecipeSql = (layerId: SQL): SQL<boolean> =>
+  sql<boolean>`exists (select 1 from ${r} mr where mr.layer_id = ${layerId})`;
+
 /** Not a layer whose recipe has stopped: for the schedule's clock. */
-export const notStoppedSql = (layerId: ReturnType<typeof sql>) =>
+export const notStoppedSql = (layerId: SQL): SQL =>
   sql`not exists (select 1 from ${r} sr where sr.layer_id = ${layerId} and sr.stopped is not null)`;

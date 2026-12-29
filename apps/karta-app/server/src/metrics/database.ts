@@ -5,7 +5,7 @@
  */
 import { type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { MAX_FAILURES } from "../schedules/service.js";
+import { MAX_FAILURES } from "../schedules/state.js";
 import type { Family } from "./text.js";
 
 /** For the query itself, and for it with the wait for a connection. */

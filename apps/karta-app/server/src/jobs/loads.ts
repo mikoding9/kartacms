@@ -14,7 +14,7 @@ export const DEFAULT_UNFINISHED_LOADS = 100;
 /** Beside the input of a load's run: whose share it takes. The worker's key reads it. */
 export const PERSON_KEY = "person";
 
-const LOAD_TYPES: readonly string[] = ["vector_ingest", "raster_build"];
+const LOAD_TYPES: readonly string[] = ["vector_ingest", "raster_build", "recipe_run"];
 export const isLoad = (type: string): boolean => LOAD_TYPES.includes(type);
 
 /**
@@ -53,8 +53,13 @@ export async function refuseMoreLoads(
 /** Whose share of the worker a load takes: who started it, or who set the schedule. */
 export async function personOf(
   db: DbOrTx,
-  job: Pick<JobRow, "createdBy" | "uploadId">,
+  job: Pick<JobRow, "type" | "createdBy" | "uploadId" | "payload">,
 ): Promise<string | null> {
+  // Made for its recipe's owner, whoever or whatever asked (D-253).
+  if (job.type === "recipe_run") {
+    const { owner_id: owner } = job.payload as { owner_id?: unknown };
+    return typeof owner === "string" ? owner : null;
+  }
   if (job.createdBy !== null || job.uploadId === null) return job.createdBy;
   const [upload] = await db
     .select({ countsFor: schema.uploads.countsFor })

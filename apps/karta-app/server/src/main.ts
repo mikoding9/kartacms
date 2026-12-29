@@ -54,6 +54,7 @@ import { createDownloader, createProxyFetcher, createSafeFetcher } from "./net/s
 import { createSafePoster } from "./net/safe-post.js";
 import { createPermissionService } from "./permissions/service.js";
 import { errorForLog, reason, reasons } from "./reason.js";
+import { createRecipeService } from "./recipes/service.js";
 import { createFieldChangeService } from "./registry/field-changes.js";
 import { createLayerRegistry } from "./registry/layers.js";
 import { createTableEditingService } from "./registry/table-editing.js";
@@ -189,6 +190,7 @@ async function main(): Promise<void> {
   const jobs = createJobService(db, queue, {
     log,
     maxUnfinishedLoads: config.userUnfinishedLoads,
+    userStorageMaxBytes: config.userStorageMaxBytes,
   });
   const storage = createStorage(config.storage, config.publicStorageUrl, {
     requestTimeoutMs: 30_000,
@@ -272,6 +274,7 @@ async function main(): Promise<void> {
   const registry = createLayerRegistry(db, {
     dataSchema: config.dataSchema,
     jobs,
+    audit,
     endImports: createImportEnder(jobs, uploads, log),
     dropThumbnail: thumbnailDropper(storage),
   });
@@ -289,7 +292,13 @@ async function main(): Promise<void> {
     jobs,
     secrets,
     audit,
+    userStorageMaxBytes,
     log,
+  });
+  const recipes = createRecipeService(db, {
+    jobs,
+    userStorageMaxBytes,
+    wake: () => background?.wake(),
   });
   // "Try it with sample data" (D-219).
   const sample = createSampleService(db, { uploads, jobs, registry, maps, audit, log });
@@ -319,7 +328,13 @@ async function main(): Promise<void> {
       resolveUser: sessionResolver(auth, db),
       publicAppUrl: config.publicAppUrl,
       registry,
-      schedules: createScheduleService(db, { downloader, secrets, wake: () => background?.wake() }),
+      recipes,
+      schedules: createScheduleService(db, {
+        downloader,
+        secrets,
+        recipes,
+        wake: () => background?.wake(),
+      }),
       background: createBackgroundStatusService(db),
       fields: createFieldChangeService(db, { dataSchema: config.dataSchema, jobs }),
       tableEditing: createTableEditingService(db, { dataSchema: config.dataSchema }),

@@ -3414,7 +3414,7 @@
             "name": "type",
             "in": "query",
             "required": false,
-            "description": "Only jobs of this type: one of `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`, `vector_tile_build`, `cleanup`, `export`, `raster_build`, `layer_fields`, `layer_create`, `attachment_process`, `attachment_import_read`, `attachment_import`, or several separated by commas.",
+            "description": "Only jobs of this type: one of `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`, `vector_tile_build`, `cleanup`, `export`, `raster_build`, `recipe_run`, `layer_fields`, `layer_create`, `attachment_process`, `attachment_import_read`, `attachment_import`, or several separated by commas.",
             "schema": {
               "type": "string"
             }
@@ -3543,6 +3543,7 @@
                               "cleanup",
                               "export",
                               "raster_build",
+                              "recipe_run",
                               "layer_fields",
                               "layer_create",
                               "attachment_process",
@@ -4904,7 +4905,7 @@
             }
           },
           "409": {
-            "description": "`attachments_not_supported`: `attachments` for a layer that is not from an upload or has no feature id.\n\n`schedule_set`: Attachments are turned on for a layer with a schedule that loads a file: a reload would remove them.\n\n`attachments_exist`: `featureIdColumn` changes while the features have attachments. `count` says how many.\n\n`import_active`: Attachments are turned off, or `featureIdColumn` changes, while photos from a zip are being added (D-190).\n\n`layer_busy`: Attachments are turned on for a published layer that must be built again for it, while its fields are being changed.\n\n`mode_not_supported`: `cached` for a layer that is not a vector layer from a table or an upload.\n\n`raster_always_published`: A mode change of an uploaded raster (D-105).\n\n`fields_changed`: A field that the settings name was renamed or removed while they were being saved (D-178), or `previousFields` are not the layer's: its `fields` were changed since they were read.\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
+            "description": "`layer_has_recipe`: `attachments.enabled` for a layer that is made from other layers.\n\n`attachments_not_supported`: `attachments` for a layer that is not from an upload or has no feature id.\n\n`schedule_set`: Attachments are turned on for a layer with a schedule that loads a file: a reload would remove them.\n\n`attachments_exist`: `featureIdColumn` changes while the features have attachments. `count` says how many.\n\n`import_active`: Attachments are turned off, or `featureIdColumn` changes, while photos from a zip are being added (D-190).\n\n`layer_busy`: Attachments are turned on for a published layer that must be built again for it, while its fields are being changed.\n\n`mode_not_supported`: `cached` for a layer that is not a vector layer from a table or an upload.\n\n`raster_always_published`: A mode change of an uploaded raster (D-105).\n\n`fields_changed`: A field that the settings name was renamed or removed while they were being saved (D-178), or `previousFields` are not the layer's: its `fields` were changed since they were read.\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5350,7 +5351,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`replace_active`: The layer's data is being replaced.\n\n`import_active`: Another import of the layer isn't over. `importId` says which.\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`replace_active`: The layer's data is being replaced.\n\n`import_active`: Another import of the layer isn't over. `importId` says which.\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5625,7 +5626,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload ends the import.\n\n`upload_not_pending`: The upload was given up.\n\n`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload ends the import.\n\n`upload_not_pending`: The upload was given up.\n\n`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6171,7 +6172,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`replace_active`: The layer's data is being replaced.\n\n`import_not_ready`: The zip has not been read yet, or the import has started or is over.\n\n`preview_changed`: The result is no longer the one of `fingerprint`: features, photos or fields changed. Ask for the preview again.\n\n`nothing_matched`: No file would be added.\n\n`storage_limit`: The files to add are more than the person who sent the zip may still store. The zip itself doesn't count here. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`replace_active`: The layer's data is being replaced.\n\n`import_not_ready`: The zip has not been read yet, or the import has started or is over.\n\n`preview_changed`: The result is no longer the one of `fingerprint`: features, photos or fields changed. Ask for the preview again.\n\n`nothing_matched`: No file would be added.\n\n`storage_limit`: The files to add are more than the person who sent the zip may still store. The zip itself doesn't count here. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6408,7 +6409,7 @@
             }
           },
           "409": {
-            "description": "`import_active`: The import is not over yet.\n\n`undo_expired`: It ended more than 30 days ago.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`import_active`: The import is not over yet.\n\n`undo_expired`: It ended more than 30 days ago.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6555,7 +6556,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6680,7 +6681,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6789,7 +6790,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`too_many_attachments`: The file came after `expiresAt`, and others took its place. The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.\n\n`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`upload_incomplete`: Storage doesn't have the file yet.\n\n`size_differs`: The file has another size than was said; the attachment was removed.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`too_many_attachments`: The file came after `expiresAt`, and others took its place. The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.\n\n`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`upload_incomplete`: Storage doesn't have the file yet.\n\n`size_differs`: The file has another size than was said; the attachment was removed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7017,7 +7018,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`too_many_attachments`: The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`too_many_attachments`: The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8655,7 +8656,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`feature_gone`: The feature isn't in the registered table any more; Karta adds no rows to it (D-193).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`feature_gone`: The feature isn't in the registered table any more; Karta adds no rows to it (D-193).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8890,7 +8891,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`change_refused`: A trigger, a constraint or a missing right in the table refused the change; `reason` says it in PostgreSQL's words.\n\n`row_busy`: Another program holds the feature or the table; try again.\n\n`feature_gone`: The feature isn't in the registered table any more; Karta adds no rows to it (D-193).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`change_refused`: A trigger, a constraint or a missing right in the table refused the change; `reason` says it in PostgreSQL's words.\n\n`row_busy`: Another program holds the feature or the table; try again.\n\n`feature_gone`: The feature isn't in the registered table any more; Karta adds no rows to it (D-193).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9727,7 +9728,7 @@
             }
           },
           "409": {
-            "description": "`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_busy`: A replace, a build or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
+            "description": "`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`layer_busy`: A replace, a build or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9887,7 +9888,7 @@
             }
           },
           "409": {
-            "description": "`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`layer_published`: The layer is published: its file has the old name. Switch it to live or cached first.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_busy`: A replace, a build, an export or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
+            "description": "`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`layer_published`: The layer is published: its file has the old name. Switch it to live or cached first.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`layer_busy`: A replace, a build, an export or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10011,7 +10012,7 @@
             }
           },
           "409": {
-            "description": "`field_in_use`: A row rule or a map's filter names the field, or it is the feature id. The answer has the `usage`, as `GET …/usage` gives it.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_busy`: A replace, a build, an export or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
+            "description": "`field_in_use`: A row rule or a map's filter names the field, or it is the feature id. The answer has the `usage`, as `GET …/usage` gives it.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`layer_busy`: A replace, a build, an export or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10941,7 +10942,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`change_only`: The layer is a registered table, whose features can be changed, not added or deleted (D-192).",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`change_only`: The layer is a registered table, whose features can be changed, not added or deleted (D-192).",
             "content": {
               "application/json": {
                 "schema": {
@@ -11309,7 +11310,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`change_refused`: A trigger, a constraint or a missing right in the table refused the change; `reason` says it in PostgreSQL's words.\n\n`row_busy`: Another program holds the feature or the table; try again.",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`change_refused`: A trigger, a constraint or a missing right in the table refused the change; `reason` says it in PostgreSQL's words.\n\n`row_busy`: Another program holds the feature or the table; try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11468,7 +11469,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`change_only`: The layer is a registered table, whose features can be changed, not added or deleted (D-192).",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`change_only`: The layer is a registered table, whose features can be changed, not added or deleted (D-192).",
             "content": {
               "application/json": {
                 "schema": {
@@ -11834,7 +11835,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`data_replaced`: `data` is not of the layer's present data: it was replaced since.\n\n`too_many_attachments`: The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`data_replaced`: `data` is not of the layer's present data: it was replaced since.\n\n`too_many_attachments`: The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12008,7 +12009,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`data_replaced`: `data` is not of the layer's present data: it was replaced since.\n\n`attachments_changed`: `ids` doesn't name each of them once: one was added or deleted since.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`data_replaced`: `data` is not of the layer's present data: it was replaced since.\n\n`attachments_changed`: `ids` doesn't name each of them once: one was added or deleted since.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15052,7 +15053,7 @@
             }
           },
           "409": {
-            "description": "`schedule_running`: A run has begun and not ended.\n\n`attachments_on`: An uploaded layer with attachments turned on, or whose features have some: a reload would remove them (D-186).\n\n`secrets_key_missing`: A header's value is given, and the server has no `KARTA_SECRETS_KEY`.",
+            "description": "`layer_has_recipe`: An address for a layer that is made from other layers: a schedule makes it again from those.\n\n`schedule_running`: A run has begun and not ended.\n\n`attachments_on`: An uploaded layer with attachments turned on, or whose features have some: a reload would remove them (D-186).\n\n`secrets_key_missing`: A header's value is given, and the server has no `KARTA_SECRETS_KEY`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -39252,7 +39253,7 @@
             }
           },
           "409": {
-            "description": "`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
+            "description": "`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -39779,7 +39780,7 @@
             }
           },
           "409": {
-            "description": "`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.\n\n`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`upload_for_photos`: The upload is a zip of photos (D-190), which has a route of its own.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
+            "description": "`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.\n\n`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`upload_for_photos`: The upload is a zip of photos (D-190), which has a route of its own.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -43346,6 +43347,7 @@
               "cleanup",
               "export",
               "raster_build",
+              "recipe_run",
               "layer_fields",
               "layer_create",
               "attachment_process",
@@ -44318,7 +44320,7 @@
               "type": "string"
             },
             "additionalProperties": {},
-            "description": "The recipe, as `POST /recipes` takes it. A layer that the caller can't open has a made-up id here, the same as in `sources`, and what the recipe says of its fields is left out or replaced by the new names. Such a recipe can't be saved again."
+            "description": "The recipe, as `POST /recipes` takes it. A layer that the caller can't open has a made-up id here, the same as in `sources`, and what the recipe says of its fields is left out or replaced by the new names; of such a source, a filter has no conditions. Such a recipe can't be saved again."
           },
           "sources": {
             "type": "array",
@@ -44400,7 +44402,7 @@
               "minimum": -9007199254740991,
               "maximum": 9007199254740991
             },
-            "description": "How many features there were in the source and after each step."
+            "description": "How many features there were in the source and after each step. Empty when the caller can't open the source."
           },
           "bytes": {
             "type": "integer",

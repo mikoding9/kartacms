@@ -32,6 +32,7 @@ import {
   readsLayerSql,
 } from "../permissions/managed.js";
 import { reason } from "../reason.js";
+import { refuseRecipe } from "../recipes/made.js";
 import { refuseFieldChange } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import { createSemaphore } from "../semaphore.js";
@@ -329,7 +330,7 @@ export async function checkSourceSrid(tx: DbOrTx, srid: number): Promise<void> {
 }
 
 /** The jobs that replace or build a layer's data: one at a time per layer (D-116). */
-export const REPLACE_JOB_TYPES = ["vector_ingest", "raster_build"];
+export const REPLACE_JOB_TYPES = ["vector_ingest", "raster_build", "recipe_run"];
 
 /** `assertManages` for the layer a request's body names: 422 when they can't see it, like checkReplace. */
 async function assertReplaces(
@@ -363,7 +364,12 @@ export async function checkReplace(
   layerId: string,
   /** Undefined while it isn't known: a .zip before it is completed. */
   kind: UploadKind | undefined,
-  options: { lock?: boolean; dropAttachments?: boolean | undefined } = {},
+  options: {
+    lock?: boolean;
+    dropAttachments?: boolean | undefined;
+    /** For the layer's own recipe (D-253): nothing else may replace its data. */
+    ofRecipe?: boolean;
+  } = {},
 ): Promise<void> {
   const query = tx
     .select({ kind: schema.layers.kind, sourceType: schema.layers.sourceType })
@@ -378,6 +384,7 @@ export async function checkReplace(
       "Only a layer made from an upload can have its data replaced. Use Refresh for a registered table.",
     );
   }
+  if (!options.ofRecipe) await refuseRecipe(tx, layerId);
   if (kind !== undefined && layer.kind !== kind) {
     throw new ApiError(
       400,

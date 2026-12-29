@@ -24,15 +24,20 @@ export function visibleJobs(user: JobUser): SQL | undefined {
  * What a job is about, to tell it from others of its type: its layer's title, its
  * file's name, or the font or icon set it builds, which everyone sees. Someone who sees a job because they started it may have
  * lost its layer since, so a title needs the right to manage the layer, and a
- * file's name their own upload.
+ * file's name their own upload. A layer that isn't made yet (D-253) has the title its
+ * maker gave it.
  */
 export function subjectSql(user: JobUser): SQL<string | null> {
   const all = user === "system" || user.isAdmin;
   const layer = all ? sql`true` : managesLayerSql(schema.jobs.layerId, user.id);
   const file = all ? sql`true` : sql`su.uploaded_by = ${user.id}::uuid`;
+  const mine = all ? sql`true` : sql`${outer(schema.jobs.createdBy)} = ${user.id}::uuid`;
   return sql<string | null>`coalesce(
     (select sl.title from ${schema.layers} sl where sl.id = ${outer(schema.jobs.layerId)} and ${layer}),
     (select su.filename from ${schema.uploads} su where su.id = ${outer(schema.jobs.uploadId)} and ${file}),
+    (select ${outer(schema.jobs.payload)}->>'title'
+      where ${outer(schema.jobs.type)} = 'recipe_run' and ${outer(schema.jobs.layerId)} is null
+        and ${mine}),
     (select coalesce(sf.name, sf.filename) from ${schema.fonts} sf
       where ${outer(schema.jobs.type)} = 'glyph_build' and sf.id::text = ${outer(schema.jobs.payload)}->>'font_id'),
     (select ss.name from ${schema.spriteSets} ss
@@ -65,7 +70,7 @@ export async function assertMayRetry(
   }
   const own = job.createdBy === user.id;
   const rights = await uploadRights(tx, user);
-  if (own && ["vector_ingest", "raster_build", "layer_create"].includes(job.type)) {
+  if (own && ["vector_ingest", "raster_build", "layer_create", "recipe_run"].includes(job.type)) {
     // The team the worker will give the layers to.
     const teamId = (job.payload as { team_id?: unknown } | null)?.team_id;
     await assertUploadTeam(tx, rights, typeof teamId === "string" ? teamId : null);

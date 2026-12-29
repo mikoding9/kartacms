@@ -7,6 +7,7 @@ import {
   refuseImporting,
   unbindAll,
 } from "../attachments/data.js";
+import type { AuditService } from "../audit/service.js";
 import { APP_NAME } from "../brand.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import { type EditBlock, featureEditBlock, structuralEditBlock } from "../data/editable.js";
@@ -36,7 +37,7 @@ import {
   rowRuleNotByKey,
 } from "../permissions/manage.js";
 import { notPublic } from "../permissions/managed.js";
-import { withRecipe } from "../recipes/made.js";
+import { refuseRecipe, stopRecipesOf, withRecipe } from "../recipes/made.js";
 import {
   type ColumnAttribute,
   checkFit,
@@ -707,6 +708,7 @@ async function checkAttachments(
       "Only layers loaded from an upload, with a feature id, can have photos and files.",
     );
   }
+  if (wanted?.enabled) await refuseRecipe(tx, current.id);
   if (wanted?.enabled && !current.attachmentsEnabled) {
     const [scheduled] = await tx
       .select({ layerId: schema.layerSchedules.layerId })
@@ -752,7 +754,7 @@ export async function layersBeingReplaced(
     .from(schema.jobs)
     .where(
       and(
-        eq(schema.jobs.type, "vector_ingest"),
+        inArray(schema.jobs.type, ["vector_ingest", "recipe_run"]),
         inArray(schema.jobs.status, ["queued", "running"]),
         inArray(schema.jobs.layerId, [...layerIds]),
       ),
@@ -788,6 +790,8 @@ export function createLayerRegistry(
     dataSchema: string;
     /** Starts the job that drops an upload layer's table (D-049). */
     jobs: Pick<JobService, "record" | "enqueue">;
+    /** For the recipes that stop with a deleted layer (D-253), in the same transaction. */
+    audit?: Pick<AuditService, "record"> | undefined;
     /** Stops what the imports of a deleted layer had going (D-190); never throws. */
     endImports?: ((work: ImportWork) => Promise<void>) | undefined;
     /** Deletes the picture of a layer that is gone, best effort. */
@@ -1194,6 +1198,8 @@ export function createLayerRegistry(
           .where(and(eq(schema.builds.layerId, id), isNull(schema.builds.supersededAt)));
         // Its imports go with it, but not their jobs and zips.
         const work = await importWork(tx, { layerId: layer.id });
+        // The layers made from it keep their data, and are made no more (D-253).
+        await stopRecipesOf(tx, layer.id, "source_gone", options.audit);
         await tx.delete(schema.layers).where(eq(schema.layers.id, id));
         await notifyCatalog(tx, { entity: "layer", id, action: "delete" });
         // Only a table in the data schema is ever dropped. For anything else only

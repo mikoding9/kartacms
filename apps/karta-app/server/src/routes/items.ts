@@ -17,6 +17,7 @@ import { ApiError, apiErrorResponse, errorJson, notThereMessage } from "../error
 import { parseFilter } from "../filters/parse.js";
 import type { FilterLang, FilterNode } from "../filters/types.js";
 import { isFeatureCollection } from "../ogc/features.js";
+import { madeByRecipe } from "../openapi/recipe-error.js";
 import { Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import { layerAccess } from "../tiles/access.js";
@@ -589,6 +590,7 @@ const writeErrors: ErrorDoc[] = [
     code: "replace_active",
     when: "The layer's data is being replaced (a re-ingest is queued or running).",
   },
+  madeByRecipe,
 ];
 
 const matchErrors: ErrorDoc[] = [
@@ -929,7 +931,9 @@ export const itemDocs: RouteDoc[] = [
     errors: [
       { status: 400, code: "invalid_query", when: "An unknown parameter or a limit out of range." },
       { status: 400, code: "invalid_cursor", when: "The cursor is not valid." },
-      ...writeErrors.filter((e) => !["invalid_body", "replace_active"].includes(e.code)),
+      ...writeErrors.filter(
+        (e) => !["invalid_body", "replace_active", "layer_has_recipe"].includes(e.code),
+      ),
       {
         status: 403,
         code: "row_not_editable",

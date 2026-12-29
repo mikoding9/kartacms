@@ -334,7 +334,7 @@ export async function personData(tx: DbOrTx, userId: string): Promise<PersonData
   const jobs = await tx.execute<Row<PersonData["jobs"][number]>>(sql`
     select j.id, j.upload_id as "uploadId" from karta.jobs j
     where j.status in ('queued', 'running')
-      and j.type in ('vector_ingest', 'raster_build', 'layer_create')
+      and j.type in ('vector_ingest', 'raster_build', 'layer_create', 'recipe_run')
       and lower(j.payload ->> 'team_id') = ${teamId}::text
     order by j.id`);
   const counts = await tx.execute<{

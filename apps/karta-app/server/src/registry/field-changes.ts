@@ -4,6 +4,7 @@
  * job in the same transaction; the worker changes the table and the catalogue
  * together, and checks again under the layer's lock.
  */
+
 import { blockFields } from "@karta/job-types/map-data";
 import { and, asc, eq, isNotNull, or, sql } from "drizzle-orm";
 import type { CurrentUser } from "../auth/guard.js";
@@ -15,6 +16,7 @@ import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
 import { refuseKey } from "../keys/use.js";
 import { readableBy } from "../maps/readers.js";
 import { assertManages } from "../permissions/manage.js";
+import { refuseRecipe } from "../recipes/made.js";
 import { assertUploadTeam, uploadRights } from "../uploads/access.js";
 import { ruleAttributes, STYLE_USES, type StyleUse, styleColumns, styleUses } from "./columns.js";
 import {
@@ -246,6 +248,7 @@ export function createFieldChangeService(
     const job = await transact(db, async (tx) => {
       const { layer, isAdmin } = await assertManages(tx, actor, layerId);
       assertChangeable(layer);
+      await refuseRecipe(tx, layer.id);
       await refuseScheduled(tx, layer.id);
       const payload = await check(tx, layer, isAdmin);
       await refuseOpenJobs(tx, layer.id, [

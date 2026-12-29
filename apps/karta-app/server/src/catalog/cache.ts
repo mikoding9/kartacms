@@ -22,6 +22,7 @@ import { type Db, poolSettings } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { translateFilter } from "../maps/arrange.js";
 import { reason } from "../reason.js";
+import { hasRecipeSql } from "../recipes/made.js";
 import { LayerStyleSpec } from "../registry/starting-styles.js";
 import { RemoteOptions, type RemoteProtocol } from "../remote/options.js";
 import type { Basemap } from "../styles/types.js";
@@ -54,6 +55,8 @@ export type CachedLayer = Omit<
   remote?: CachedRemote | undefined;
   /** PostgreSQL's estimate of the table's rows, for thinning (D-241); absent when it has none. */
   estimatedRows?: number | undefined;
+  /** It is made from other layers (D-253), so its features can't be edited. */
+  hasRecipe?: boolean | undefined;
 };
 
 /** A remote layer's source as the tile path and the styles need it (D-091, D-092). */
@@ -336,7 +339,10 @@ export async function loadCatalog(
     eq(schema.layers.sourceType, "remote"),
     eq(schema.layers.sourceType, "upload"),
   );
-  const layerRows = await db.select(columns).from(schema.layers).where(served);
+  const layerRows = await db
+    .select({ ...columns, hasRecipe: hasRecipeSql(sql`${schema.layers}.id`) })
+    .from(schema.layers)
+    .where(served);
   // Each published layer's current build, joined through its pointer (D-079):
   // a vector PMTiles, or a raster COG with its display tiles (D-102).
   const buildRows = await db

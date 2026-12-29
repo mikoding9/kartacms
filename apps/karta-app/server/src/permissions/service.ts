@@ -31,7 +31,7 @@ import {
   makePrivateMapsOpening,
   opensLayerSql,
 } from "../maps/make-private.js";
-import { type MadeLayer, stopRecipesOf } from "../recipes/made.js";
+import { hasRecipe, type MadeLayer, stopRecipesOf } from "../recipes/made.js";
 import { type PermissionJson, rowFilterText } from "../teams/service.js";
 import { layerAccess, teamsAccess } from "../tiles/access.js";
 import { liveAttributesFor, ruleFits } from "./fit.js";
@@ -436,7 +436,9 @@ export function createPermissionService(
           .returning({ id: schema.permissions.id });
         if (!row) throw new Error("The permission was not stored.");
         if (writeAllowed === true) {
-          const block = featureEditBlock(layer, dataSchema);
+          const block =
+            featureEditBlock(layer, dataSchema) ??
+            ((await hasRecipe(tx, layer.id)) ? "has_recipe" : null);
           // A team that has it keeps it while the table is locked, for the next time (D-192).
           const keeps =
             block === "locked" &&

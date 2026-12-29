@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
 import { type JobRow, jobToJson } from "../jobs/service.js";
+import { madeByRecipe } from "../openapi/recipe-error.js";
 import { Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import { STYLE_USES } from "../registry/columns.js";
@@ -241,6 +242,7 @@ export const layerFieldDocs: RouteDoc[] = [
       taken,
       tooMany,
       scheduled,
+      madeByRecipe,
       busy(""),
     ],
   },
@@ -270,6 +272,7 @@ export const layerFieldDocs: RouteDoc[] = [
         when: "The layer is published: its file has the old name. Switch it to live or cached first.",
       },
       scheduled,
+      madeByRecipe,
       busy(", an export"),
     ],
   },
@@ -296,6 +299,7 @@ export const layerFieldDocs: RouteDoc[] = [
         when: "A row rule or a map's filter names the field, or it is the feature id. The answer has the `usage`, as `GET …/usage` gives it.",
       },
       scheduled,
+      madeByRecipe,
       busy(", an export"),
     ],
   },
