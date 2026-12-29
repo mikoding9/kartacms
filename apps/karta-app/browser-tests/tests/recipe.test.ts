@@ -163,7 +163,9 @@ test("save a recipe as a file, and open it with other layers", async ({ page, ap
     await page.goto(`/layers/${made}`);
     await page.getByRole("button", { name: "Recipe actions" }).click();
     await page.getByRole("menuitem", { name: "Save as a file…" }).click();
-    await expect(page.getByRole("dialog")).toContainText("the values in its conditions");
+    await expect(page.getByRole("dialog", { name: "Save the recipe as a file" })).toContainText(
+      "the values in its conditions",
+    );
     await expectAccessible(page);
     const [download] = await Promise.all([
       page.waitForEvent("download"),
