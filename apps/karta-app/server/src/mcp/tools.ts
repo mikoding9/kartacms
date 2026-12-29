@@ -197,16 +197,16 @@ function refuseShownMap(map: MapJson): void {
   }
 }
 
-/** Whether people who aren't signed in see the layer in this style now. */
-export function shownToPublic(
+/**
+ * Whether people who aren't signed in can get a style of the layer now. A public layer, and one
+ * on a public map or a map with a key, gives out all its styles (/ogc), not only the one shown.
+ */
+export function stylesArePublic(
   catalog: CatalogSnapshot,
   layerId: string,
-  styleId: string,
   now = new Date(),
 ): boolean {
-  const layer = catalog.layersById.get(layerId);
-  const isDefault = layer?.defaultStyleId === styleId;
-  if (isDefault && layer?.visibility === "public") return true;
+  if (catalog.layersById.get(layerId)?.visibility === "public") return true;
   const embedded = new Set(
     [...catalog.apiKeysByHash.values()]
       .filter((key) => key.kind === "map" && (!key.expiresAt || key.expiresAt > now))
@@ -215,12 +215,7 @@ export function shownToPublic(
   return [...catalog.mapsById.values()].some(
     (map) =>
       (map.visibility === "public" || embedded.has(map.id)) &&
-      map.layers.some(
-        (l) =>
-          l.layerId === layerId &&
-          !l.style &&
-          (l.styleId === styleId || (l.styleId === null && isDefault)),
-      ),
+      map.layers.some((l) => l.layerId === layerId),
   );
 }
 
@@ -439,7 +434,7 @@ const saveStyle = tool({
   name: "save_style",
   title: "Save a layer's style",
   description:
-    "Adds a style to a layer you manage, or with `styleId` changes one. All maps that use the style change with it; for one map alone, give the layer a `style` in save_map instead. A style that the public sees is not changed here. Look at `warnings` in the answer.",
+    "Adds a style to a layer you manage, or with `styleId` changes one. All maps that use the style change with it; for one map alone, give the layer a `style` in save_map instead. A style of a layer that the public sees is not changed here; a new one can be read by them at once, and is shown when a person chooses it. Look at `warnings` in the answer.",
   readOnly: false,
   input: z.strictObject({
     layerId: id("layer"),
@@ -461,10 +456,10 @@ const saveStyle = tool({
     if (styleId) {
       // First whether they may see it: what follows tells about it.
       await call("GET", `${path}/${styleId}`);
-      if (shownToPublic(await catalog(), layerId, styleId)) {
+      if (stylesArePublic(await catalog(), layerId)) {
         throw new ToolError(
           "style_is_public",
-          "People who aren't signed in see this style now, so no tool changes it. Ask a person to do it in the panel, or save a new style without `styleId`.",
+          "People who aren't signed in can get this style now, as the layer or a map with it is public, so no tool changes it. Ask a person to do it in the panel, or save a new style without `styleId`.",
         );
       }
     }
