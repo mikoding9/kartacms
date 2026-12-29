@@ -83,13 +83,33 @@ describe("loadConfig", () => {
       KARTA_ADMIN_EMAIL: "Admin@Example.test",
       KARTA_ADMIN_PASSWORD: "twelve chars",
     });
-    expect(config.firstAdmin).toEqual({ email: "admin@example.test", password: "twelve chars" });
+    expect(config.firstAdmin).toEqual({
+      email: "admin@example.test",
+      password: "twelve chars",
+      temporary: false,
+    });
     expect(() => loadConfig({ ...base, KARTA_ADMIN_EMAIL: "a@example.test" })).toThrow(
       /set both KARTA_ADMIN_EMAIL and KARTA_ADMIN_PASSWORD/,
     );
     expect(() =>
       loadConfig({ ...base, KARTA_ADMIN_EMAIL: "a@example.test", KARTA_ADMIN_PASSWORD: "short" }),
     ).toThrow(/KARTA_ADMIN_PASSWORD/);
+  });
+
+  it("marks the first admin's password temporary only when asked (D-259)", () => {
+    const admin = { KARTA_ADMIN_EMAIL: "a@example.test", KARTA_ADMIN_PASSWORD: "twelve chars" };
+    const temporary = (value: string) =>
+      loadConfig({ ...base, ...admin, KARTA_ADMIN_PASSWORD_TEMPORARY: value }).firstAdmin
+        ?.temporary;
+    expect(temporary("true")).toBe(true);
+    expect(temporary("1")).toBe(true);
+    expect(temporary("false")).toBe(false);
+    expect(temporary("0")).toBe(false);
+    expect(() => temporary("yes")).toThrow(/KARTA_ADMIN_PASSWORD_TEMPORARY/);
+    // Without an admin to make, it says nothing.
+    expect(
+      loadConfig({ ...base, KARTA_ADMIN_PASSWORD_TEMPORARY: "true" }).firstAdmin,
+    ).toBeUndefined();
   });
 
   it("refuses a short auth secret", () => {

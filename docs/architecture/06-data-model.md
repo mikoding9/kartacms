@@ -18,7 +18,7 @@ Introspection lists tables in every schema the app's role can read, and skips `k
 
 | Table | Key columns |
 |---|---|
-| `users`, `sessions`, `accounts`, `verifications` | Managed by better-auth (D-045); the exact table set follows its schema and plugins. `users` adds kartaCMS's own columns: role (`admin`, `publisher`, `editor`, `viewer`; D-165), status |
+| `users`, `sessions`, `accounts`, `verifications` | Managed by better-auth (D-045); the exact table set follows its schema and plugins. `users` adds kartaCMS's own columns: role (`admin`, `publisher`, `editor`, `viewer`; D-165), status, and `must_change_password` (D-259) |
 | `teams` | id, name (unique, regardless of case), description, can_make_public (off by default: its publishers may make public what the team manages, D-170), created_at (D-165) |
 | `team_members` | team_id → teams, user_id → users (together the key; both cascade), added_by → users (set null; empty when single sign-on or the upgrade added them), created_at. At most 20 teams per user |
 | `permissions` | id, team_id → teams, layer_id → layers, action (read; export or write, each needing the team's read and using its rule (D-099, D-125); write only on upload layers and registered tables that were unlocked (D-192); manage, D-169, needing the team's read of the whole layer), row_filter (JSONB in the row-rule language of D-084, live mode only, never on a public layer); one per team, layer and action. When the read goes, the team's export, write and manage on the layer go with it (D-168) |

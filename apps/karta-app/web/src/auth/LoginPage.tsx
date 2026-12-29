@@ -78,6 +78,8 @@ export function LoginPage() {
   const next = safeNextPath(params.get("next"));
   // Set by the invite and reset pages after a password was set (D-082).
   const passwordSet = params.get("notice") === "password-set";
+  // Set when a password change found the session gone: it was changed elsewhere (D-259).
+  const passwordChanged = params.get("notice") === "password-changed";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -124,6 +126,9 @@ export function LoginPage() {
         <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
           {passwordSet && !error && (
             <Alert tone="success">Your password is set. Sign in with it.</Alert>
+          )}
+          {passwordChanged && !error && (
+            <Alert tone="info">You were signed out. Sign in again with your new password.</Alert>
           )}
           {error && <Alert>{error}</Alert>}
           {ssoError && !error && <Alert>{ssoErrorMessage(ssoError)}</Alert>}

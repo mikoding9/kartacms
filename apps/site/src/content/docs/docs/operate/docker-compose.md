@@ -84,6 +84,8 @@ curl -s https://maps.example.org/api/health
 
 Sign in with `KARTA_ADMIN_EMAIL` and `KARTA_ADMIN_PASSWORD`. Karta uses these two only while there are no users.
 
+If you set Karta up for someone else, add `KARTA_ADMIN_PASSWORD_TEMPORARY=true` before the first start. That person must then choose their own password when they first sign in. Remove the two admin settings from `.env` afterwards.
+
 ## What runs
 
 | Container | What it does |

@@ -119,10 +119,11 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     expect(results.sort()).toEqual(["created", "users-exist"]);
     const { rows } = await testDb.query(
       "karta_app",
-      "select u.email, u.role, a.provider_id, a.password like '%:%' as hashed from karta.users u join karta.accounts a on a.user_id = u.id",
+      "select u.email, u.role, u.must_change_password as marked, a.provider_id, a.password like '%:%' as hashed from karta.users u join karta.accounts a on a.user_id = u.id",
     );
+    // Without the setting, the password is theirs to keep (D-259).
     expect(rows).toEqual([
-      { email: ADMIN.email, role: "admin", provider_id: "credential", hashed: true },
+      { email: ADMIN.email, role: "admin", marked: false, provider_id: "credential", hashed: true },
     ]);
     expect(await ensureFirstAdmin(auth, db, { ...ADMIN, email: "other@example.test" })).toBe(
       "users-exist",
@@ -172,6 +173,7 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
       abilities: ["administer", "manage_layers", "edit_features"],
       teams: [],
       listsAll: false,
+      mustChangePassword: false,
     });
   });
 

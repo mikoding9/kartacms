@@ -32,6 +32,8 @@ export interface CurrentUser {
   listsAll?: boolean;
   /** By name; empty for someone in no team. */
   teams: TeamRef[];
+  /** Their password is temporary (D-259): the panel shows only the page to choose their own. */
+  mustChangePassword?: boolean;
 }
 
 export interface LayerAttribute {

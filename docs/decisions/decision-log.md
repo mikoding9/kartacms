@@ -2863,6 +2863,25 @@ Reason: an installation that shares a parent domain with other sites must not ha
 - **Not here:** a sweep of `uploads/` for objects that have no record. A crash between two steps can leave one, and nothing finds it.
 
 Reason: an original was kept so that the data could be loaded again or downloaded. Once its layer is gone or has newer data twice over, it only takes room, counts against the person's storage limit, and shows nowhere as part of anything. On one installation two thirds of the uploaded bytes were such files. Keeping stays possible, by asking for it.
+<a id="d-259"></a>
+**D-259. A first password can be temporary: the person must choose their own at first sign-in. Refines [D-045](#d-045).**
+
+- **The setting:** `KARTA_ADMIN_PASSWORD_TEMPORARY=true` puts a mark on the first admin when the seed creates them (`users.must_change_password`). The default is false, which changes nothing. Like the password, it counts only while there are no users.
+- **While the mark is set, the person can do three things:** see who they are (`GET /api/me`, which has `mustChangePassword`), change the password, and sign out. Every other route of `/api` answers `403 password_change_required`, to admins too.
+- **The server enforces it, in the one place that every route passes** (`guardApi`). The mark comes with the row that the session resolver reads anyway, so no request costs a query more. Nothing is added to the tile path ([D-044](#d-044)).
+- **Their API keys are refused the same way** (`keyGate`), and so the MCP server ([D-245](#d-245)), which takes keys only. The mark comes with the join that looks the key up. `/ogc` and `/pub` don't look at it: the mark is set only when the account is made, and making a key is one of the things it stops. So a marked person has no key.
+- **The mark goes when they choose a password:** with `POST /api/auth/change-password`, or through a reset or invite link. Both refuse the temporary password as the new one (`password_unchanged`). The mark is lifted in the transaction that stores the password.
+- **Sign-in with a provider doesn't lift it** ([D-137](#d-137), [D-194](#d-194)). The mark is about the password, and the temporary one would go on working beside the provider. Someone who came in through the provider and wasn't told the password asks for a reset link ("Forgot password?" when email is on).
+- **The panel** shows one page in place of all others, at the address the person asked for: the password they were given, the new one twice, and **Sign out**. Once the password is theirs, the page they asked for takes its place.
+- **A session that ended elsewhere:** changing the password signs every other browser out. One that still shows the page, or the Account form, is sent to sign in when it tries, and told to use the new password.
+- **What is public stays open to a marked person,** as to anyone: a public map's page and the public catalogue. The viewer of a private map gets `403` for its tile token until the password is chosen. Seen in the browser check, and meant so.
+- **Only the first admin can get the mark for now.** Admins have no button to put it on someone else: an invitation already lets a person set their own password ([D-082](#d-082)).
+
+**What it doesn't solve:**
+- **Whoever set the installation up knew a working password until then,** and for good if the person never signs in. An account that is made without any password, with an emailed link, would close that. It needs email and isn't built.
+- **The value stays in `.env`** and in the container's environment. It opens nothing once the password is changed. Remove it together with `KARTA_ADMIN_EMAIL`, as [`operations.md`](../operations.md#replace-a-secret) says.
+
+Reason: the person who installs Karta is often not the person who will run it. Without the mark, nothing made the admin replace a password that someone else knew, and that sits in a file.
 
 <a id="d-260"></a>
 **D-260. An operator can add custom tools: small HTTP services beside the worker, each a step of a recipe. Experimental. Extends [D-253](#d-253).**

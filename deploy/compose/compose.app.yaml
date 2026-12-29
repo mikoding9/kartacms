@@ -88,6 +88,8 @@ services:
       KARTA_PROXY_QUEUE_TIMEOUT_MS:
       KARTA_ADMIN_EMAIL:
       KARTA_ADMIN_PASSWORD:
+      # The first admin must choose their own password at first sign-in (D-259).
+      KARTA_ADMIN_PASSWORD_TEMPORARY: ${KARTA_ADMIN_PASSWORD_TEMPORARY:-false}
       KARTA_UPLOAD_MAX_BYTES:
       # The most each person may store (D-196). Empty counts as unset: no limit.
       KARTA_USER_STORAGE_MAX_BYTES: ${KARTA_USER_STORAGE_MAX_BYTES:-}

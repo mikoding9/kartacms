@@ -16,7 +16,8 @@ export type FirstAdminResult = "created" | "users-exist" | "not-configured";
 export async function ensureFirstAdmin(
   auth: Auth,
   db: Db,
-  admin: { email: string; password: string } | undefined,
+  /** `temporary`: they must choose their own password at their first sign-in (D-259). */
+  admin: { email: string; password: string; temporary?: boolean | undefined } | undefined,
 ): Promise<FirstAdminResult> {
   // All of it on one connection: the pool may have no second one (D-223).
   return db.transaction(async (tx) => {
@@ -37,6 +38,7 @@ export async function ensureFirstAdmin(
         email: admin.email,
         emailVerified: true,
         role: "admin",
+        mustChangePassword: admin.temporary === true,
       })
       .returning({ id: schema.users.id });
     if (!user) throw new Error("Creating the first admin returned no row.");

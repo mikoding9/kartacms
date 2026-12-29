@@ -165,6 +165,7 @@ export function userRoutes(users: UserService, personData?: PersonDataService): 
 function meJson({ isAdmin: _, key, ...user }: CurrentUser, listsAll: boolean) {
   return {
     ...user,
+    mustChangePassword: user.mustChangePassword === true,
     abilities: abilitiesOf(user.role),
     listsAll,
     key: key
@@ -358,6 +359,10 @@ export const MeSchema = named(
         "The catalogue lists everything public, whatever `listed` says of a map or layer (D-208).",
     }),
     teams: TeamsField,
+    mustChangePassword: z.boolean().meta({
+      description:
+        'The password they were given is temporary (D-259). Until they choose their own, every other route answers 403 `password_change_required`, to their API keys too. They choose it in the panel, or with `POST /api/auth/change-password` and the body `{currentPassword, newPassword}`; the same password again answers 400 `{code: "PASSWORD_UNCHANGED"}`.',
+    }),
     key: z
       .strictObject({
         name: z.string(),
@@ -626,6 +631,11 @@ export const userDocs: RouteDoc[] = [
     responses: { 204: { description: "The password is set." } },
     errors: [
       invalidLink,
+      {
+        status: 400,
+        code: "password_unchanged",
+        when: "The user's password is temporary (D-259), and this is the same one. The link can still be used.",
+      },
       {
         status: 429,
         code: "rate_limited",

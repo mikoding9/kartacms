@@ -16,12 +16,15 @@ export function AuthLayout({
   title,
   children,
   footer,
+  catalogueLink = true,
 }: {
   /** The card's heading, also the page title. */
   title: string;
   children: ReactNode;
   /** A note under the card. */
   footer?: ReactNode;
+  /** False where the person can go nowhere else yet (D-259). */
+  catalogueLink?: boolean;
 }) {
   const catalogue = usePublicCatalogue();
 
@@ -57,7 +60,7 @@ export function AuthLayout({
             {children}
           </div>
           {footer}
-          {catalogue && (
+          {catalogue && catalogueLink && (
             // A full page load: /explore is the viewer page, outside this app (D-122).
             <div className="mt-6 text-center">
               <a

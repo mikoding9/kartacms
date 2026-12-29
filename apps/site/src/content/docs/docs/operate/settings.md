@@ -26,6 +26,7 @@ The file `.env.example` that comes with each release has the others too, with co
 | `KARTA_SECRETS_KEY` | Encrypts the secrets of remote layers, schedules and webhooks. On a new installation, `scripts/fill-secrets.sh` makes it. To make one by hand: `openssl rand -base64 32`. Without it, none of these can be stored |
 | `KARTA_SECRETS_PREVIOUS_KEY` | The old key, while you replace it. Save each secret again, then remove this |
 | `KARTA_ADMIN_EMAIL`, `KARTA_ADMIN_PASSWORD` | The first admin. Used only while there are no users |
+| `KARTA_ADMIN_PASSWORD_TEMPORARY` | `true`: the first admin must choose their own password at their first sign-in, and can do nothing else until then. For when you set Karta up for someone else. Used only when the first admin is created. Default `false` |
 
 ## Compose
 

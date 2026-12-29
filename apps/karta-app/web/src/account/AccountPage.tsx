@@ -10,13 +10,13 @@ import { RoleBadge } from "../access/roles.tsx";
 import { ApiError, api } from "../api/client.ts";
 import type { CurrentUser } from "../api/types.ts";
 import { can } from "../auth/can.ts";
-import { MAX_PASSWORD, MIN_PASSWORD, passwordProblem } from "../auth/InvitePage.tsx";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { SESSION_KEY } from "../auth/session.ts";
 import { Card } from "../layers/shared.tsx";
 import { ThemePicker } from "../theme/ThemeControls.tsx";
 import { Button, PageHeader, TextField } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
+import { ChangePasswordForm } from "./ChangePasswordForm.tsx";
 
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
@@ -127,90 +127,17 @@ function NameSection({ user }: { user: CurrentUser }) {
 }
 
 function PasswordSection() {
-  const [current, setCurrent] = useState("");
-  const [password, setPassword] = useState("");
-  const [repeat, setRepeat] = useState("");
-  const [problems, setProblems] = useState<{
-    current?: string;
-    password?: string;
-    repeat?: string;
-  }>({});
-  const [busy, setBusy] = useState(false);
-
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    const problem = passwordProblem(password, repeat);
-    if (!current || problem) {
-      setProblems({ ...(current ? {} : { current: "Enter your current password." }), ...problem });
-      return;
-    }
-    setProblems({});
-    setBusy(true);
-    try {
-      await api("/api/auth/change-password", {
-        method: "POST",
-        body: { currentPassword: current, newPassword: password },
-      });
-      setCurrent("");
-      setPassword("");
-      setRepeat("");
-      toast.success("Password changed.");
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.code === "invalid_password") {
-        setProblems({ current: "The current password is incorrect." });
-      } else if (caught instanceof ApiError && /password_too_(short|long)/.test(caught.code)) {
-        setProblems({ password: `Use ${MIN_PASSWORD} to ${MAX_PASSWORD} characters.` });
-      } else {
-        toast.error(toMessage(caught));
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  const user = useCurrentUser();
   return (
     <Card
       title="Password"
       description="Changing it signs you out everywhere else and revokes your API keys that can write."
     >
-      <form className="space-y-4" onSubmit={save} noValidate>
-        <input type="hidden" name="username" autoComplete="username" />
-        <TextField
-          label="Current password"
-          type="password"
-          autoComplete="current-password"
-          value={current}
-          error={problems.current}
-          onChange={(event) => setCurrent(event.target.value)}
-        />
-        <TextField
-          label="New password"
-          type="password"
-          autoComplete="new-password"
-          description={`At least ${MIN_PASSWORD} characters.`}
-          value={password}
-          error={problems.password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-        <TextField
-          label="Repeat the new password"
-          type="password"
-          autoComplete="new-password"
-          value={repeat}
-          error={problems.repeat}
-          onChange={(event) => setRepeat(event.target.value)}
-        />
-        <div className="flex justify-end">
-          <Button
-            type="submit"
-            variant="primary"
-            busy={busy}
-            disabled={!current || !password || !repeat}
-          >
-            Change password
-          </Button>
-        </div>
-      </form>
+      <ChangePasswordForm
+        email={user.email}
+        onChanged={() => void toast.success("Password changed.")}
+        onFailed={(message) => void toast.error(message)}
+      />
     </Card>
   );
 }

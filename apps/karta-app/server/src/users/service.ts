@@ -18,6 +18,7 @@
  *   request asks to turn them off, in the same transaction (D-224).
  */
 import { createHash, randomBytes } from "node:crypto";
+import { verifyPassword } from "better-auth/crypto";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { AuditService } from "../audit/service.js";
 import { can, type UserRole } from "../auth/roles.js";
@@ -36,7 +37,7 @@ import { unusedBytes } from "../uploads/unused.js";
 import { type TurningOff, turnOffWebhooksOf } from "../webhooks/turn-off.js";
 import { forgetApproval } from "./approval.js";
 import { lockUser } from "./lock.js";
-import { endAccess } from "./password.js";
+import { endAccess, SAME_PASSWORD } from "./password.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -535,12 +536,35 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
           .returning({ userId: schema.invitations.userId, kind: schema.invitations.kind });
         if (!link) throw invalidLink();
         const [user] = await tx
-          .select({ status: schema.users.status })
+          .select({
+            status: schema.users.status,
+            mustChangePassword: schema.users.mustChangePassword,
+          })
           .from(schema.users)
           .where(eq(schema.users.id, link.userId))
           .for("update");
         // Thrown inside the transaction: the link stays unused.
         if (user?.status !== "active") throw invalidLink();
+        // The password they were given was temporary (D-259): a link replaces it
+        // too, but not with the same one.
+        if (user.mustChangePassword) {
+          const [account] = await tx
+            .select({ password: schema.accounts.password })
+            .from(schema.accounts)
+            .where(
+              and(
+                eq(schema.accounts.userId, link.userId),
+                eq(schema.accounts.providerId, "credential"),
+              ),
+            );
+          if (account?.password && (await verifyPassword({ hash: account.password, password }))) {
+            throw new ApiError(400, SAME_PASSWORD.code, SAME_PASSWORD.message);
+          }
+          await tx
+            .update(schema.users)
+            .set({ mustChangePassword: false })
+            .where(eq(schema.users.id, link.userId));
+        }
 
         const updated = await tx
           .update(schema.accounts)
