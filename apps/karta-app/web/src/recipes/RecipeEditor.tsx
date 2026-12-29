@@ -392,7 +392,10 @@ function StepCard({
           >
             <span className="sr-only">Step {number}: </span>
             {step.tool === "custom" ? labelOf(step, manifests) : <StepName tool={step.tool} />}
-            <Icon className="mx-2 hidden size-4 align-[-0.2em] text-neutral-500 sm:inline" aria-hidden />
+            <Icon
+              className="mx-2 hidden size-4 align-[-0.2em] text-neutral-500 sm:inline"
+              aria-hidden
+            />
             {step.tool === "custom" && <Badge>Experimental</Badge>}
           </h3>
           {help && <p className="text-xs break-words text-neutral-600">{help}</p>}
