@@ -10,6 +10,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Less housekeeping.** The hourly cleanup now also deletes expired tiles of the tile cache, so the sweep every 15 minutes is gone, with its setting `KARTA_TILE_CACHE_SWEEP_CRON`. Expired tiles are still never served; they stay on the disk up to 45 minutes longer. With `KARTA_CLEANUP_CRON=off`, or a rare cleanup, they stay longer. The records of cleanups and tile purges that went well are deleted after 30 days (D-247).
 - A file that can't be deleted no longer holds up the rest of a cleanup.
+- Hatchet Lite 0.126.7 instead of 0.126.0. It updates its own database at the first start, in a few seconds, and keeps jobs that wait.
 
 ## [0.10.3] - 2026-12-28
 
