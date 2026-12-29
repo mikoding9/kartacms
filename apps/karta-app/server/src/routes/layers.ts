@@ -18,6 +18,7 @@ import type { DataService } from "../data/service.js";
 import { ApiError, apiErrorResponse, errorJson, notThere, notThereMessage } from "../errors.js";
 import { isExportable } from "../exports/access.js";
 import { type JobJson, type JobRow, jobToJson } from "../jobs/service.js";
+import { madeByRecipe } from "../openapi/recipe-error.js";
 import { LayerRefSchema, named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import type { LayerUserAccess, PermissionService } from "../permissions/service.js";
@@ -406,6 +407,9 @@ export function layerPresenter(
     const ruled =
       ruleCandidates.length > 0 ? await registry.rowRuled(ruleCandidates) : new Set<string>();
     return readable.map((l) => {
+      const hasRecipe = made.has(l.id);
+      // Whatever its table allows (D-253).
+      const block = hasRecipe ? "has_recipe" : (states.get(l.id)?.block ?? null);
       const row = rows.get(l.id);
       const mine = access?.get(l.id);
       return {
@@ -423,9 +427,9 @@ export function layerPresenter(
           : {}),
         access: mine ? mine.read : null,
         canExport: mine ? mine.export : isExportable(l),
-        canEdit: (mine ? mine.write : user.isAdmin) && states.get(l.id)?.block === null,
-        editBlock: states.get(l.id)?.block ?? null,
-        editing: states.get(l.id)?.editing ?? null,
+        canEdit: (mine ? mine.write : user.isAdmin) && block === null && states.has(l.id),
+        editBlock: block,
+        editing: hasRecipe ? null : (states.get(l.id)?.editing ?? null),
         canManage: mine ? mine.manage : user.isAdmin,
         canMakePublic: mine ? mine.makePublic : user.isAdmin,
         managedBy: mine ? mine.managedBy : (managers?.get(l.id) ?? []),
@@ -433,7 +437,7 @@ export function layerPresenter(
         // Like the extent, it covers every row: not for a caller under a row rule (D-113).
         dataSize: mine?.read === "rows" ? null : (sizes.get(l.id) ?? null),
         hasRowRules: ruled.has(l.id),
-        hasRecipe: made.has(l.id),
+        hasRecipe,
       };
     });
   }
@@ -1322,6 +1326,10 @@ export const layerDocs: RouteDoc[] = [
     errors: [
       strayTeams,
       { status: 400, code: "invalid_title", when: "The title is empty." },
+      {
+        ...madeByRecipe,
+        when: "`attachments.enabled` for a layer that is made from other layers.",
+      },
       {
         status: 409,
         code: "attachments_not_supported",

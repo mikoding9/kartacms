@@ -15,6 +15,7 @@ const BUSY = {
   vector_ingest: "The layer's data is being replaced. Try again when that is finished.",
   vector_tile_build: "The layer is being built. Try again when that is finished.",
   export: "The layer is being exported. Try again when that is finished.",
+  recipe_run: "The layer is being made again. Try again when that is finished.",
   layer_fields: "The layer's fields are being changed. Try again when that is finished.",
 } as const satisfies Partial<Record<JobType, string>>;
 

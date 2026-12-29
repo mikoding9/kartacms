@@ -11,6 +11,7 @@ import type {
   LayerFieldsJob,
   NoopJob,
   RasterBuildJob,
+  RecipeRunJob,
   SpriteBuildJob,
   TileCachePurgeJob,
   VectorIngestJob,
@@ -44,8 +45,10 @@ import { ApiError, notThere } from "../errors.js";
 import { refuseKey } from "../keys/use.js";
 import { readsLayerSql } from "../permissions/managed.js";
 import { reason } from "../reason.js";
+import { payloadAgain } from "../recipes/retry.js";
 import { refuseFieldChange, refuseOpenJobs, refuseScheduled } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
+import type { StorageLimit } from "../uploads/limit.js";
 import { type PersonRef, personRef } from "../users/names.js";
 import {
   assertMayCancel,
@@ -76,6 +79,7 @@ export interface JobPayloads {
   cleanup: CleanupJob;
   export: ExportJob;
   raster_build: RasterBuildJob;
+  recipe_run: RecipeRunJob;
   layer_fields: LayerFieldsJob;
   layer_create: LayerCreateJob;
   attachment_process: AttachmentProcessJob;
@@ -94,6 +98,7 @@ export const JOB_TYPES = [
   "cleanup",
   "export",
   "raster_build",
+  "recipe_run",
   "layer_fields",
   "layer_create",
   "attachment_process",
@@ -285,6 +290,8 @@ function neverRetried(job: Pick<JobRow, "type" | "payload">): string | null {
   if (job.type === "cleanup" || (job.type === "tile_cache_purge" && !payload?.layer_id)) {
     return "The next cleanup runs on schedule.";
   }
+  // The recipe may be another one by now, and its owner's rights too (D-253).
+  if (job.type === "recipe_run" && payload?.layer_id) return "Run the recipe again instead.";
   // An export carries the rules resolved when it was made (D-099): a new
   // export checks the requester's rights again.
   if (job.type === "export") return "Start a new export instead.";
@@ -324,7 +331,7 @@ export function shortReason(error: unknown, max = 300): string {
 export function createJobService(
   db: Db,
   queue: JobQueue,
-  options: { log?: (message: string) => void; maxUnfinishedLoads?: number } = {},
+  options: { log?: (message: string) => void; maxUnfinishedLoads?: number } & StorageLimit = {},
 ): JobService {
   const log = options.log ?? (() => {});
   const maxLoads = options.maxUnfinishedLoads ?? DEFAULT_UNFINISHED_LOADS;
@@ -640,6 +647,10 @@ export function createJobService(
             throw new ApiError(409, "job_not_retryable", "The uploaded file was deleted.");
           }
         }
+        const again =
+          current.type === "recipe_run"
+            ? await payloadAgain(tx, options, current.payload)
+            : undefined;
         if (user !== "system" && isLoad(current.type) && current.createdBy) {
           await refuseMoreLoads(tx, current.createdBy, maxLoads, { lock: true });
         }
@@ -654,6 +665,7 @@ export function createJobService(
             startedAt: null,
             finishedAt: null,
             hatchetRunId: null,
+            ...(again ? { payload: again } : {}),
             // An admin's replace may have allowed what a publisher's (D-169) or a
             // key's (D-172) never does.
             ...((!isAdmin || (user !== "system" && user.key)) &&

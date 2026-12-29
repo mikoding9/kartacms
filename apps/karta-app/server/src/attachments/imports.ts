@@ -22,6 +22,7 @@ import { ApiError } from "../errors.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
 import { assertManages } from "../permissions/manage.js";
 import { reason } from "../reason.js";
+import { refuseRecipe } from "../recipes/made.js";
 import { layersBeingReplaced } from "../registry/layers.js";
 import { assertRoom, type StorageLimit } from "../uploads/limit.js";
 import type { CreatedUpload, UploadService } from "../uploads/service.js";
@@ -262,6 +263,7 @@ export function createAttachmentImportService(
   /** The same for a change of the features' photos: refuses who may edit only some rows. */
   async function wholeLayer(tx: Tx, user: EditUser, layerId: string): Promise<LayerRow> {
     const layer = await managed(tx, user, layerId);
+    await refuseRecipe(tx, layer.id);
     const { write } = await layerRights(tx, user, layer, log);
     if (write.read && write.rowFilter !== null) {
       throw new ApiError(

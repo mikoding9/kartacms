@@ -4,9 +4,11 @@ import type { AuthEnv } from "../auth/guard.js";
 import { APP_NAME } from "../brand.js";
 import * as schema from "../db/schema.js";
 import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
+import { madeByRecipe } from "../openapi/recipe-error.js";
 import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
-import { MAX_FAILURES, type ScheduleService } from "../schedules/service.js";
+import type { ScheduleService } from "../schedules/service.js";
+import { MAX_FAILURES } from "../schedules/state.js";
 import { LayerRefSchema } from "./layers.js";
 
 const Every = z.enum(schema.scheduleEvery.enumValues).nullable().meta({
@@ -198,6 +200,10 @@ export const scheduleDocs: RouteDoc[] = [
       },
     },
     errors: [
+      {
+        ...madeByRecipe,
+        when: "An address for a layer that is made from other layers: a schedule makes it again from those.",
+      },
       {
         status: 400,
         code: "invalid_header",

@@ -5,6 +5,7 @@ import type { AttachmentService } from "../attachments/service.js";
 import type { AuthEnv } from "../auth/guard.js";
 import * as schema from "../db/schema.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
+import { madeByRecipe } from "../openapi/recipe-error.js";
 import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import { STILL_OVER, storageLimitDoc } from "./uploads.js";
@@ -251,6 +252,7 @@ const off: ErrorDoc[] = [
   },
 ];
 const changeErrors: ErrorDoc[] = [
+  madeByRecipe,
   ...notYours,
   ...off,
   { status: 409, code: "replace_active", when: "The layer's data is being replaced." },
