@@ -1,4 +1,5 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
+import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StorageUse } from "../api/types.ts";
 import { renderAt, stubFetch } from "../test/utils.tsx";
@@ -49,7 +50,9 @@ describe("the dashboard's Storage card (D-263)", () => {
     // Every kind the records know, as one sum, and said to be an estimate.
     expect(value("Object storage")).toHaveTextContent("about 97 MB");
     // One number counts against the limit: the rest is smaller, and says why it differs.
-    const note = within(region).getByText(/^Exact\. It counts what people sent, admins too/);
+    const note = within(region).getByText(
+      /^This number is exact\. It counts what people sent, admins too/,
+    );
     expect(note).toHaveTextContent(
       "An upload under way counts, and so do files that no layer uses and earlier files of replaced data, until they are deleted. Tables, tiles and exports that Karta makes from them don't count.",
     );
@@ -81,7 +84,7 @@ describe("the dashboard's Storage card (D-263)", () => {
     const bar = within(region).getByRole("progressbar");
     expect(bar).toHaveAttribute("aria-valuetext", "90 MB of 100 MB");
     expect(bar.querySelector("[data-tone]")).toHaveAttribute("data-tone", "warning");
-    expect(bar.querySelector("[data-tone]")).toHaveClass("bg-amber-500");
+    expect(bar.querySelector("[data-tone]")).toHaveClass("bg-amber-600", "dark:bg-amber-500");
     expect(within(region).queryByText(/Nobody can add files/)).toBeNull();
   });
 
@@ -92,8 +95,11 @@ describe("the dashboard's Storage card (D-263)", () => {
     expect(bar).toHaveAttribute("aria-valuenow", "100");
     expect(bar).toHaveAttribute("aria-valuetext", "100 MB of 100 MB");
     expect(bar.querySelector("[data-tone]")).toHaveClass("bg-red-600");
+    // One clean note: no stray word after the first sentence.
     expect(
-      within(region).getByText(/Nobody can add files until some are deleted\./),
+      within(region).getByText(
+        /^Nobody can add files until some are deleted\. This number is exact\. It counts/,
+      ),
     ).toBeInTheDocument();
     expect(within(region).getByRole("link", { name: "files that no layer uses" })).toHaveAttribute(
       "href",
@@ -108,6 +114,26 @@ describe("the dashboard's Storage card (D-263)", () => {
     ).toHaveTextContent("40 MB counts as stored.");
     expect(within(region).queryByRole("progressbar")).toBeNull();
     expect(within(region).getByText("Database")).toBeInTheDocument();
+    // Nothing is outside a limit that is not there.
+    expect(within(region).getByText("Also on the server")).toBeInTheDocument();
+  });
+
+  it("reads again when the window has the focus back", async () => {
+    let used = 40 * MB;
+    stubFetch({ "GET /api/storage": () => ({ body: { ...USE, used } }) });
+    renderAt(
+      "/",
+      <SWRConfig value={{ focusThrottleInterval: 0, revalidateOnFocus: false }}>
+        <StorageCard />
+      </SWRConfig>,
+    );
+    const bar = await screen.findByRole("progressbar");
+    expect(bar).toHaveAttribute("aria-valuetext", "40 MB of 100 MB");
+    used = 95 * MB;
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(await screen.findByText("Nearly full")).toBeInTheDocument();
   });
 
   it("says that it could not be loaded", async () => {

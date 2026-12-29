@@ -539,7 +539,7 @@ function PictureSettings({
       const body = await shrink(file, "page");
       // What is sent is the smaller picture, so that is what must fit; asked just now.
       const sent = { name: file.name, size: body.size };
-      const tooMuch = roomProblem(sent, await freshStorage(), { admin });
+      const tooMuch = roomProblem(sent, await freshStorage(), { admin, shrunk: true });
       if (tooMuch) {
         setFailed(tooMuch);
         return;

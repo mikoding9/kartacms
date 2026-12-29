@@ -260,7 +260,11 @@ export function ProgressBar({
   tone?: "primary" | "warning" | "danger";
   className?: string;
 }) {
-  const fill = { primary: "bg-primary-600", warning: "bg-amber-500", danger: "bg-red-600" }[tone];
+  const fill = {
+    primary: "bg-primary-600",
+    warning: "bg-amber-600 dark:bg-amber-500",
+    danger: "bg-red-600",
+  }[tone];
   const percent = value === null ? null : Math.round(Math.min(Math.max(value, 0), 1) * 1000) / 10;
   return (
     <Progress.Root

@@ -86,7 +86,7 @@ export async function roomFields(
   if (rooms.installation) {
     // Whoever it counts for, the installation holds it.
     const used = rooms.installation.used - (current?.bytes ?? 0);
-    const full = installationRefusal({ ...rooms.installation, used: used + 1 }, 1, reader);
+    const full = installationRefusal({ ...rooms.installation, used: used + 1 }, 1, reader, "data");
     if (full) throw full;
     ofInstallation = rooms.installation.limit - used < left;
     left = Math.min(left, rooms.installation.limit - used);

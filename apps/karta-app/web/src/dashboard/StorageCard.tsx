@@ -26,7 +26,10 @@ const KINDS: [keyof StorageUse["counted"], string][] = [
 ];
 
 export function StorageCard() {
-  const { data, error } = useSWR<StorageUse, ApiError>(STORAGE_USE_KEY);
+  const { data, error } = useSWR<StorageUse, ApiError>(STORAGE_USE_KEY, {
+    // As the line where files are added: never an old number on a page left open.
+    revalidateOnFocus: true,
+  });
   return (
     <Card title="Storage" href="/files/uploads?unused=true" linkLabel="Files that no layer uses">
       {error ? <CardError /> : !data ? <CardRowsSkeleton rows={4} /> : <Figures use={data} />}
@@ -79,9 +82,10 @@ function Figures({ use }: { use: StorageUse }) {
         )}
         <p className="mt-1 text-xs text-neutral-600">
           {state === "full" && "Nobody can add files until some are deleted. "}
-          Exact. It counts what people sent, admins too, and layers made from other layers. An
-          upload under way counts, and so do {unused} and earlier files of replaced data, until they
-          are deleted. Tables, tiles and exports that {APP_NAME} makes from them don't count.
+          This number is exact. It counts what people sent, admins too, and layers made from other
+          layers. An upload under way counts, and so do {unused} and earlier files of replaced data,
+          until they are deleted. Tables, tiles and exports that {APP_NAME} makes from them don't
+          count.
         </p>
       </div>
       <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-neutral-700">
@@ -91,7 +95,9 @@ function Figures({ use }: { use: StorageUse }) {
       </dl>
       {/* Not what the limit is judged by: smaller, and each says why it is another number. */}
       <div className="border-t border-neutral-100 pt-3 text-xs text-neutral-600">
-        <p className="font-medium text-neutral-700">Also on the server, outside the limit</p>
+        <p className="font-medium text-neutral-700">
+          {limit === null ? "Also on the server" : "Also on the server, outside the limit"}
+        </p>
         <dl className="mt-1 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
           <Row label="Database" bytes={use.database} small />
           <dd className="col-span-2">

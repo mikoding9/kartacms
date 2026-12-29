@@ -123,8 +123,25 @@ describe("a layer from other layers (D-253)", () => {
     expect(await screen.findByText("The installation uses 500 B of 1000 B.")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The new layer counts for it: its table with its indexes, about 40 KB at the least.",
+        "The new layer counts for the installation's storage: its table with its indexes, about 40 KB at the least.",
       ),
+    ).toBeInTheDocument();
+  });
+
+  it("names what a made layer counts for: both limits, or the person's own (D-263)", async () => {
+    const body = { used: 10, unused: 0, unusedDays: null, limit: 100 };
+    const first = setup({
+      "GET /api/me/storage": { body: { ...body, installation: { used: 500, limit: 1000 } } },
+    });
+    await chooseOption(await box("Layer"), "Schools");
+    expect(
+      await screen.findByText(/^The new layer counts for both: its table/),
+    ).toBeInTheDocument();
+    first.unmount();
+    setup({ "GET /api/me/storage": { body } });
+    await chooseOption(await box("Layer"), "Schools");
+    expect(
+      await screen.findByText(/^The new layer counts for your storage: its table/),
     ).toBeInTheDocument();
   });
 
@@ -134,7 +151,7 @@ describe("a layer from other layers (D-253)", () => {
     });
     await chooseOption(await box("Layer"), "Schools");
     await screen.findByRole("button", { name: "Create layer" });
-    expect(screen.queryByText(/The new layer counts for it/)).toBeNull();
+    expect(screen.queryByText(/The new layer counts for/)).toBeNull();
   });
 
   it("says that the team reads and exports the layer, and doesn't edit it", async () => {

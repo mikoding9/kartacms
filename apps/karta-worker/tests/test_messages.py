@@ -88,6 +88,16 @@ def test_a_made_layer_that_does_not_fit_says_whose_room_it_was() -> None:
         "people together. Make it smaller, for example with a filter, or delete files that are "
         "no longer needed."
     )
-    # So little that no layer fits: say so, or a person shrinks four squares in vain.
-    assert "Even the smallest layer takes about 40 KB" in recipe_run.too_large(20_000, 40_960)
-    assert "smallest" not in recipe_run.too_large(64 * 1024, 70_000)
+    # So little that no layer fits: only what helps, and nothing of a size or a filter.
+    assert recipe_run.too_large(15 * 1024, 24 * 1024, installation=True) == (
+        "The result does not fit: the installation has 15 KB of storage left for all its "
+        "people together. A layer takes about 40 KB at the least, for its table and its "
+        "indexes, so no layer fits now. Ask an admin to make room, or delete files that are "
+        "no longer needed."
+    )
+    assert recipe_run.too_large(20_000, 40_960) == (
+        "The result does not fit: you have 20 KB of storage left. A layer takes about 40 KB "
+        "at the least, for its table and its indexes, so no layer fits now. Delete something "
+        "you no longer need."
+    )
+    assert "no layer fits" not in recipe_run.too_large(40 * 1024, 70_000)

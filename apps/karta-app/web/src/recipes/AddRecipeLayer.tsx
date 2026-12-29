@@ -202,8 +202,13 @@ function RecipeForm({ options, available }: { options: TeamOptions; available: R
                 <div>
                   <StorageLine storage={storage} />
                   <p className="text-xs text-neutral-500">
-                    The new layer counts for it: its table with its indexes, about 40 KB at the
-                    least.
+                    The new layer counts for{" "}
+                    {storage?.limit != null && storage.installation
+                      ? "both"
+                      : storage?.installation
+                        ? "the installation's storage"
+                        : "your storage"}
+                    : its table with its indexes, about 40 KB at the least.
                   </p>
                 </div>
               )}

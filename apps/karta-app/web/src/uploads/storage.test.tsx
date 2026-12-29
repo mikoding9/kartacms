@@ -30,7 +30,7 @@ const mine = (values: Partial<MyStorage> = {}): MyStorage => ({
 });
 const file = { name: "roads.gpkg", size: 61 };
 const OWN =
-  "“roads.gpkg” is 61 B, and you have 60 B of storage left. Delete files you no longer need, then try again.";
+  "“roads.gpkg” is 61 B, and you have 60 B left of your 100 B. Delete files you no longer need, then try again.";
 
 describe("how much may still be stored (D-196, D-263)", () => {
   it("is the smaller of what the person and the installation have left", () => {
@@ -54,14 +54,21 @@ describe("how much may still be stored (D-196, D-263)", () => {
     expect(roomProblem(file, mine({ installation: { used: 990, limit: 1000 } }))).toBe(OWN);
     // What waits to be sent doesn't count yet, and is taken off both.
     expect(roomProblem({ name: "a.jpg", size: 30 }, mine(), { pending: 31 })).toMatch(
-      /you have 29 B of storage left/,
+      /you have 29 B left of your 100 B/,
+    );
+  });
+
+  it("says of a picture that the size is the smaller one's, not the file's", () => {
+    const full = mine({ used: 0, installation: { used: 990, limit: 1000 } });
+    expect(roomProblem({ name: "big.png", size: 33 }, full, { shrunk: true })).toBe(
+      "“big.png” takes 33 B once made smaller, and the installation has 10 B left of its 1000 B. Ask an admin to make room.",
     );
   });
 
   it("says what the installation has left, and that it is full only when nothing is", () => {
     const some = mine({ used: 0, installation: { used: 990, limit: 1000 } });
     expect(roomProblem(file, some)).toBe(
-      "“roads.gpkg” is 61 B, and the installation has 10 B of storage left. Ask an admin to make room.",
+      "“roads.gpkg” is 61 B, and the installation has 10 B left of its 1000 B. Ask an admin to make room.",
     );
     const full = mine({ installation: { used: 1000, limit: 1000 } });
     // Someone with files of their own can make room too.

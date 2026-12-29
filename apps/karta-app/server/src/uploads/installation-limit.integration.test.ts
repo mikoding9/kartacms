@@ -179,7 +179,7 @@ describe.skipIf(!adminUrl)("the storage limit of the installation (integration, 
       expectNamed("createUpload");
       expect(answer.body).toEqual({
         error: "installation_storage_limit",
-        message: `This file does not fit: the installation has ${sizeText(40)} of storage left of ${sizeText(base + 100)}. Deleting files that are no longer needed makes room.`,
+        message: `This file does not fit: the installation has ${sizeText(40)} left of its ${sizeText(base + 100)}. Deleting files that are no longer needed makes room.`,
         limit: base + 100,
         used: base + 60,
       });
@@ -378,6 +378,11 @@ describe.skipIf(!adminUrl)("the storage limit of the installation (integration, 
     expect(await roomFields(db, options, ada.id, "self", undefined)).toEqual({});
     leave(used);
     await expect(bytesLeft(db, options, ada.id, "recipe", undefined)).rejects.toMatchObject({
+      code: "installation_storage_limit",
+      message: expect.stringMatching(/^The new data does not fit: the installation is full\./),
+    });
+    // The person who makes one by hand sends no file either: the same words.
+    await expect(bytesLeft(db, options, ada.id, "self", undefined)).rejects.toMatchObject({
       code: "installation_storage_limit",
       message: expect.stringMatching(/^The new data does not fit: the installation is full\./),
     });

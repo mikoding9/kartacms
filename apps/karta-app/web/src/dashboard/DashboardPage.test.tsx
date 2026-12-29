@@ -14,7 +14,7 @@ import {
 } from "../test/utils.tsx";
 import { checklistSteps } from "./Checklist.tsx";
 import { DashboardPage } from "./DashboardPage.tsx";
-import { tilesFor } from "./StatTiles.tsx";
+import { gridFor, tilesFor } from "./StatTiles.tsx";
 import type { Stats } from "./types.ts";
 
 const current = vi.hoisted(() => ({ user: null as unknown }));
@@ -490,5 +490,13 @@ describe("dashboard helpers", () => {
       expect(steps.map((s) => s.label)).toEqual(["Add data", "Style it", "Make a map", "Share it"]);
       expect(steps.map((s) => s.done)).toEqual([false, true, false, true]);
     }
+  });
+});
+
+describe("the tiles' grid", () => {
+  it("leaves no empty column beside an admin's six, and keeps the others' as it was", () => {
+    // Six: 2, 3 or 6 beside each other, so every row is full.
+    expect(gridFor(6)).toBe("grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6");
+    expect(gridFor(3)).toBe("grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7");
   });
 });

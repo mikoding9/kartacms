@@ -126,7 +126,7 @@ describe("photos and files in the feature form (D-186)", () => {
     await add("two.jpg", 61);
     await add("three.jpg", 60);
     const two = await screen.findByRole("listitem", { name: "two.jpg" });
-    expect(within(two).getByRole("alert")).toHaveTextContent(/you have 60 B of storage left/);
+    expect(within(two).getByRole("alert")).toHaveTextContent(/you have 60 B left of your 1000 B/);
     expect(queue.items().map((item) => item.status)).toEqual(["held", "failed", "held"]);
   });
 

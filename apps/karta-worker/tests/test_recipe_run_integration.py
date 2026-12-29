@@ -6,7 +6,6 @@ As test_recipe_steps_integration.py: PostgreSQL only.
 from __future__ import annotations
 
 import json
-import re
 import threading
 import time
 import uuid
@@ -240,14 +239,9 @@ def test_the_limit_of_bytes(env: Env) -> None:
     size = env.make(source, [BUFFER])["bytes"]
     env.make(source, [BUFFER], max_bytes=size)
     error = env.refused(env.job(source, [BUFFER], max_bytes=20_000))
-    # It says how large the result is and how much is left, and why so little is too little.
-    assert re.fullmatch(
-        r"Step 1 \(buffer\): The result takes (?:more|[0-9.]+ (?:B|KB|MB)), "
-        r"and you have 20 KB of storage left\. "
-        r"Even the smallest layer takes about 40 KB, for its table and its indexes\. Make it "
-        r"smaller, for example with a filter, or delete something you no longer need\.",
-        error,
-    )
+    # So little is left that no layer fits: it says that, and nothing of a filter.
+    assert error == f"Step 1 (buffer): {recipe_run.too_large(20_000)}"
+    assert "no layer fits now" in error
     assert env.refused(env.job(source, [], max_bytes=0)).startswith("The source layer: The result")
     # Whose limit it was (D-263): the installation's, when karta-app says so.
     full = env.job(source, [BUFFER], max_bytes=20_000, max_bytes_of="installation")

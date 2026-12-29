@@ -116,7 +116,7 @@ describe("Add layer › Upload a file", () => {
     expect(await screen.findByText("You use 40 B of 100 B.")).toBeInTheDocument();
     await events.upload(input, file(61));
     expect(
-      await screen.findByText(/“roads.gpkg” is 61 B, and you have 60 B of storage left/),
+      await screen.findByText(/“roads.gpkg” is 61 B, and you have 60 B left of your 100 B/),
     ).toBeInTheDocument();
     expect(calls.some((call) => call.method === "POST")).toBe(false);
     // Room was made elsewhere while the page stayed open: choosing asks again first.
@@ -124,7 +124,7 @@ describe("Add layer › Upload a file", () => {
     await events.upload(input, file(61));
     expect(await screen.findByRole("button", { name: "Upload" })).toBeInTheDocument();
     expect(screen.getByText("You use 10 B of 100 B.")).toBeInTheDocument();
-    expect(screen.queryByText(/of storage left/)).toBeNull();
+    expect(screen.queryByText(/ left of /)).toBeNull();
   });
 
   it("shows no storage without a limit, and the server's word when it refuses (D-196)", async () => {
@@ -143,7 +143,7 @@ describe("Add layer › Upload a file", () => {
 
   it("says what the installation uses, and refuses a file that does not fit in it (D-263)", async () => {
     const message =
-      "This file does not fit: the installation has 10 B of storage left of 1000 B. Deleting files that are no longer needed makes room.";
+      "This file does not fit: the installation has 10 B left of its 1000 B. Deleting files that are no longer needed makes room.";
     let used = 990;
     const { calls } = setup(undefined, {
       "GET /api/me/storage": () => ({
@@ -164,7 +164,7 @@ describe("Add layer › Upload a file", () => {
     await events.upload(input, file(61));
     expect(
       await screen.findByText(
-        "“roads.gpkg” is 61 B, and the installation has 10 B of storage left. Delete files that are no longer needed.",
+        "“roads.gpkg” is 61 B, and the installation has 10 B left of its 1000 B. Delete files that are no longer needed.",
       ),
     ).toBeInTheDocument();
     expect(calls.some((call) => call.method === "POST")).toBe(false);

@@ -73,24 +73,31 @@ export const hasLimit = (storage: MyStorage | undefined): boolean => roomLeft(st
  * Why the file does not fit; null when it does. As the server asks: the person's own limit
  * first, and the installation's only when that one passes (D-263), so both name the same.
  *
- * `pending`: bytes that wait to be sent and don't count yet. `admin`: an admin can make room
+ * `pending`: bytes that wait to be sent and don't count yet. `shrunk`: for a picture. `admin`: an admin can make room
  * in the installation themselves; anyone else can ask one, or delete files of their own.
  */
 export function roomProblem(
   file: Pick<File, "name" | "size">,
   storage: MyStorage | undefined,
-  { pending = 0, admin = false }: { pending?: number; admin?: boolean } = {},
+  {
+    pending = 0,
+    admin = false,
+    shrunk = false,
+  }: { pending?: number; admin?: boolean; shrunk?: boolean } = {},
 ): string | null {
-  const is = `“${file.name}” is ${formatBytes(file.size)}`;
+  // `shrunk`: the size is of what is sent, a smaller picture, not of the file as chosen.
+  const is = shrunk
+    ? `“${file.name}” takes ${formatBytes(file.size)} once made smaller`
+    : `“${file.name}” is ${formatBytes(file.size)}`;
   const own = Math.max(ownLeft(storage) - pending, 0);
   if (file.size > own) {
-    return `${is}, and you have ${formatBytes(own)} of storage left. Delete files you no longer need, then try again.`;
+    return `${is}, and you have ${formatBytes(own)} left of your ${formatBytes(storage?.limit ?? 0)}. Delete files you no longer need, then try again.`;
   }
   const all = Math.max(installationLeft(storage) - pending, 0);
   if (file.size <= all) return null;
   const left =
     all > 0
-      ? `the installation has ${formatBytes(all)} of storage left`
+      ? `the installation has ${formatBytes(all)} left of its ${formatBytes(storage?.installation?.limit ?? 0)}`
       : "the installation is full";
   const way = admin
     ? "Delete files that are no longer needed."

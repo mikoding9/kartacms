@@ -185,7 +185,7 @@ describe("choosing a zip", () => {
     setup(null, { routes: { "GET /api/me/storage": { body: { used: 95, limit: 100 } } } });
     expect(await screen.findByText("You use 95 B of 100 B.")).toBeInTheDocument();
     await choose(zip(6));
-    expect(await screen.findByText(/you have 5 B of storage left/)).toBeInTheDocument();
+    expect(await screen.findByText(/you have 5 B left of your 100 B/)).toBeInTheDocument();
     // It is a zip: the title is the one other refusals of a file have.
     expect(screen.getByText("This file cannot be used")).toBeInTheDocument();
     expect(screen.queryByText("Choose a zip")).toBeNull();

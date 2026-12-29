@@ -119,8 +119,8 @@ NO_RECIPE = (
     "The layer no longer has a recipe, so its data was kept. It was changed while the job ran."
 )
 OWNER_GONE = "The person who asked for this layer no longer has an account here."
-# A table with its key and its index of places takes this much before it has a row.
-SMALLEST_LAYER_BYTES = 64 * 1024
+# A table with its key and its index of places takes about this much before it has a row.
+SMALLEST_LAYER_BYTES = 40 * 1024
 
 
 def too_large(most: int, size: int | None = None, *, installation: bool = False) -> str:
@@ -132,20 +132,25 @@ def too_large(most: int, size: int | None = None, *, installation: bool = False)
         if installation
         else f"you have {messages.size_text(most)} of storage left"
     )
+    if most < SMALLEST_LAYER_BYTES:
+        # No filter helps: only what does is said.
+        remedy = (
+            "Ask an admin to make room, or delete files that are no longer needed."
+            if installation
+            else "Delete something you no longer need."
+        )
+        return (
+            f"The result does not fit: {left}. A layer takes about 40 KB at the least, for "
+            f"its table and its indexes, so no layer fits now. {remedy}"
+        )
     takes = "takes more" if size is None else f"takes {messages.size_text(size)}"
-    small = (
-        " Even the smallest layer takes about 40 KB, for its table and its indexes."
-        if most < SMALLEST_LAYER_BYTES
-        else ""
-    )
     remedy = (
         "delete files that are no longer needed"
         if installation
         else "delete something you no longer need"
     )
     return (
-        f"The result {takes}, and {left}.{small} Make it smaller, for example with a filter, "
-        f"or {remedy}."
+        f"The result {takes}, and {left}. Make it smaller, for example with a filter, or {remedy}."
     )
 
 

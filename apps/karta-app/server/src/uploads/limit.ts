@@ -230,23 +230,28 @@ export function installationRefusal(
   room: Room,
   adding: number,
   reader: Reader,
+  /** `data`: what a layer made from others would hold, where no file is sent. */
+  thing: "file" | "data" = "file",
 ): ApiError | undefined {
   const { limit } = room;
   const late = room.used <= limit;
   if (late && room.used + room.late <= LATE_FACTOR * limit) return undefined;
   const used = room.used - adding;
-  const what = {
-    self: "This file does not fit",
-    other: "This file does not fit",
-    schedule: "The file does not fit",
-    recipe: "The new data does not fit",
-  }[reader];
+  const what =
+    thing === "data"
+      ? "The new data does not fit"
+      : {
+          self: "This file does not fit",
+          other: "This file does not fit",
+          schedule: "The file does not fit",
+          recipe: "The new data does not fit",
+        }[reader];
   const left = limit - used;
   const makeRoom = "Deleting files that are no longer needed makes room.";
   // Full only when nothing is left: otherwise a smaller file still fits, and the words say so.
   const over =
     left > 0
-      ? `${what}: the installation has ${sizeText(left)} of storage left of ${sizeText(limit)}. ${makeRoom}`
+      ? `${what}: the installation has ${sizeText(left)} left of its ${sizeText(limit)}. ${makeRoom}`
       : `${what}: the installation is full. All its people together can store ${sizeText(limit)}. ${makeRoom}`;
   return new ApiError(
     409,

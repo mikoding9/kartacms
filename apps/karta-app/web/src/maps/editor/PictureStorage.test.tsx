@@ -64,7 +64,7 @@ describe("a picture block and the installation's storage (D-263)", () => {
     await choose();
     // The smaller picture is what must fit, not the file as chosen.
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "“view.png” is 60 B, and the installation has 50 B of storage left. Ask an admin to make room.",
+      "“view.png” takes 60 B once made smaller, and the installation has 50 B left of its 1000 B. Ask an admin to make room.",
     );
     expect(sent()).toBe(false);
     // Room was made meanwhile: it asks again, and sends.
