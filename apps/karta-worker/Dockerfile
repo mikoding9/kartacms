@@ -19,11 +19,18 @@ RUN apt-get update \
 FROM build-base AS tippecanoe
 # The commit of 2.79.0: a tag can be moved.
 ARG TIPPECANOE_COMMIT=68ab8dcc229f95b8b25877697d5e8d66783af503
-RUN git init -q /src \
- && git -C /src fetch --depth 1 https://github.com/felt/tippecanoe.git "${TIPPECANOE_COMMIT}" \
- && git -C /src checkout -q FETCH_HEAD \
- && make -C /src -j"$(nproc)" \
- && make -C /src install PREFIX=/opt/tools
+# GitHub answers 403 now and then, so it tries for about four minutes.
+RUN set -e; \
+    git init -q /src; \
+    for pause in 10 30 60 120 stop; do \
+      git -C /src fetch --depth 1 https://github.com/felt/tippecanoe.git "${TIPPECANOE_COMMIT}" && break; \
+      [ "$pause" != stop ]; \
+      echo "GitHub gave no source, trying again in $pause s" >&2; \
+      sleep "$pause"; \
+    done; \
+    git -C /src checkout -q FETCH_HEAD; \
+    make -C /src -j"$(nproc)"; \
+    make -C /src install PREFIX=/opt/tools
 # Without its debug symbols: 62 of 65 MB.
 RUN strip /opt/tools/bin/*
 
@@ -41,7 +48,7 @@ RUN arch="$(uname -m)" \
       aarch64) sha=62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125 ;; \
       *) echo "no rustup hash for $arch" >&2; exit 1 ;; \
     esac \
- && curl --proto '=https' --tlsv1.2 -sSfo /tmp/rustup-init \
+ && curl --proto '=https' --tlsv1.2 --retry 5 --retry-all-errors -sSfo /tmp/rustup-init \
       "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/$arch-unknown-linux-gnu/rustup-init" \
  && echo "$sha  /tmp/rustup-init" | sha256sum -c - \
  && chmod +x /tmp/rustup-init \
@@ -49,14 +56,19 @@ RUN arch="$(uname -m)" \
  && cargo install --locked --root /opt/tools "spreet@${SPREET_VERSION}" \
  && cargo install --locked --root /opt/tools "build_pbf_glyphs@${BUILD_PBF_GLYPHS_VERSION}"
 
+# The three programs alone. CI keeps this stage between runs, and gives it to the
+# build in place of the stages above (.github/actions/build-images).
+FROM scratch AS map-tools
+COPY --from=tippecanoe /opt/tools/bin/ /
+COPY --from=rust-tools /opt/tools/bin/spreet /opt/tools/bin/build_pbf_glyphs /
+
 FROM ${GDAL_IMAGE} AS runtime-base
 # Ubuntu's security updates since the GDAL image was built, which is rare
 # (D-222). pebble is a service manager of the Ubuntu image that nothing uses.
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/* /usr/bin/pebble
-COPY --from=tippecanoe /opt/tools/bin/ /usr/local/bin/
-COPY --from=rust-tools /opt/tools/bin/spreet /opt/tools/bin/build_pbf_glyphs /usr/local/bin/
+COPY --from=map-tools / /usr/local/bin/
 # The image's own Python (3.14) runs the worker; uv never downloads one.
 ENV UV_PYTHON_DOWNLOADS=never \
     UV_PYTHON=/usr/bin/python3 \
