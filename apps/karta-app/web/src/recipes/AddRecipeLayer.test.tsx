@@ -1,3 +1,4 @@
+import type { ToolManifest } from "@karta/job-types/tool";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +11,7 @@ import {
   ELEVATION,
   FLOODS,
   installed,
+  LAND_TOOL,
   LANDCOVER,
   LAYERS,
   MADE,
@@ -383,6 +385,49 @@ describe("an installed tool in a recipe (D-255)", () => {
     await chooseOption(await box("Field that names an excluded area"), "risk");
     await chooseOption(await box("Excluded areas (optional)"), "Districts");
     expect(await box("Field that names an excluded area")).toHaveTextContent("None");
+  });
+});
+
+describe("a field setting with a default (D-255)", () => {
+  const LABEL = "Field that names an excluded area";
+  const withDefault = (field: string): StubRoutes => {
+    const { params } = LAND_TOOL;
+    const manifest: ToolManifest = {
+      ...LAND_TOOL,
+      params: {
+        ...params,
+        properties: {
+          ...params.properties,
+          excluded_name: {
+            type: "string",
+            title: LABEL,
+            default: field,
+            "x-karta-field": { input: "excluded_areas" },
+          },
+        },
+      },
+    };
+    return { "GET /api/tools": { body: { tools: [installed({ manifest })] } } };
+  };
+  const choose = async (field: string) => {
+    setup(withDefault(field), EVERYTHING);
+    await chooseOption(await box("Layer"), "Districts");
+    await press(/^Available land/);
+    await press("More settings");
+    await chooseOption(await box("Excluded areas (optional)"), "Flood zones");
+  };
+
+  it("shows the field that is used while none is chosen", async () => {
+    await choose("risk");
+    expect(await box(LABEL)).toHaveTextContent("risk (default)");
+    await userEvent.click(await box(LABEL));
+    expect(screen.queryByRole("option", { name: "None" })).toBeNull();
+  });
+
+  it("names a default that the layer doesn't have", async () => {
+    await choose("gone");
+    expect(await box(LABEL)).toHaveTextContent("Choose a field");
+    expect(screen.getByText("Default: gone.")).toBeInTheDocument();
   });
 });
 

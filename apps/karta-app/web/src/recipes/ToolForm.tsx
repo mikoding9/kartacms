@@ -213,28 +213,34 @@ function ParamField({
   if (names) {
     const options = (fields ?? [])
       .filter((field) => toolTakesField(names.types, field.type))
-      .map((field) => ({ value: field.name, label: optionOf(field.name) }));
+      .map(({ name }) => ({
+        value: name,
+        label: name === param.default ? `${optionOf(name)} (default)` : optionOf(name),
+      }));
     const help = fields === null ? "Choose the layer first." : options.length === 0 && NO_FIELD;
     if (param.type === "array") {
       return (
         <MultiSelectField
           {...shared}
-          description={about(help)}
+          description={about(help || byDefault)}
           value={Array.isArray(value) ? value.map(String) : []}
           max={param.maxItems}
-          placeholder="Choose fields"
+          placeholder={preset ?? "Choose fields"}
           options={options}
           onValueChange={(next) => onChange(next.length > 0 ? next : undefined)}
         />
       );
     }
+    // The default may name a field that this layer doesn't have.
+    const there = options.some((option) => option.value === param.default);
+    const open = !required && param.default === undefined;
     return (
       <SelectField
         {...shared}
-        description={about(help)}
-        value={typeof value === "string" ? value : NOT_SET}
+        description={about(help || (!there && byDefault))}
+        value={typeof value === "string" ? value : there ? String(param.default) : NOT_SET}
         placeholder="Choose a field"
-        options={required ? options : [{ value: NOT_SET, label: "None" }, ...options]}
+        options={open ? [{ value: NOT_SET, label: "None" }, ...options] : options}
         onValueChange={(next) => onChange(next || undefined)}
       />
     );
