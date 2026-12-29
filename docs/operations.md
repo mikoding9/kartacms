@@ -194,7 +194,7 @@ It can run again. When nothing is left it says so and ends well. When the databa
 
 It leaves:
 
-- **the instance's files in object storage, its Hatchet tenant, its backups and its `.env`.** Remove them yourself;
+- **the instance's files in object storage, its Hatchet tenant, its backups and its `.env`.** Remove them yourself. On a shared Hatchet Lite, `deploy/hatchet/create-token.sh --remove-tenant NAME` removes the tenant ([Several instances on one Hatchet Lite](architecture/05-deployment.md#several-instances-on-one-hatchet-lite));
 - **the groups `karta_app` and `karta_worker`,** which the other instances use. After the last instance they are still there. To use the server for a single install then, drop them by hand: `DROP ROLE karta_app, karta_worker`;
 - every other instance, to whose databases it never connects.
 
@@ -473,6 +473,8 @@ docker compose up -d
 ```
 
 Run the second command from a shell that has not exported `.env`: Compose would take the old token from the shell. Jobs that wait stay in the queue. With Hatchet Cloud or a Hatchet of your own, make a token in its dashboard, choose its lifetime there, and put it in `.env` on every machine. The old token goes on working until its end; [after a leak](#after-a-leak), revoke it.
+
+**Several instances on one Hatchet Lite** have a tenant and a token each (D-256). Where Hatchet Lite runs: `deploy/hatchet/create-token.sh --tenant NAME --env-file PATH --force` writes a new token of that tenant into the instance's `.env` (without `--env-file` it prints the token). Then start the instance again. The tenant's earlier tokens go on working: revoke them in the dashboard, where the admin chooses the tenant first. `--remove-tenant NAME` revokes them all and removes the tenant; see [Several instances on one Hatchet Lite](architecture/05-deployment.md#several-instances-on-one-hatchet-lite). If the admin's password was changed in the dashboard, write it to `.env` and run `docker compose up -d hatchet-lite` first: the script signs in with what the container has.
 
 ### Hatchet's dashboard
 

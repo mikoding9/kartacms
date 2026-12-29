@@ -28,6 +28,7 @@ Layers from rasters, recipes to share, and custom tools.
 ### Added
 
 - **Remove one instance from a shared PostgreSQL server** (D-255): `scripts/db-setup.sh --remove-instance NAME` drops the database `NAME` and its three logins, as `--instance` made them. It asks you to type the name, or takes `--confirm NAME` where there is no terminal. It refuses a name that is not an instance, and refuses while anyone is connected to the database. The groups and the other instances stay, as do the instance's files in storage and its Hatchet tenant. [Operations](docs/operations.md#remove-an-instance-from-a-shared-postgresql-server) has the steps.
+- **Several instances of Karta on one Hatchet Lite, each in a tenant of its own** (D-256). `deploy/hatchet/create-token.sh --tenant NAME` finds or makes the tenant and prints a token for it, or writes it into the instance's `.env` with `--env-file PATH`. A token reaches its own tenant only. `--remove-tenant NAME` revokes the tenant's tokens and removes it. Without these options the script works as before. `scripts/smoke/two-tenants.sh` checks two whole instances on one Hatchet Lite.
 
 ### Changed
 
