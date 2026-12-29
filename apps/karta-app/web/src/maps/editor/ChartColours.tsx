@@ -311,6 +311,7 @@ function ValueColours({
       )}
       {chosen.length > 1 && (
         <Button
+          className="w-full"
           onClick={() => {
             // The button goes, so the keyboard goes on from the colours.
             flushSync(() => onChange({ colors: undefined }));

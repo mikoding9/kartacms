@@ -14,23 +14,34 @@ import type { LayerInfo } from "../MapLayersPanel.tsx";
 export interface DataSource {
   id: string;
   title: string;
-  fields: { name: string; type: string; label: string; key: boolean }[];
+  fields: {
+    name: string;
+    type: string;
+    label: string;
+    key: boolean;
+    /** Somebody gave it a label, or kept it in the popups where others were taken out. */
+    chosen?: boolean;
+  }[];
 }
 
 /** Null for a raster, a remote layer, or one that the author can't read. */
-export const dataSource = (info: LayerInfo | undefined): DataSource | null =>
-  canFilter(info)
-    ? {
-        id: info.id,
-        title: info.title,
-        fields: filterAttributes(info).map(({ name, type }) => ({
-          name,
-          type,
-          label: fieldLabel({ fields: info.fields ?? [] }, name),
-          key: name === info.primaryKey,
-        })),
-      }
-    : null;
+export function dataSource(info: LayerInfo | undefined): DataSource | null {
+  if (!canFilter(info)) return null;
+  const settings = new Map((info.fields ?? []).map((field) => [field.name, field]));
+  const isHidden = (name: string) => settings.get(name)?.popup === false;
+  const someHidden = [...settings.keys()].some(isHidden);
+  return {
+    id: info.id,
+    title: info.title,
+    fields: filterAttributes(info).map(({ name, type }) => ({
+      name,
+      type,
+      label: fieldLabel({ fields: info.fields ?? [] }, name),
+      key: name === info.primaryKey,
+      chosen: Boolean(settings.get(name)?.label) || (someHidden && !isHidden(name)),
+    })),
+  };
+}
 
 export const suiting = (source: DataSource | undefined, kinds: readonly AttributeKind[]) =>
   (source?.fields ?? []).filter((f) => kinds.includes(attributeKind(f.type)));
@@ -85,7 +96,8 @@ function asGroups(field: Field): number {
  * The one that suits best. Where a text may do (a chart's parts, a filter's values), a
  * field with few values by its name and type, as the editor doesn't know the values
  * themselves; else the first in the order of the kinds that isn't a place, a time or an
- * identifier. What differs on every row only when nothing else does, and the key last
+ * identifier. Among those that suit, one that somebody labelled or kept in the popups
+ * comes first. What differs on every row only when nothing else does, and the key last
  * of all.
  */
 export function firstField(
@@ -96,10 +108,27 @@ export function firstField(
   const groups = kinds.includes("text");
   const rank = (f: Field) => {
     const kind = attributeKind(f.type);
+    const last = f.key ? 100 : 0;
+    if (groups) {
+      const group = asGroups(f);
+      // 0 to 3 suit; 4 and more are names, measured numbers and identifiers.
+      return last + (f.chosen || group > 3 ? group : 3.1 + group / 10);
+    }
     const poor = kind === "number" && NOT_AMOUNT.test(words(f.name));
-    return (f.key ? 100 : 0) + (groups ? asGroups(f) : kinds.indexOf(kind) + (poor ? 0.5 : 0));
+    return last + kinds.indexOf(kind) + (poor ? 0.5 : 0) + (f.chosen ? 0 : 0.25);
   };
   return fields.toSorted((a, b) => rank(a) - rank(b))[0]?.name;
+}
+
+/**
+ * A number for a ready-made page to show instead of `field`: when somebody chose fields of
+ * the layer, but not this one, which may be a code. Undefined when there is none.
+ */
+export function chosenNumber(source: DataSource | undefined, field: string): string | undefined {
+  if (source?.fields.find((f) => f.name === field)?.chosen) return undefined;
+  const name = firstField(source, ["number"]);
+  const found = source?.fields.find((f) => f.name === name);
+  return found?.chosen && !found.key && !NOT_AMOUNT.test(words(found.name)) ? name : undefined;
 }
 
 /** What a ready-made page calls a chart: its field, as visitors read it. */

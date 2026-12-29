@@ -360,7 +360,10 @@ describe("MapEditorPage", () => {
     await openLayer("Roads");
     const select = screen.getByRole("combobox", { name: "Style of Roads" });
     expect(select).toHaveTextContent("Default (Grey)");
+    const style = () => screen.getByRole("link", { name: /^Edit this style.*Roads/ });
+    expect(style()).toHaveAttribute("href", "/layers/l-roads/styles/s-roads");
     await chooseOption(select, "Bold");
+    expect(style()).toHaveAttribute("href", "/layers/l-roads/styles/s-roads-2");
 
     await waitFor(() =>
       expect(canvas.props?.layers).toEqual([

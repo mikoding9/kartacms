@@ -57,7 +57,14 @@ import { fetchFont, usePhone, usePictures } from "../page/hooks.ts";
 import { LayerSwitcher, SectionButton } from "../page/LayerSwitcher.tsx";
 import { usePageLook } from "../page/usePageLook.ts";
 import { downloadPng, pngFileName } from "./exportPng.ts";
-import { clickable, followPointer, HOVER_LAYERS, HOVER_SOURCE, hitAt } from "./interaction.ts";
+import {
+  beyondEdge,
+  clickable,
+  followPointer,
+  HOVER_LAYERS,
+  HOVER_SOURCE,
+  hitAt,
+} from "./interaction.ts";
 import {
   choicesFromHash,
   hashWithChoices,
@@ -172,6 +179,17 @@ function popupPadding(panel: HTMLElement | null) {
   if (isNarrow()) room.top = panel.offsetTop + panel.offsetHeight;
   else room.left = panel.offsetLeft + panel.offsetWidth;
   return room;
+}
+
+/**
+ * On a phone a popup can be wider than the map on its side of the click, and lose its
+ * title or its close button at the edge: the map moves until all of it shows.
+ */
+function showWhole(map: MapLibreMap, content: HTMLElement) {
+  const box = content.closest(".maplibregl-popup:not(.karta-popup-side) > *");
+  if (!box || !isNarrow()) return;
+  const x = beyondEdge(box.getBoundingClientRect(), map.getContainer().getBoundingClientRect());
+  if (x !== 0) map.panBy([x, 0], { duration: lessMotion() ? 0 : 300 });
 }
 
 /** The same for a designed page: the room that panels with a background take at the edges. */
@@ -628,6 +646,7 @@ export function ViewerMap({
         .setDOMContent(content)
         .addTo(map);
       startPopup(content, popupRef.current);
+      showWhole(map, content);
       attachments?.start(popupRef.current);
     });
 

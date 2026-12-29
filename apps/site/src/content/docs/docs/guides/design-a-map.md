@@ -32,7 +32,7 @@ Numbers and charts follow what is in view as visitors move the map. Choose **The
 
 A chart takes the colours that its values have on the map. You can give each value another one under **Colours by value**.
 
-The ready-made page **Dashboard** starts with one of each.
+The ready-made page **Dashboard** starts with one of each. It prefers fields that you gave a label or kept in the popups.
 
 ![A map of earthquakes with a panel beside it: the number in view, bars for the depth, a histogram of the strength and a line by year.](../../../../assets/screens/screen-map-charts.webp)
 

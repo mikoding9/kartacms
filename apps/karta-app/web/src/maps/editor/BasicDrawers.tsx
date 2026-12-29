@@ -130,7 +130,7 @@ export function AboutDrawer({
             <img
               src={thumbnail}
               alt="Thumbnail of the map"
-              className="aspect-[16/10] w-40 rounded-md border border-neutral-200 object-cover"
+              className="aspect-[16/10] w-full rounded-md border border-neutral-200 object-cover"
             />
           )}
           {!readOnly && (
@@ -194,7 +194,7 @@ function ThumbnailChoice({
             : "Taken from the map each time you save. The catalogue shows it while the map is public."}
       </p>
       {onUsePicture && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-col gap-2">
           <input
             ref={input}
             type="file"

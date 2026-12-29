@@ -2686,6 +2686,18 @@ Reason: on a slow phone the data waited for MapLibre to load before it was even 
 
 Reason: the owner wants to know if people find the website, and which pages they read.
 
+<a id="d-244"></a>
+**D-244. Every instance tells an AI agent how to make a map. Partly supersedes [D-124](#d-124).**
+
+- **People bring their own agent.** Karta calls no AI service and sends nothing to one.
+- **`/llms.txt` is the third root file** ([llmstxt.org](https://llmstxt.org)), beside `/robots.txt` and `/sitemap.xml`: an agent that has only the address looks there. It is served with the SPA, by the `api` role. It says what Karta is, this instance's version and address, and links to the two below.
+- **The guide:** `GET /api/agents/guide.md`, at most about 3,000 words, with three complete examples on the sample data ([D-219](#d-219)). It is one file, `apps/karta-app/server/guide/agent-guide.md`: the server serves it, and the website shows it through a link. A server test takes the examples out of the page and runs them.
+- **The short API description:** `GET /api/agents/openapi.json`, only the stable operations that make a map ([D-220](#d-220)), under 100 KB. It is built from the same route descriptions as the full one, and a schema that is there twice is named once.
+- **Open, and the same for everyone:** none of the three needs a sign-in, reads the database or says what the instance holds. The version was public already, in `/api/health`.
+- **A person publishes.** A key still makes nothing public ([D-172](#d-172)), and the guide says so.
+
+Reason: in our test of 0.10.1 an agent could make a map with a key, but learned the format of a style and of a page by trial, and the full description of the API is too long for it to read.
+
 <a id="d-245"></a>
 **D-245. AI agents work in Karta through an MCP server inside `karta-app`, with an API key. Extends [D-172](#d-172).**
 
@@ -2701,6 +2713,29 @@ Reason: the owner wants to know if people find the website, and which pages they
 
 Reason: people ask their own AI agent for a map, and Karta should let it make one without giving it more than a person would.
 
+<a id="d-246"></a>
+**D-246. Only a job's latest attempt writes to it. Refines [D-155](#d-155) and [D-100](#d-100).**
+
+- **What went wrong:** Hatchet gives a run to another worker after 30 seconds without a sign of life. Both runs have the same id, so the first one, when it woke up, still passed for the job's owner. It could fail or complete the job, mark the upload failed, drop the new table and delete the new export file.
+- **The attempt's number decides.** `attempts` is counted at each start, and each update of the job names it. The photo import did this already.
+- **An attempt deletes only what it made itself.** A loaded table's name and an export's key now hold the attempt's number, so a retried load gets a table with another name. The export's row gets the key when the export completes. No migration is needed.
+- **A table that an old attempt still holds** is left to the cleanup, as a replaced one is. The new attempt doesn't wait for it.
+- **One life-cycle in the worker** (`job_run.py`) instead of seven copies.
+- **Not covered:** the scheduled tasks. A second start of a cleanup makes a job of its own, and deleting twice does no harm.
+
+Reason: a job that a slow machine takes back could lose data that was already loaded.
+
+<a id="d-247"></a>
+**D-247. The cleanup also purges the tile cache, and old housekeeping records go. Changes [D-076](#d-076); refines [D-081](#d-081).**
+
+- **One scheduled task instead of two.** The hourly cleanup also deletes the tiles that a sweep deleted every 15 minutes. It does so last: a slow or failing purge must not keep files from being deleted. A purge of one layer after a change stays a job of its own. 120 scheduled runs a day become 24.
+- **`KARTA_TILE_CACHE_SWEEP_CRON` is gone.** Hatchet keeps the cron of a task that no longer exists, so the worker removes it at its start, as for a schedule that is switched off ([D-112](#d-112)).
+- **The price is disk space for up to 45 minutes more.** A tile is served by its age and revision (rule 4), never by whether a purge came. With the default maximum age of an hour, the table can hold what was stored in two hours instead of an hour and a quarter. As an example, worked out and not measured: 100,000 new tiles of 20 KB an hour take 1.5 GB more. An expired tile that is asked for again replaces itself. Whoever has a small disk can run the cleanup more often (`KARTA_CLEANUP_CRON`).
+- **`karta-app` deletes the records** of cleanups and tile purges that succeeded over 30 days ago, with its other clean-ups. The worker may not delete jobs. Failed ones stay.
+- **One function deletes the files that nothing points at,** instead of five loops. A storage error on a build's or an export's file is now counted like the others, and the run goes on.
+
+Reason: on the development stack none of 544 sweeps in a week found anything, and each left a run in Hatchet and a record that nobody reads.
+
 <a id="d-249"></a>
 **D-249. Cached tiles are kept gzipped. Refines [D-074](#d-074) and [D-218](#d-218).**
 
@@ -2714,29 +2749,6 @@ Reason: people ask their own AI agent for a map, and Karta should let it make on
 
 Reason: the same tile was compressed again for each visitor, which was most of `karta-app`'s work for a busy map.
 
-<a id="d-247"></a>
-**D-247. The cleanup also purges the tile cache, and old housekeeping records go. Changes [D-076](#d-076); refines [D-081](#d-081).**
-
-- **One scheduled task instead of two.** The hourly cleanup also deletes the tiles that a sweep deleted every 15 minutes. It does so last: a slow or failing purge must not keep files from being deleted. A purge of one layer after a change stays a job of its own. 120 scheduled runs a day become 24.
-- **`KARTA_TILE_CACHE_SWEEP_CRON` is gone.** Hatchet keeps the cron of a task that no longer exists, so the worker removes it at its start, as for a schedule that is switched off ([D-112](#d-112)).
-- **The price is disk space for up to 45 minutes more.** A tile is served by its age and revision (rule 4), never by whether a purge came. With the default maximum age of an hour, the table can hold what was stored in two hours instead of an hour and a quarter. As an example, worked out and not measured: 100,000 new tiles of 20 KB an hour take 1.5 GB more. An expired tile that is asked for again replaces itself. Whoever has a small disk can run the cleanup more often (`KARTA_CLEANUP_CRON`).
-- **`karta-app` deletes the records** of cleanups and tile purges that succeeded over 30 days ago, with its other clean-ups. The worker may not delete jobs. Failed ones stay.
-- **One function deletes the files that nothing points at,** instead of five loops. A storage error on a build's or an export's file is now counted like the others, and the run goes on.
-
-Reason: on the development stack none of 544 sweeps in a week found anything, and each left a run in Hatchet and a record that nobody reads.
-
-<a id="d-244"></a>
-**D-244. Every instance tells an AI agent how to make a map. Partly supersedes [D-124](#d-124).**
-
-- **People bring their own agent.** Karta calls no AI service and sends nothing to one.
-- **`/llms.txt` is the third root file** ([llmstxt.org](https://llmstxt.org)), beside `/robots.txt` and `/sitemap.xml`: an agent that has only the address looks there. It is served with the SPA, by the `api` role. It says what Karta is, this instance's version and address, and links to the two below.
-- **The guide:** `GET /api/agents/guide.md`, at most about 3,000 words, with three complete examples on the sample data ([D-219](#d-219)). It is one file, `apps/karta-app/server/guide/agent-guide.md`: the server serves it, and the website shows it through a link. A server test takes the examples out of the page and runs them.
-- **The short API description:** `GET /api/agents/openapi.json`, only the stable operations that make a map ([D-220](#d-220)), under 100 KB. It is built from the same route descriptions as the full one, and a schema that is there twice is named once.
-- **Open, and the same for everyone:** none of the three needs a sign-in, reads the database or says what the instance holds. The version was public already, in `/api/health`.
-- **A person publishes.** A key still makes nothing public ([D-172](#d-172)), and the guide says so.
-
-Reason: in our test of 0.10.1 an agent could make a map with a key, but learned the format of a style and of a page by trial, and the full description of the API is too long for it to read.
-
 <a id="d-252"></a>
 **D-252. An API key that writes may send pictures for a map's page. Partly supersedes [D-172](#d-172).**
 
@@ -2746,15 +2758,3 @@ Reason: in our test of 0.10.1 an agent could make a map with a key, but learned 
 - **Not in the audit log:** sending a picture leaves no entry, with a session either.
 
 Reason: without it, no script or agent can finish a designed page that has a picture.
-
-<a id="d-246"></a>
-**D-246. Only a job's latest attempt writes to it. Refines [D-155](#d-155) and [D-100](#d-100).**
-
-- **What went wrong:** Hatchet gives a run to another worker after 30 seconds without a sign of life. Both runs have the same id, so the first one, when it woke up, still passed for the job's owner. It could fail or complete the job, mark the upload failed, drop the new table and delete the new export file.
-- **The attempt's number decides.** `attempts` is counted at each start, and each update of the job names it. The photo import did this already.
-- **An attempt deletes only what it made itself.** A loaded table's name and an export's key now hold the attempt's number, so a retried load gets a table with another name. The export's row gets the key when the export completes. No migration is needed.
-- **A table that an old attempt still holds** is left to the cleanup, as a replaced one is. The new attempt doesn't wait for it.
-- **One life-cycle in the worker** (`job_run.py`) instead of seven copies.
-- **Not covered:** the scheduled tasks. A second start of a cleanup makes a job of its own, and deleting twice does no harm.
-
-Reason: a job that a slow machine takes back could lose data that was already loaded.

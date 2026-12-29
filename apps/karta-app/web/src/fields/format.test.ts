@@ -322,3 +322,17 @@ describe("Markdown (D-189)", () => {
     expect(formatLine("# A", text())).toBe("# A");
   });
 });
+
+describe("a number stored in 4 bytes", () => {
+  it.each([
+    [Math.fround(5.2), "5.2"],
+    [Math.fround(8.61), "8.61"],
+    [Math.fround(-0.1), "-0.1"],
+    [5.199999809265, "5.199999809265"],
+    [0.5, "0.5"],
+    [1 / 3, "0.3333333333333333"],
+    [1234567, "1234567"],
+  ])("shows %s as %s", (value, text) => {
+    expect(formatField(value, undefined).text).toBe(text);
+  });
+});

@@ -1,6 +1,6 @@
 /** Ready-made pages to start from (D-203). */
 import type { PageBlock, PageLook, PagePanel } from "@karta/job-types/map-page";
-import { type DataSource, fieldHeading } from "./dataSource.ts";
+import { chosenNumber, type DataSource, fieldHeading } from "./dataSource.ts";
 import { newBlock, newDataBlock, newId, usualDesign } from "./design.ts";
 
 export interface ReadyLayout {
@@ -21,15 +21,22 @@ const corner = (block: PageBlock): PagePanel =>
 
 /** What there is to show of the layers; only their list where none has rows. */
 function numbers(sources: readonly DataSource[]): PageBlock[] {
-  const chart = newDataBlock("chart", sources);
-  const about = sources.find((s) => s.id === chart?.layer);
+  const first = newDataBlock("chart", sources);
+  let chart: PageBlock | null = first;
+  const about = sources.find((s) => s.id === first?.layer);
+  let filter: PageBlock | null = newDataBlock("filter", about ? [about] : []);
+  const amount = chart?.type === "chart" && chosenNumber(about, chart.field);
+  if (amount && chart?.type === "chart" && filter?.type === "filter") {
+    chart = { ...chart, form: "histogram", field: amount };
+    filter = { ...filter, form: "range", field: amount };
+  }
   const number = newDataBlock("number", about ? [about] : sources);
   const title = sources.find((s) => s.id === number?.layer)?.title;
   const heading = fieldHeading(about, chart?.type === "chart" ? chart.field : "");
   const blocks = [
     number && { ...number, text: `{value} ${title}`.slice(0, 200) },
     chart && { ...chart, heading },
-    newDataBlock("filter", about ? [about] : []),
+    filter,
   ].filter((block) => block !== null);
   return blocks.length > 0 ? blocks : [newBlock("layers")];
 }
