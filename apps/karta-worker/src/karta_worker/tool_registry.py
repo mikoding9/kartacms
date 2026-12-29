@@ -13,6 +13,8 @@ import threading
 import time
 from collections.abc import Mapping
 
+import psycopg
+
 from karta_worker.db import Database
 from karta_worker.tool_client import BadManifest, ToolError, read_tool, tools_from_env
 
@@ -21,6 +23,8 @@ __all__ = ["refresh", "start"]
 log = logging.getLogger(__name__)
 
 REFRESH_SECONDS = 300.0
+AGAIN_SECONDS = 15.0
+"""When PostgreSQL is away, or karta-app hasn't made the table yet."""
 
 _FOUND_SQL = """
 INSERT INTO karta.tools (name, manifest, manifest_hash, state, message, seen_at)
@@ -42,7 +46,6 @@ def _look(db: Database, name: str, url: str) -> None:
         try:
             tool = read_tool(name, url)
         except ToolError as e:
-            log.warning("%s", e)
             state = "invalid" if isinstance(e, BadManifest) else "unreachable"
             query, values = _NOT_FOUND_SQL, (name, state, str(e))
         else:
@@ -71,16 +74,18 @@ def refresh(db: Database, env: Mapping[str, str] | None = None) -> None:
 
 def _keep_fresh(db: Database) -> None:
     while True:
+        pause = REFRESH_SECONDS
         try:
             refresh(db)
             if not tools_from_env():
                 return
-        except Exception:
-            # karta-app may not have migrated yet, or PostgreSQL is away.
-            log.warning("could not look for custom tools; trying again later", exc_info=True)
-        time.sleep(REFRESH_SECONDS)
+        except psycopg.Error as e:
+            log.warning("could not look for custom tools, trying again: %s", e)
+            pause = AGAIN_SECONDS
+        time.sleep(pause)
 
 
-def start(db: Database) -> None:
+def start() -> None:
     """Looks now and then every five minutes, beside the worker's own work."""
+    db = Database.from_env()
     threading.Thread(target=_keep_fresh, args=(db,), name="tools", daemon=True).start()

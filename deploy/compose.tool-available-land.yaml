@@ -23,6 +23,7 @@ services:
       KARTA_TOOL_IMAGE: ${KARTA_TOOL_AVAILABLE_LAND_IMAGE}
       # Runs at once. One needs 0.25 GB of memory, or 0.6 GB with small cells and long distances.
       KARTA_TOOL_RUNS: ${KARTA_TOOL_AVAILABLE_LAND_RUNS:-1}
+      KARTA_TOOL_MAX_BYTES: ${KARTA_TOOL_MAX_BYTES:-2147483648}
     networks: [tools]
     # Collects what a killed job leaves; without it, dead programs use up pids_limit.
     init: true

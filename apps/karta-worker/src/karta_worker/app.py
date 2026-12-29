@@ -16,7 +16,6 @@ from karta_worker import (
     tool_registry,
     tools,
 )
-from karta_worker.db import Database
 from karta_worker.schedule import reconcile_schedules
 from karta_worker.slots import slots_from_env
 from karta_worker.startup import (
@@ -90,7 +89,7 @@ def main(argv: list[str] | None = None) -> None:
     # Tables loaded before D-127 get the editing grants too; never fatal.
     grants.sweep_at_start()
     temp_files.drop_leftovers()
-    tool_registry.start(Database.from_env())
+    tool_registry.start()
 
     hatchet = Hatchet()
     workflows = [

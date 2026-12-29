@@ -46,5 +46,5 @@ Good to know:
 ## Tests
 
 ```sh
-uv run --with pytest --with jsonschema pytest tools/tests
+uv run --with jsonschema pytest tools/tests
 ```

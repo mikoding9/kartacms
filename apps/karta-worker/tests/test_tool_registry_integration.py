@@ -51,6 +51,7 @@ def test_found_unreachable_wrong_and_gone(db: Database, liar: Callable[..., Liar
     away = found["away"]
     assert (away["state"], away["manifest"], away["seen_at"]) == ("unreachable", None, None)
     assert "doesn't answer" in away["message"]
+    assert "127.0.0.1" not in away["message"]
 
     for state in ("unreachable", "invalid"):
         tool_registry.refresh(db, env)
@@ -75,7 +76,7 @@ def test_a_tool_that_hangs_holds_up_nobody(
     env = setting(slow=liar(manifest=hang), echo=liar())
     monkeypatch.setenv("KARTA_TOOLS", env["KARTA_TOOLS"])
     began = time.monotonic()
-    tool_registry.start(db)
+    tool_registry.start()
     assert time.monotonic() - began < 0.5
     while "echo" not in rows(db):
         assert time.monotonic() - began < 3

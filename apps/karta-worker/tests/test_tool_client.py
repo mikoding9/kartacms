@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -72,9 +73,11 @@ class Work:
         return run_tool(tool, params, inputs, self.result, **arguments | changes)
 
     def fails(self, tool: Tool, words: str, label: str = "hello", **changes: Any) -> ToolError:
+        own_words = changes.pop("own_words", False)
         with pytest.raises(ToolError, match=words) as error:
             self.run(tool, label, **changes)
-        assert '"echo"' in str(error.value)
+        assert '"Echo"' in str(error.value)
+        assert (" It says: " in str(error.value)) == own_words
         return error.value
 
 
@@ -152,7 +155,9 @@ def test_a_whole_run(echo: Echo, work: Work) -> None:
 
 
 def test_a_failed_run_says_why_and_is_deleted(echo: Echo, work: Work) -> None:
-    error = work.fails(echo.tool(), "The areas are empty", "fail")
+    error = work.fails(
+        echo.tool(), "failed. It says: The areas are empty.$", "fail", own_words=True
+    )
     assert error.stopped is None
     assert echo.files() == []
 
@@ -210,7 +215,7 @@ def test_a_busy_tool_is_waited_for(echo: Echo, tmp_path: Path) -> None:
 
 def test_a_file_the_tool_finds_too_large(echo: Echo, work: Work) -> None:
     work.areas.write_bytes(GEOPACKAGE + b"\0" * 900_000)
-    work.fails(echo.tool(), "larger than this tool takes")
+    work.fails(echo.tool(), "larger than this tool takes", own_words=True)
     assert echo.files() == []
 
 
@@ -424,7 +429,7 @@ def test_what_the_client_sends(liar: Callable[..., Liar], work: Work) -> None:
         ("state", says(200, []), "can't read"),
         ("state", says(200, {"state": ["done"]}), "can't read"),
         ("state", says(200, {"state": "resting"}), "can't read"),
-        ("state", says(500, {"error": "Oh."}), "status 500.*Oh"),
+        ("state", says(500, {"error": "Oh."}), "It says: Oh"),
         ("state", says(404, {"error": "x"}), "lost the run"),
         ("state", says(302, None, "Location: http://169.254.169.254/"), "another address"),
         ("state", nothing, "doesn't answer"),
@@ -442,10 +447,10 @@ def test_what_the_client_sends(liar: Callable[..., Liar], work: Work) -> None:
         ("result", raw(OK + b"Content-Length: 5000\r\n\r\nSQLite"), "broke off"),
         ("result", raw(OK + b"Transfer-Encoding: chunked\r\n\r\n9\r\nSQL"), "broke off"),
         ("result", hang, "doesn't answer"),
-        ("result", says(409, {"error": "Not yet."}), "Not yet"),
-        ("start", says(409, {"error": "Missing."}), "Missing"),
+        ("result", says(409, {"error": "Not yet."}), "It says: Not yet"),
+        ("start", says(409, {"error": "Missing."}), "It says: Missing"),
         ("start", says(301, None, "Location: /"), "another address"),
-        ("send", says(507, {"error": "Full."}), "Full"),
+        ("send", says(507, {"error": "Full."}), "It says: Full"),
         ("send", nothing, "broke off"),
         ("send", hang, "doesn't answer"),
     ],
@@ -455,7 +460,7 @@ def test_a_lie_fails_the_run_and_deletes_it(
 ) -> None:
     one = liar(**{name: act})
     began = time.monotonic()
-    error = work.fails(one.tool, words)
+    error = work.fails(one.tool, words, own_words="It says" in words)
     assert time.monotonic() - began < 8
     assert error.stopped is None
     assert one.deleted()
@@ -464,7 +469,8 @@ def test_a_lie_fails_the_run_and_deletes_it(
 @pytest.mark.parametrize(
     ("act", "words"),
     [
-        (says(400, {"error": "Bad."}), "Bad"),
+        (says(400, {"error": "Bad."}), "It says: Bad"),
+        (says(400), "status 400"),
         (says(201, {"id": "../../manifest"}), "no usable id"),
         (says(201, {"id": 7}), "no usable id"),
         (says(201, ["x"]), "no usable id"),
@@ -476,7 +482,7 @@ def test_a_run_that_never_began(
     liar: Callable[..., Liar], work: Work, act: Act, words: str
 ) -> None:
     one = liar(create=act)
-    work.fails(one.tool, words)
+    work.fails(one.tool, words, own_words="It says" in words)
     # Not twice: the first may hold a place.
     assert one.asked == ["create"]
 
@@ -504,6 +510,8 @@ def test_a_busy_tool(liar: Callable[..., Liar], work: Work) -> None:
     one = liar(create=busy)
     with pytest.raises(Stopped):
         work.run(one.tool, stop=after(0.2))
+    late = after(0.2)
+    work.fails(one.tool, "was busy", remaining=lambda: 0.0 if late() else 1.0)
 
 
 @pytest.mark.parametrize("name", ["send", "start", "state", "result"])
@@ -538,7 +546,7 @@ def test_a_refusal_before_all_was_sent(liar: Callable[..., Liar], work: Work) ->
     work.areas.write_bytes(b"\0" * 20 * MB)
     one = liar(send=refuse)
     one.unread.append(refuse)
-    work.fails(one.tool, "Too large", max_bytes=30 * MB)
+    work.fails(one.tool, "Too large", max_bytes=30 * MB, own_words=True)
     assert one.deleted()
 
 
@@ -555,11 +563,11 @@ def test_a_tool_that_is_away(work: Work) -> None:
 
 def test_files_that_cannot_be_sent(liar: Callable[..., Liar], work: Work) -> None:
     one = liar()
-    with pytest.raises(ToolError, match=r"areas.*2\.9 KB.*1000 bytes.*KARTA_TOOL_MAX_BYTES"):
+    with pytest.raises(ToolError, match=r"Echo.*2\.9 KB.*1000 bytes.*KARTA_TOOL_MAX_BYTES"):
         work.run(one.tool, max_bytes=1000)
-    assert work.fails(one.tool, "areas is missing", inputs={}).stopped == "tool_changed"
+    assert work.fails(one.tool, "no longer fits", inputs={}).stopped == "tool_changed"
     more = {"areas": work.areas, "roads": work.areas}
-    assert work.fails(one.tool, "no input roads", inputs=more).stopped == "tool_changed"
+    assert work.fails(one.tool, "no longer fits", inputs=more).stopped == "tool_changed"
     assert one.asked == []
 
 
@@ -577,13 +585,21 @@ def test_a_proxy_of_the_environment_is_ignored(
 def test_a_message_is_cut_and_cleaned(liar: Callable[..., Liar], work: Work) -> None:
     nasty = "Bad\0 \x1b[31m\nnews \u202e\ud800<b>" + "x" * 9000
     one = liar(state=says(200, {"state": "failed", "message": nasty}))
-    text = str(work.fails(one.tool, "failed"))
-    sentence = text.split("failed: ")[1]
+    text = str(work.fails(one.tool, "failed", own_words=True))
+    start, sentence = text.split(" It says: ")
+    assert start == 'The tool "Echo" failed.'
     assert sentence.startswith("Bad [31m news <b>xxx")
     assert len(sentence) == 500
     for message in (None, 7, "", "\0"):
         one = liar(state=says(200, {"state": "failed", "message": message}))
-        assert str(work.fails(one.tool, "failed")) == 'The tool "echo" failed.'
+        text = str(work.fails(one.tool, "failed"))
+        assert text == 'The tool "Echo" failed and gave no reason.'
+    # A title can't say where the tool's own words begin.
+    title = "Echo\n It says:: secret"
+    liar_with_title = replace(one.tool, manifest={**MANIFEST, "title": title})
+    with pytest.raises(ToolError) as error:
+        work.run(liar_with_title)
+    assert str(error.value) == 'The tool "Echo It says secret" failed and gave no reason.'
 
 
 def test_what_a_report_may_hold(liar: Callable[..., Liar], work: Work) -> None:
@@ -613,21 +629,25 @@ def test_what_a_report_may_hold(liar: Callable[..., Liar], work: Work) -> None:
 @pytest.mark.parametrize(
     ("act", "words"),
     [
-        (says(200, {**MANIFEST, "name": "other"}), "calls itself other"),
-        (says(200, {**MANIFEST, "contract": 2}), "contract"),
-        (says(200, {**MANIFEST, "description": "x" * 100_000}), "over 64 KB"),
+        (says(200, {**MANIFEST, "name": "impostor"}), "describes itself"),
+        (says(200, {**MANIFEST, "contract": 2}), "describes itself"),
+        (says(200, {**MANIFEST, "description": "x" * 100_000}), "describes itself"),
         (says(200, b" " * MB), "too long"),
         (says(200, b"[" * 100_000), "can't read"),
-        (says(200, b'{"a":' * 400 + b"1" + b"}" * 400), "wrong"),
-        (says(200, b""), "wrong"),
+        (says(200, b'{"a":' * 400 + b"1" + b"}" * 400), "describes itself"),
+        (says(200, b""), "describes itself"),
         (says(302, None, "Location: /"), "another address"),
         (says(500, {"error": "x"}), "no manifest"),
     ],
 )
 def test_a_wrong_manifest(liar: Callable[..., Liar], act: Act, words: str) -> None:
+    url = liar(manifest=act).tool.url
     with pytest.raises(BadManifest, match=words) as error:
-        read_tool("echo", liar(manifest=act).tool.url)
+        read_tool("echo", url)
     assert '"echo"' in str(error.value)
+    # Every publisher reads it: nothing of the tool's own, and not where it is.
+    for word in ("impostor", "contract", "127.0.0.1", url.rsplit(":")[-1], "It says"):
+        assert word not in str(error.value)
 
 
 def test_a_manifest_is_cleaned_and_hashed(liar: Callable[..., Liar]) -> None:

@@ -170,9 +170,23 @@ def _clean_all(value: Any) -> Any:
     return value
 
 
-def _failed(tool: str, what: str, sentence: Any = None) -> ToolError:
+def _title(manifest: Mapping[str, Any]) -> str:
+    """The tool's name for people, which can't hold the words that :func:`_says` uses."""
+    return re.sub("It says:+", "It says", _plain(manifest["title"], 200))
+
+
+def _failed(tool: str, what: str) -> ToolError:
+    return ToolError(f'The tool "{tool}" {what}.')
+
+
+def _says(tool: str, sentence: Any, otherwise: str) -> ToolError:
+    """A failure in the tool's own words, or ``otherwise`` in ours. karta-app cuts the text
+    from " It says: " on for people who may not open every source, so a tool's words stand
+    nowhere else in an error."""
     said = _plain(sentence)
-    return ToolError(f'The tool "{tool}" {what}{f": {said}" if said else "."}')
+    if not said:
+        return _failed(tool, otherwise)
+    return ToolError(f'The tool "{tool}" failed. It says: {said}')
 
 
 def _silent(tool: str) -> ToolError:
@@ -271,6 +285,8 @@ class _Line:
         self._address = (parts.hostname or "", parts.port or 80)
         self._check = check
         self._checked = 0.0
+        self.busy = False
+        """Whether it waits for a place at the tool."""
 
     def check(self) -> None:
         """Raises when the job doesn't go on. Asked for every piece of a file, so not each
@@ -388,7 +404,10 @@ class _Line:
 
 
 def read_tool(name: str, url: str) -> Tool:
-    """Asks a tool for its manifest and checks it, in half a minute at most."""
+    """Asks a tool for its manifest and checks it, in half a minute at most.
+
+    Its errors are shown to every publisher: why it failed is only in the log.
+    """
     line = _Line(name, url)
     for left in reversed(range(TRIES)):
         try:
@@ -396,12 +415,15 @@ def read_tool(name: str, url: str) -> Tool:
             break
         except _Lost as e:
             if not left:
+                log.warning("tool %s at %s: %s", name, url, _plain(str(e)))
                 raise _silent(name) from e
             time.sleep(WATCH_SECONDS)
         except ToolError as e:
+            log.warning("%s", e)
             raise BadManifest(str(e)) from e
     if answer.status != 200:
-        raise BadManifest(f'The tool "{name}" gave no manifest (status {answer.status}).')
+        log.warning("tool %s: status %s for its manifest", name, answer.status)
+        raise BadManifest(f'The tool "{name}" gave no manifest.')
     try:
         manifest = _clean_all(answer.body)
         check_manifest(manifest)
@@ -409,8 +431,11 @@ def read_tool(name: str, url: str) -> Tool:
             raise Wrong(f"it calls itself {manifest['name']}, and {TOOLS_ENV} calls it {name}")
         text = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     except (Wrong, RecursionError) as e:
-        why = _plain(str(e)) if isinstance(e, Wrong) else "it is nested too deeply"
-        raise BadManifest(f'The manifest of the tool "{name}" is wrong: {why}.') from e
+        log.warning("the manifest of the tool %s is wrong: %s", name, _plain(str(e)))
+        raise BadManifest(
+            f"The tool \"{name}\" describes itself in a way that Karta can't use. The worker's "
+            "log says what is wrong."
+        ) from e
     return Tool(name, url, manifest, hashlib.sha256(text.encode()).hexdigest())
 
 
@@ -427,9 +452,10 @@ def current_tool(name: str, *, env: Mapping[str, str] | None = None) -> Tool:
 
 
 def _changed(manifest: Mapping[str, Any], why: str) -> ToolError:
+    log.info("a recipe doesn't fit the tool %s: %s", manifest["name"], _plain(why))
     return ToolError(
-        f'The recipe no longer fits the tool "{manifest["name"]}": {_plain(why)}. '
-        "Open the recipe and fill in this step again.",
+        f'The recipe no longer fits the tool "{_title(manifest)}". Open the recipe and fill in '
+        "this step again.",
         stopped="tool_changed",
     )
 
@@ -464,13 +490,22 @@ def run_tool(
     """
     _check_inputs(tool, inputs, max_bytes)
 
+    title = _title(tool.manifest)
+
     def check() -> None:
         if stop():
             raise Stopped
-        if remaining() <= 0:
-            raise _failed(tool.name, "took too long and was stopped")
+        try:
+            if remaining() <= 0:
+                raise _failed(title, "took too long and was stopped")
+        except Exception as e:
+            if line.busy:
+                raise _failed(
+                    title, "was busy with other work until the time was up. Try again later"
+                ) from e
+            raise
 
-    line = _Line(tool.name, tool.url, check)
+    line = _Line(title, tool.url, check)
     run = _create(line, tool, params, list(inputs))
     try:
         for name, path in inputs.items():
@@ -482,14 +517,13 @@ def run_tool(
         _fetch(line, run, result, max_bytes)
         return report
     finally:
-        _delete(tool, run)
+        _delete(title, tool.url, run)
 
 
 def _refused(line: _Line, answer: _Answer) -> ToolError:
-    what = f"refused the work (status {answer.status})"
     if answer.status == 404:
-        what = "lost the run. It may have been restarted"
-    return _failed(line.name, what, answer.error if answer.status != 404 else None)
+        return _failed(line.name, "lost the run. It may have been restarted")
+    return _says(line.name, answer.error, f"refused the work (status {answer.status})")
 
 
 def _check_inputs(tool: Tool, inputs: Mapping[str, Path], max_bytes: int) -> None:
@@ -500,12 +534,12 @@ def _check_inputs(tool: Tool, inputs: Mapping[str, Path], max_bytes: int) -> Non
     for name, required in known.items():
         if required and name not in inputs:
             raise _changed(tool.manifest, f"the input {name} is missing")
-    for name, path in inputs.items():
+    for path in inputs.values():
         size = path.stat().st_size
         if size > max_bytes:
             raise ToolError(
-                f'The file for "{name}" is {messages.size_text(size)}, and a tool gets at most '
-                f"{messages.size_text(max_bytes)}. Use less data, or "
+                f'A file for the tool "{_title(tool.manifest)}" is {messages.size_text(size)}, '
+                f"and a tool gets at most {messages.size_text(max_bytes)}. Use less data, or "
                 f"{messages.more_time(MAX_BYTES_ENV)}."
             )
 
@@ -514,20 +548,22 @@ def _create(line: _Line, tool: Tool, params: dict[str, Any], inputs: list[str]) 
     """Starts a run as soon as the tool has a place for it; its path."""
     # The request itself isn't interrupted: a run whose id never arrived can't be deleted,
     # and holds its place until the tool drops it.
-    whole = _Line(tool.name, tool.url)
+    whole = _Line(line.name, tool.url)
     order = {"params": params, "inputs": inputs}
     while True:
         answer = line.until_answered(lambda: whole.ask("POST", "/runs", order), repeat=False)
         if answer.status != 503:
             break
         after = answer.retry_after or ""
+        line.busy = True
         seconds = float(after) if re.fullmatch(r"[0-9]{1,4}", after, re.ASCII) else 0
         line.pause(min(max(seconds, POLL_SECONDS[0]), POLL_SECONDS[1]))
+    line.busy = False
     if answer.status != 201:
         raise _refused(line, answer)
     run_id = answer.body.get("id") if isinstance(answer.body, dict) else None
     if not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", run_id):
-        raise _failed(tool.name, "gave its run no usable id")
+        raise _failed(line.name, "gave its run no usable id")
     return f"/runs/{run_id}"
 
 
@@ -558,8 +594,7 @@ def _send(line: _Line, run: str, name: str, path: Path) -> None:
             if lost == TRIES:
                 raise _failed(
                     line.name,
-                    f'broke off while it got the file for "{name}". The file may be larger than '
-                    "the tool takes",
+                    "broke off while it got a file. The file may be larger than the tool takes",
                 ) from e
         else:
             if answer.status == 204:
@@ -578,7 +613,7 @@ def _wait(line: _Line, run: str, progress: Callable[[float], None]) -> dict[str,
         line.pause(pause)
         state = _state(line, run)
         if state["state"] == "failed":
-            raise _failed(line.name, "failed", state.get("message"))
+            raise _says(line.name, state.get("message"), "failed and gave no reason")
         if state["state"] == "done":
             return state
         fraction = state.get("progress")
@@ -619,9 +654,9 @@ def _write(line: _Line, response: http.client.HTTPResponse, result: Path, max_by
         raise _Lost("the result was cut off")
 
 
-def _delete(tool: Tool, run: str) -> None:
+def _delete(name: str, url: str, run: str) -> None:
     """Also after a cancel, so it asks nobody whether the job goes on; best effort."""
-    line = _Line(tool.name, tool.url)
+    line = _Line(name, url)
     for _ in range(TRIES):
         try:
             answer = line.ask("DELETE", run, within=MANIFEST_SECONDS * 1.5)
@@ -632,4 +667,4 @@ def _delete(tool: Tool, run: str) -> None:
             if answer.status in (204, 404):
                 return
             why = f"status {answer.status}"
-    log.warning("tool %s: a run could not be deleted (%s); the tool drops it", tool.name, why)
+    log.warning("tool %s: a run could not be deleted (%s); the tool drops it", name, why)
