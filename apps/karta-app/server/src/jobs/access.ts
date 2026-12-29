@@ -7,7 +7,7 @@ import type { CurrentUser } from "../auth/guard.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { assertManages, isAdminNow } from "../permissions/manage.js";
-import { managesLayerSql, outer } from "../permissions/managed.js";
+import { managesLayerSql, mayReadLayerSql, outer } from "../permissions/managed.js";
 import { assertUploadTeam, uploadRights } from "../uploads/access.js";
 import type { DbOrTx, JobRow } from "./service.js";
 
@@ -43,6 +43,19 @@ export function subjectSql(user: JobUser): SQL<string | null> {
     (select ss.name from ${schema.spriteSets} ss
       where ${outer(schema.jobs.type)} = 'sprite_build' and ss.id::text = ${outer(schema.jobs.payload)}->>'sprite_set_id')
   )`;
+}
+
+/**
+ * Whether the person may see how many features a recipe's steps left (D-253): as in the
+ * recipe itself, those who can open its source. Once that is deleted, whose rights it used.
+ */
+export function seesCountsSql(user: JobUser): SQL<boolean> {
+  if (user === "system" || user.isAdmin) return sql<boolean>`true`;
+  const source = sql`${outer(schema.jobs.payload)}->'recipe'->>'source'`;
+  return sql<boolean>`(${outer(schema.jobs.type)} = 'recipe_run' and coalesce(
+    (select ${mayReadLayerSql(sql`cl.id`, user.id)} from ${schema.layers} cl
+      where cl.id::text = lower(${source})),
+    ${outer(schema.jobs.payload)}->>'owner_id' = ${user.id}, false))`;
 }
 
 /** The layer a job reads, builds or empties; null for one that makes new layers, or has none. */

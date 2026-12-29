@@ -33,7 +33,9 @@ export async function wantRun(
       ...(enable
         ? { enabled: true, failures: 0, nextRunAt: nextRun(row, await databaseNow(tx)) }
         : {}),
-      ...(now && !comes ? { runRequestedAt: sql`now()`, runByHand: true } : {}),
+      // Also one that is on its way for another reason: a pause leaves what a person asked for.
+      ...(now ? { runByHand: true } : {}),
+      ...(now && !comes ? { runRequestedAt: sql`now()` } : {}),
     })
     .where(eq(s.layerId, layerId));
 }
