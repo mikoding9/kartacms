@@ -1,0 +1,61 @@
+# EXPERIMENTAL: the custom tool "available-land" beside karta-worker. Not a preset of its own:
+# add it to one that runs karta-worker, in .env:
+#   COMPOSE_FILE=deploy/compose.yaml:deploy/compose.tool-available-land.yaml
+#   KARTA_TOOL_AVAILABLE_LAND_IMAGE=<the tool's image, by its digest: name@sha256:…>
+# Build the image from source: tools/available-land/README.md. For another tool, copy this
+# file, change its name everywhere, and name every tool in KARTA_TOOLS.
+#
+# A tool opens files from strangers with large libraries, and its code isn't Karta's. So it
+# gets no secret, it runs with the fewest rights, and it is alone with the worker in a network
+# without a way out: no internet, no PostgreSQL, storage or Hatchet.
+
+services:
+  karta-worker:
+    environment:
+      # Name and address of every tool, with commas between them.
+      KARTA_TOOLS: ${KARTA_TOOLS:-available-land=http://tool-available-land:8080}
+    networks: [default, tools]
+
+  tool-available-land:
+    image: ${KARTA_TOOL_AVAILABLE_LAND_IMAGE:?set it to the image of the tool, by its digest}
+    environment:
+      # Shown with the layers it makes. What is stated here; nothing can verify it.
+      KARTA_TOOL_IMAGE: ${KARTA_TOOL_AVAILABLE_LAND_IMAGE}
+      # Runs at once. One needs 0.25 GB of memory, or 0.6 GB with small cells and long distances.
+      KARTA_TOOL_RUNS: ${KARTA_TOOL_AVAILABLE_LAND_RUNS:-1}
+    networks: [tools]
+    # Collects what a killed job leaves; without it, dead programs use up pids_limit.
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    volumes:
+      # On disk, not in memory. Only files in the making, deleted with their run.
+      - /tmp
+    mem_limit: ${KARTA_TOOL_AVAILABLE_LAND_MEMORY:-1g}
+    # When the whole machine runs out of memory, a tool goes before the worker and PostgreSQL.
+    oom_score_adj: 600
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - import urllib.request as r; r.urlopen('http://127.0.0.1:8080/manifest', timeout=5)
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: local
+      options: { max-size: 10m, max-file: "5" }
+    restart: unless-stopped
+
+networks:
+  tools:
+    internal: true
+    driver_opts:
+      # Without an address of the machine itself in this network: `internal` alone leaves one,
+      # and with it every port that is open on all of the machine's addresses. Needs Docker 28.
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
