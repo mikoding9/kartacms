@@ -32,6 +32,8 @@
 # Both sign in to Hatchet as its admin, with ADMIN_EMAIL and ADMIN_PASSWORD as the running
 # container has them (HATCHET_ADMIN_EMAIL and HATCHET_ADMIN_PASSWORD in .env). A token
 # reaches its own tenant only; the admin's sign-in sees them all.
+# Hatchet lets one address sign in 10 times at once, then once every 30 seconds: past that
+# both wait as long as Hatchet says, for up to two minutes.
 set -euo pipefail
 caller_dir="$PWD"
 cd "$(dirname "$0")/../.."
@@ -105,7 +107,7 @@ grep -qx hatchet-lite <<<"$services" || {
 }
 
 said=$(mktemp)
-trap 'rm -f "$said"' EXIT
+trap 'rm -f "$said" "$said.slow"' EXIT
 
 # as_admin ACTION NAME: Hatchet's REST API as its admin, for what `hatchet-admin` can't do
 # (D-256). It runs inside Hatchet's container: there the address is localhost:8888 whatever
@@ -114,7 +116,8 @@ trap 'rm -f "$said"' EXIT
 #   tenant NAME  prints the id of the admin's tenant with that slug, after making it
 #   find NAME    prints the id, or nothing
 #   remove NAME  revokes the tenant's tokens, removes it, and prints how many tokens
-# It ends with 75 when Hatchet does not answer yet, and with 64 when it refuses.
+# It ends with 75 when Hatchet does not answer yet, with 76 when Hatchet asks to slow
+# down, and with 64 when it refuses.
 as_admin() {
   docker compose exec -T hatchet-lite bash -s -- "$@" <<'INSIDE'
 set -euo pipefail
@@ -128,20 +131,36 @@ die() { echo "$*" >&2; exit 64; }
   die "Hatchet's container has no ADMIN_EMAIL and ADMIN_PASSWORD: set HATCHET_ADMIN_EMAIL and HATCHET_ADMIN_PASSWORD in .env, then docker compose up -d hatchet-lite"
 : >"$dir/session"
 
-# call METHOD PATH [BODY_FILE]: prints the status; the answer is in $dir/out.
+# call METHOD PATH [BODY_FILE]: the status is in $code, the answer in $dir/out.
+# Hatchet limits how often one address may sign in: 10 times at once, then once every
+# 30 seconds (SERVER_API_RATE_LIMIT in SERVER_API_RATE_LIMIT_WINDOW, 10 in 300s). Past
+# that it answers 429 with Retry-After. Whatever call gets a 429, this ends with 76 and
+# says how long Hatchet asks to wait, and the script waits and starts the action again.
 call() {
-  curl -sS -o "$dir/out" -D "$dir/headers" -w '%{http_code}' --max-time 20 -X "$1" \
-    -H "@$dir/session" ${3:+-H "Content-Type: application/json" --data-binary "@$3"} "$api$2" 2>"$dir/error" || true
+  code="$(curl -sS -o "$dir/out" -D "$dir/headers" -w '%{http_code}' --max-time 20 -X "$1" \
+    -H "@$dir/session" ${3:+-H "Content-Type: application/json" --data-binary "@$3"} "$api$2" 2>"$dir/error" || true)"
+  if [[ "$code" == 429 ]]; then
+    echo "retry-after: $(sed -n 's/^[Rr]etry-[Aa]fter: *\([0-9]\{1,\}\).*/\1/p' "$dir/headers" | tail -n 1)" >&2
+    exit 76
+  fi
 }
 answer() { head -c 300 "$dir/out" | tr '\n' ' '; }
 quoted() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
 printf '{"email":"%s","password":"%s"}' "$(quoted "$ADMIN_EMAIL")" "$(quoted "$ADMIN_PASSWORD")" >"$dir/login"
-code="$(call POST /users/login "$dir/login")"
+call POST /users/login "$dir/login"
+# A wrong email or password is 400 "invalid credentials" at this version of Hatchet.
+wrong=false
+case "$code" in 401 | 403) wrong=true ;; esac
+if [[ "$code" == 400 ]] && grep -q 'invalid credentials' "$dir/out"; then wrong=true; fi
 case "$code" in
   200) ;;
   000 | 5*) echo "Hatchet does not answer yet ($code): $(cat "$dir/error")" >&2; exit 75 ;;
-  *) die "Hatchet refused its admin's sign-in ($code: $(answer)). It takes HATCHET_ADMIN_EMAIL and HATCHET_ADMIN_PASSWORD from .env; if the password was changed in the dashboard, set it there too, then docker compose up -d hatchet-lite." ;;
+  *)
+    [[ $wrong == true ]] ||
+      die "Hatchet answered $code to its admin's sign-in, which is not what it says to a wrong password: $(answer)"
+    die "Hatchet refused its admin's sign-in ($code: $(answer)). It takes HATCHET_ADMIN_EMAIL and HATCHET_ADMIN_PASSWORD from .env; if the password was changed in the dashboard, set it there too, then docker compose up -d hatchet-lite."
+    ;;
 esac
 # The cookie by hand, so that its domain (SERVER_AUTH_COOKIE_DOMAIN) never matters.
 cookie="$(sed -n 's/^[Ss]et-[Cc]ookie: *\(hatchet=[^;]*\).*/\1/p' "$dir/headers" | tail -n 1 | tr -d '\r')"
@@ -151,7 +170,7 @@ printf 'Cookie: %s\n' "$cookie" >"$dir/session"
 # The id of the admin's tenant with this slug, or nothing. A tenant in the list is an
 # object with one object inside it, its metadata; a removed one is not in the list.
 find_tenant() {
-  code="$(call GET /users/memberships)"
+  call GET /users/memberships
   [[ "$code" == 200 ]] || die "Hatchet did not list the admin's tenants ($code: $(answer))"
   {
     grep -o '"tenant":{[^{}]*"metadata":{[^{}]*}[^{}]*}' "$dir/out" |
@@ -165,11 +184,11 @@ case "$action" in
   find) echo "$id" ;;
   tenant)
     if [[ -z "$id" ]]; then
-      code="$(call GET /meta)"
+      call GET /meta
       grep -q '"allowCreateTenant":true' "$dir/out" ||
         die "This Hatchet makes no tenants: SERVER_ALLOW_CREATE_TENANT is off."
       printf '{"name":"%s","slug":"%s"}' "$name" "$name" >"$dir/tenant"
-      code="$(call POST /tenants "$dir/tenant")"
+      call POST /tenants "$dir/tenant"
       if [[ "$code" != 200 ]]; then
         if grep -q 'already exists' "$dir/out"; then
           die "Hatchet has a tenant $name already, and its admin is not a member of it."
@@ -185,13 +204,13 @@ case "$action" in
   remove)
     [[ -n "$id" ]] || die "Hatchet has no tenant $name of its admin's"
     [[ -n "${DATABASE_URL:-}" ]] || die "Hatchet's container has no DATABASE_URL to reach its database with"
-    code="$(call GET "/tenants/$id/api-tokens")"
+    call GET "/tenants/$id/api-tokens"
     [[ "$code" == 200 ]] || die "Hatchet did not list the tokens of $name ($code: $(answer))"
     # Every id in this list is a token's.
     tokens="$(grep -o '"id":"[0-9a-f-]\{36\}"' "$dir/out" | cut -d'"' -f4 || true)"
     count=0
     for token in $tokens; do
-      code="$(call POST "/api-tokens/$token")"
+      call POST "/api-tokens/$token"
       [[ "$code" == 204 ]] || die "Hatchet did not revoke a token of $name ($code: $(answer)). Nothing was removed; run this again."
       count=$((count + 1))
     done
@@ -214,10 +233,12 @@ esac
 INSIDE
 }
 
-# admin ACTION NAME: as_admin, waiting up to two minutes for a Hatchet that just started.
+# admin ACTION NAME: as_admin, waiting up to two minutes for a Hatchet that just started,
+# and as long again when Hatchet asks to slow down (429).
 # Prints what it printed; what it said in error is shown when it fails.
 admin() {
   local out status end=$((SECONDS + 120))
+  local slow_start=$SECONDS slow_for=120 pause left step=2
   while true; do
     status=0
     out="$(as_admin "$@" 2>"$said")" || status=$?
@@ -226,6 +247,25 @@ admin() {
       cat "$said" >&2
       printf '%s\n' "$out"
       return 0
+    fi
+    if [[ $status -eq 76 ]]; then
+      # As long as Hatchet says (Retry-After), or 2, 4, 8… seconds when it says nothing.
+      pause="$(sed -n 's/^retry-after: \([0-9]\{1,4\}\)$/\1/p' "$said" | tail -n 1)"
+      if [[ -z $pause || $pause -eq 0 ]]; then
+        pause=$step
+        step=$((step * 2))
+      fi
+      left=$((slow_for - (SECONDS - slow_start)))
+      if ((left <= 0)); then
+        echo "Hatchet still answers 'too many requests' after $((SECONDS - slow_start)) seconds. Wait a minute and run this again." >&2
+        return 1
+      fi
+      # Said once, also when the script signs in twice: a file, as this runs in a subshell.
+      [[ -e $said.slow ]] || echo "Hatchet asks to slow down; waiting…" >&2
+      : >"$said.slow"
+      if ((pause > left)); then pause=$left; fi
+      sleep "$pause"
+      continue
     fi
     # 64: Hatchet refused, and would again. Not even started, or stopped again: nothing
     # to wait two minutes for. Anything else: it is starting.
