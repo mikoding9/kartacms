@@ -440,6 +440,8 @@ def _columns(path: Path) -> list[tuple[str, bool]]:
     """The columns of a GeoPackage's first layer, and whether each has the rows' numbers."""
     with contextlib.closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
         layer = db.execute("SELECT table_name FROM gpkg_geometry_columns").fetchone()
+        if layer is None:
+            raise ValueError("no layer")
         found = db.execute("SELECT name, pk FROM pragma_table_info(?)", layer).fetchall()
     return [(name, bool(key)) for name, key in found]
 
@@ -477,14 +479,18 @@ def check_result(manifest: dict, path: Path, kept: Path | None = None) -> None:
             raise Wrong(f"the result has no field {field['name']}")
         if found not in _COLUMN_TYPES[field["type"]]:
             raise Wrong(f"the field {field['name']} is {found}, not {field['type']}")
-    if kept:
+    if kept is None:
+        return
+    try:
         fields = {name.lower() for name, key in _columns(kept) if not key}
-        for name, key in _columns(path):
-            if key and name.lower() in fields:
-                raise Wrong(
-                    f"the field {name} became the numbers of the rows: make the layer with the"
-                    " option FID=karta_fid"
-                )
+    except (sqlite3.Error, ValueError):
+        return  # an input that no GeoPackage is: for the tool to say
+    for name, key in _columns(path):
+        if key and name.lower() in fields:
+            raise Wrong(
+                f"the field {name} became the numbers of the rows: make the layer with the"
+                " option FID=karta_fid"
+            )
 
 
 def _check_reported(used: Any, notes: Any) -> None:
