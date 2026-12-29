@@ -97,6 +97,79 @@
     }
   ],
   "paths": {
+    "/agents/guide.md": {
+      "get": {
+        "operationId": "getAgentGuide",
+        "tags": [
+          "Service"
+        ],
+        "summary": "The guide for AI agents",
+        "description": "How to make a good map through this API, with examples that run on the sample data (D-244). `/llms.txt` leads to it.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
+        "responses": {
+          "200": {
+            "description": "Markdown.",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/agents/openapi.json": {
+      "get": {
+        "operationId": "getAgentOpenApi",
+        "tags": [
+          "Service"
+        ],
+        "summary": "The short API description for AI agents",
+        "description": "Only the calls that make a map, on `/api` and `/pub`, small enough to read whole (D-244).\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
+        "responses": {
+          "200": {
+            "description": "An OpenAPI 3.1 document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/api-keys": {
       "get": {
         "operationId": "listApiKeys",
@@ -3947,7 +4020,7 @@
             }
           },
           "409": {
-            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.\n\n`import_active`: The job replaces a layer's data while photos from a zip are being added (D-190).\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
+            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.\n\n`import_active`: The job replaces a layer's data while photos from a zip are being added (D-190).\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18168,7 +18241,7 @@
                                           "href": {
                                             "type": "string",
                                             "maxLength": 2000,
-                                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                           },
                                           "align": {
                                             "type": "string",
@@ -18312,7 +18385,7 @@
                                                   "href": {
                                                     "type": "string",
                                                     "maxLength": 2000,
-                                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                   },
                                                   "newTab": {
                                                     "type": "boolean"
@@ -20768,7 +20841,7 @@
           "Maps"
         ],
         "summary": "Change a map's title, description, slug or keywords",
-        "description": "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "description": "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL. `visibility` is refused here: send it to `POST /maps/{id}/visibility`.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -21439,7 +21512,7 @@
                           "href": {
                             "type": "string",
                             "maxLength": 2000,
-                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                           },
                           "align": {
                             "type": "string",
@@ -21583,7 +21656,7 @@
                                   "href": {
                                     "type": "string",
                                     "maxLength": 2000,
-                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                   },
                                   "newTab": {
                                     "type": "boolean"
@@ -24538,7 +24611,7 @@
                                                             "href": {
                                                               "type": "string",
                                                               "maxLength": 2000,
-                                                              "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                              "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                             },
                                                             "align": {
                                                               "type": "string",
@@ -24679,7 +24752,7 @@
                                                                     "href": {
                                                                       "type": "string",
                                                                       "maxLength": 2000,
-                                                                      "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                                      "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                                     },
                                                                     "newTab": {
                                                                       "type": "boolean"
@@ -27990,7 +28063,7 @@
                                                   "href": {
                                                     "type": "string",
                                                     "maxLength": 2000,
-                                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                   },
                                                   "align": {
                                                     "type": "string",
@@ -28134,7 +28207,7 @@
                                                           "href": {
                                                             "type": "string",
                                                             "maxLength": 2000,
-                                                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                           },
                                                           "newTab": {
                                                             "type": "boolean"
@@ -44221,7 +44294,7 @@
                                   "href": {
                                     "type": "string",
                                     "maxLength": 2000,
-                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                   },
                                   "align": {
                                     "type": "string",
@@ -44362,7 +44435,7 @@
                                           "href": {
                                             "type": "string",
                                             "maxLength": 2000,
-                                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                           },
                                           "newTab": {
                                             "type": "boolean"

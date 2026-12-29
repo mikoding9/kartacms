@@ -1309,7 +1309,7 @@ export function createLayerRegistry(
         newest: Date | null;
       }>(sql`
         select count(c.layer_id)::integer as tiles,
-          coalesce(sum(octet_length(c.tile)), 0)::bigint as bytes,
+          coalesce(sum(octet_length(c.gzipped)), 0)::bigint as bytes,
           (count(c.layer_id) filter (
             where l.mode = 'cached' and c.revision = l.revision
               and c.created_at > now() - make_interval(secs => l.cache_max_age_seconds)

@@ -121,6 +121,7 @@ function make(
         retry: unused,
         cancel: unused,
         failLost: unused,
+        deleteOld: unused,
         layersOf: unused,
       },
       authHandler: async () => new Response("auth", { status: 200 }),
@@ -344,6 +345,22 @@ describe("createApp: the body limit", () => {
     const res = await send(path, method, 40 * MB);
     expect(res.status).toBe(413);
     expect(await res.json()).toEqual({ error, message: expect.stringMatching(message) });
+  });
+});
+
+describe("createApp: what AI agents ask for (D-244)", () => {
+  const paths = ["/llms.txt", "/api/agents/guide.md", "/api/agents/openapi.json"];
+
+  it("is there without a sign-in or a built SPA, where the panel is served", async () => {
+    const app = make({ serverRole: parseServerRoles("api") });
+    for (const path of paths) expect(await status(app, path), path).toBe(200);
+    const text = await (await app.request("/llms.txt")).text();
+    expect(text).toContain("http://localhost:5173/api/agents/guide.md");
+  });
+
+  it("is not there on a replica without the api role", async () => {
+    const app = make({ serverRole: parseServerRoles("tiles") });
+    for (const path of paths) expect(await status(app, path), path).toBe(404);
   });
 });
 

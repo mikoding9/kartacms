@@ -6,9 +6,31 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Upgrading from 0.10.3
+
+- The tile cache is emptied once, by a migration: cached layers draw each tile again when it is next asked for (D-249).
+
 ### Added
 
 - **An AI agent can make maps in Karta,** over the Model Context Protocol (MCP) at `/api/mcp`. It signs in with a personal API key and has the rights of the key's person: it looks at layers, writes styles, uploads files, and makes, saves and checks maps. New maps are private. It can't delete anything, make anything public, or change what is public already. A key makes at most 60 changes a minute this way, and the audit log says that they came through MCP. The address and its tools may still change (D-245).
+- **A guide for AI agents, on every server.** Give an agent your server's address and an API key: `/llms.txt` leads it to a guide with three complete examples, and to a description of only the calls that make a map, in less than 100 KB instead of the full 880. They need no sign-in and say nothing about what is on the server. The guide is on the website too (D-244).
+
+### Changed
+
+- **Cached tiles cost the server far less.** They are compressed once, when they are stored, instead of for each visitor. A cached tile of 180 KB took 0.9 ms of `karta-app`'s processor time instead of 6.9, and the cache of a layer of polygons takes about a quarter less space (D-249).
+- **Less housekeeping.** The hourly cleanup now also deletes expired tiles of the tile cache, so the sweep every 15 minutes is gone, with its setting `KARTA_TILE_CACHE_SWEEP_CRON`. Expired tiles are still never served; they stay on the disk up to 45 minutes longer. With `KARTA_CLEANUP_CRON=off`, or a rare cleanup, they stay longer. The records of cleanups and tile purges that went well are deleted after 30 days (D-247).
+- A file that can't be deleted no longer holds up the rest of a cleanup.
+- **Links in a map's texts can stay on your Karta:** `/m/storms` and `#filter=…` work in its description, text blocks and popup texts, where they were dropped. A button and a picture take a bare `#filter=…` too. It changes the filters of the map in place. Values of the data still link to full web addresses only.
+- The API description and the guides say how a program reads a private layer through a public map: `?map=<the map's slug>`.
+- `PATCH /api/maps/{id}` with `visibility` still answers 400, and now says where to send it.
+
+### Fixed
+
+- A GeoPackage with a true/false field that has a default loads. Its columns then get no defaults in Karta; the values are all there.
+- A legend writes limits that were worked out from the data as the style form does: 8.61, not 8.6099996566772. Which features are in which class stays the same.
+- Hatchet Lite 0.126.7 instead of 0.126.0. It updates its own database at the first start, in a few seconds, and keeps jobs that wait.
+- **A job that starts a second time isn't disturbed by its first run.** When a worker is silent for 30 seconds, its jobs start again elsewhere. If the first worker was only slow, it could end the new run's job, or delete its table or its export file. Now it changes nothing any more (D-246).
+- A database connection that is lost in the middle of a request, such as when PostgreSQL restarts, no longer ends the whole of karta-app. Only that request fails.
 
 ## [0.10.3] - 2026-12-28
 

@@ -98,7 +98,8 @@ def main(argv: list[str] | None = None) -> None:
         hatchet,
         {
             cleanup.TASK_NAME: cleanup.cleanup_crons(),
-            tile_cache_purge.SWEEP_TASK_NAME: tile_cache_purge.sweep_crons(),
+            # Folded into the cleanup (D-247). Hatchet keeps the cron of a task that is gone.
+            "tile_cache_sweep": [],
         },
     )
     worker = hatchet.worker("karta-worker", workflows=workflows, slots=slots)

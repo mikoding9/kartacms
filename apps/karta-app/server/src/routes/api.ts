@@ -61,6 +61,7 @@ import type { NamePeople } from "../users/names.js";
 import type { UserService } from "../users/service.js";
 import { VERSION } from "../version.js";
 import type { WebhookService } from "../webhooks/service.js";
+import { agentRoutes } from "./agents.js";
 import { apiKeyRoutes } from "./api-keys.js";
 import { assetRoutes } from "./assets.js";
 import { attachmentImportRoutes } from "./attachment-imports.js";
@@ -222,6 +223,8 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   // The admin API's OpenAPI document is public (D-108).
   api.get("/openapi.json", (c) => c.json(groupDocument(API_GROUP, deps.publicAppUrl)));
   api.use("/mcp", mcpGate(deps.publicAppUrl));
+  // The same for everyone, and nothing about what is on this server (D-244).
+  api.route("/", agentRoutes(deps.publicAppUrl));
   // better-auth's own limiter is off; this one keys on the address rule of D-121.
   const limits = deps.rateLimits;
   const addressOf = deps.clientAddress ?? connectionAddress;

@@ -18,10 +18,8 @@ class TileCachePurgeJob(BaseModel):
         extra="forbid",
     )
     job_id: UUID = Field(..., description="The id of the row in karta.jobs that records this run.")
-    layer_id: UUID | None = Field(
-        None, description="The layer to purge. Absent for the sweep over all layers."
-    )
+    layer_id: UUID = Field(..., description="The layer to purge.")
     scope: Scope | None = Field(
         "stale",
-        description="stale: tiles of old revisions, tiles past the layer's maximum age, and all tiles of a layer that is not cached or no longer exists. all: every tile of the layer (emptying its cache); needs layer_id.",
+        description="stale: tiles of old revisions, tiles past the layer's maximum age, and all tiles of a layer that is not cached or no longer exists. all: every tile of the layer (emptying its cache).",
     )

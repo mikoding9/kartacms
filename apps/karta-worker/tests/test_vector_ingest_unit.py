@@ -250,6 +250,20 @@ def test_ogr2ogr_args() -> None:
     assert "-a_srs" not in args
 
 
+def test_a_default_that_postgresql_refuses_is_left_out() -> None:
+    def args(*fields: dict[str, object]) -> list[str]:
+        table = {**layer("rivers", "LineString"), "fields": list(fields)}
+        (found,) = vi.plan_layers(info("GPKG", table), source="s", driver="GPKG")
+        return vi.ogr2ogr_args(
+            found, config={}, conninfo="dbname=karta", schema="karta_data", comment="c"
+        )
+
+    number = {"name": "n", "type": "Integer", "defaultValue": "5"}
+    flag = {"name": "open", "type": "Integer", "subType": "Boolean"}
+    assert "-unsetDefault" not in args(number, flag)
+    assert "-unsetDefault" in args(number, {**flag, "defaultValue": "1"})
+
+
 def test_ogr2ogr_args_points_and_shapefiles() -> None:
     args = vi.ogr2ogr_args(
         plan(

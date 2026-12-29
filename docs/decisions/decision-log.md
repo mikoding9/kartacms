@@ -1059,6 +1059,7 @@ Reason: lists without pictures look empty, and a browser that has just drawn the
 
 <a id="d-124"></a>
 **D-124. Search engines get titles, descriptions and preview tags from the server, plus `robots.txt` and `sitemap.xml` at the root. Extends [D-053](#d-053).**
+*Partly superseded by [D-244](#d-244): `/llms.txt` is a third root file.*
 - **Tags:** when `karta-app` serves the viewer page for `/explore`, `/explore/layers/{slug}` or `/m/{slug}`, it fills in `<title>`, `<meta name="description">`, Open Graph and Twitter card tags (with the thumbnail's absolute URL), and a canonical link, from the item's title and description, escaped. A public map's tags are filled in even when the catalogue is off, for link previews; pages are `noindex` unless the catalogue is on. A private or unknown item gets the generic page, always `noindex`.
 - **Root files:** `/robots.txt` and `/sitemap.xml` are served by the roles that serve the SPA (`api`, `all`), mounted before the SPA fallback. With the catalogue on, robots allows `/explore` and `/m/`, plus what those pages load (`/assets/`, `/pub/catalogue`, `/pub/thumbnails/`), and names the sitemap, which lists `/explore`, each public layer's page and each public map's viewer with its last change; off, robots disallows everything and the sitemap is empty. They are the only routes outside the three prefixes besides the SPA's own pages.
 - The text uses `PRODUCT_NAME` where a search engine reader needs it (D-114).
@@ -2534,6 +2535,7 @@ Reason: MapLibre has all of this; the form had one text in one place. Common cho
 - **A field's usage has `order`** beside `look`, `label` and `filter` ([D-229](#d-229)), an addition, so that the dialog says what goes when the field is removed.
 
 Reason: a glow, a railway, a border and a road beside a road are the first things people try with a second drawing.
+
 <a id="d-233"></a>
 **D-233. Class edges can be typed, any class's colour changed, a colour can run smoothly, and a chart can have its own colours. Extends [D-062](#d-062), [D-214](#d-214) and [D-229](#d-229).**
 - **"Own" is a third method for classes.** The edges are typed: 1 to 9 numbers that rise, so 2 to 10 classes. They start from the edges that are there, without those that repeat, and rounded to six digits where they were worked out. Edges outside the data are allowed, as the data may grow; equal ones are not. The form checks each while it is typed and says what is wrong at that one. The style gets them when the field is left or Enter is pressed, and only as a whole list in order: `1,23` on the way to `1,234` never counts. Save, of the style and of a map with its own, refuses while one is wrong, and shows it. Another method replaces typed edges, and the form says so. Another field keeps them.
@@ -2578,6 +2580,7 @@ Reason: typed edges, a smooth colour, more than twelve kinds, and colours for a 
 - **Known, and left so:** on a map with terrain a raised shape stands on the ground under it in steps, as MapLibre does it, and the legend says a raised shape's colour, not that its height means something.
 
 Reason: buildings with a height and density of points are among the first things people ask a map for, and the form is where they look.
+
 <a id="d-235"></a>
 **D-235. An API key that writes may set a map's thumbnail. Partly supersedes [D-172](#d-172) and [D-230](#d-230).**
 - **What opens:** `PUT /api/maps/{id}/thumbnail`, with a `write` key, for the maps its user may edit at that moment: their own private ones, and every map with an admin's key. A `read` key is refused.
@@ -2697,3 +2700,51 @@ Reason: the owner wants to know if people find the website, and which pages they
 - **`internal` for now,** though a guide describes it: the first version should be able to change.
 
 Reason: people ask their own AI agent for a map, and Karta should let it make one without giving it more than a person would.
+
+<a id="d-249"></a>
+**D-249. Cached tiles are kept gzipped. Refines [D-074](#d-074) and [D-218](#d-218).**
+
+- **What:** `karta-app` gzips a tile once, when it stores it, and sends it as it is to every client that accepts gzip. The others, which are few, get it unpacked. Tiles of any size are stored so; an empty one stays zero bytes.
+- **The ETag is still the hash of the plain bytes,** strong for a plain answer and weak for a gzipped one, so a tile keeps its ETag between live and cached, and either form ends in 304.
+- **A miss takes one statement more,** on the connection it already has, since PostgreSQL can't gzip. The tile is stored only while the layer is at the revision it was drawn at, and its age counts from when it was drawn. A hit is one statement, as before.
+- **PostgreSQL no longer compresses the column** (`STORAGE EXTERNAL`). The column has a new name, so a replica of the version before can't store a plain tile during an upgrade; it draws tiles live until it stops. The migration empties the cache.
+- **Measured on a laptop,** 200,704 polygons, 20 requests at once, for a hit. A tile of 17 KB gzipped: `karta-app` 0.13 ms of processor time instead of 0.58, PostgreSQL 0.25 instead of 0.40. One of 180 KB: 0.88 instead of 6.9, and 0.75 instead of 1.9; 2,186 tiles a second instead of 753. Such tiles take 21% to 27% less space. A miss takes as long as before.
+- **The price:** a client without gzip costs more than before, 4.8 ms instead of 2.7 for the tile of 180 KB.
+- **Not done:** a cache of gzipped tiles in memory. It would have left the space and PostgreSQL's work as they were, and needs memory in every replica.
+
+Reason: the same tile was compressed again for each visitor, which was most of `karta-app`'s work for a busy map.
+
+<a id="d-247"></a>
+**D-247. The cleanup also purges the tile cache, and old housekeeping records go. Changes [D-076](#d-076); refines [D-081](#d-081).**
+
+- **One scheduled task instead of two.** The hourly cleanup also deletes the tiles that a sweep deleted every 15 minutes. It does so last: a slow or failing purge must not keep files from being deleted. A purge of one layer after a change stays a job of its own. 120 scheduled runs a day become 24.
+- **`KARTA_TILE_CACHE_SWEEP_CRON` is gone.** Hatchet keeps the cron of a task that no longer exists, so the worker removes it at its start, as for a schedule that is switched off ([D-112](#d-112)).
+- **The price is disk space for up to 45 minutes more.** A tile is served by its age and revision (rule 4), never by whether a purge came. With the default maximum age of an hour, the table can hold what was stored in two hours instead of an hour and a quarter. As an example, worked out and not measured: 100,000 new tiles of 20 KB an hour take 1.5 GB more. An expired tile that is asked for again replaces itself. Whoever has a small disk can run the cleanup more often (`KARTA_CLEANUP_CRON`).
+- **`karta-app` deletes the records** of cleanups and tile purges that succeeded over 30 days ago, with its other clean-ups. The worker may not delete jobs. Failed ones stay.
+- **One function deletes the files that nothing points at,** instead of five loops. A storage error on a build's or an export's file is now counted like the others, and the run goes on.
+
+Reason: on the development stack none of 544 sweeps in a week found anything, and each left a run in Hatchet and a record that nobody reads.
+
+<a id="d-244"></a>
+**D-244. Every instance tells an AI agent how to make a map. Partly supersedes [D-124](#d-124).**
+
+- **People bring their own agent.** Karta calls no AI service and sends nothing to one.
+- **`/llms.txt` is the third root file** ([llmstxt.org](https://llmstxt.org)), beside `/robots.txt` and `/sitemap.xml`: an agent that has only the address looks there. It is served with the SPA, by the `api` role. It says what Karta is, this instance's version and address, and links to the two below.
+- **The guide:** `GET /api/agents/guide.md`, at most about 3,000 words, with three complete examples on the sample data ([D-219](#d-219)). It is one file, `apps/karta-app/server/guide/agent-guide.md`: the server serves it, and the website shows it through a link. A server test takes the examples out of the page and runs them.
+- **The short API description:** `GET /api/agents/openapi.json`, only the stable operations that make a map ([D-220](#d-220)), under 100 KB. It is built from the same route descriptions as the full one, and a schema that is there twice is named once.
+- **Open, and the same for everyone:** none of the three needs a sign-in, reads the database or says what the instance holds. The version was public already, in `/api/health`.
+- **A person publishes.** A key still makes nothing public ([D-172](#d-172)), and the guide says so.
+
+Reason: in our test of 0.10.1 an agent could make a map with a key, but learned the format of a style and of a page by trial, and the full description of the API is too long for it to read.
+
+<a id="d-246"></a>
+**D-246. Only a job's latest attempt writes to it. Refines [D-155](#d-155) and [D-100](#d-100).**
+
+- **What went wrong:** Hatchet gives a run to another worker after 30 seconds without a sign of life. Both runs have the same id, so the first one, when it woke up, still passed for the job's owner. It could fail or complete the job, mark the upload failed, drop the new table and delete the new export file.
+- **The attempt's number decides.** `attempts` is counted at each start, and each update of the job names it. The photo import did this already.
+- **An attempt deletes only what it made itself.** A loaded table's name and an export's key now hold the attempt's number, so a retried load gets a table with another name. The export's row gets the key when the export completes. No migration is needed.
+- **A table that an old attempt still holds** is left to the cleanup, as a replaced one is. The new attempt doesn't wait for it.
+- **One life-cycle in the worker** (`job_run.py`) instead of seven copies.
+- **Not covered:** the scheduled tasks. A second start of a cleanup makes a job of its own, and deleting twice does no harm.
+
+Reason: a job that a slow machine takes back could lose data that was already loaded.

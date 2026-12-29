@@ -3286,7 +3286,7 @@
                                             "href": {
                                               "type": "string",
                                               "maxLength": 2000,
-                                              "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                              "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                             },
                                             "align": {
                                               "type": "string",
@@ -3427,7 +3427,7 @@
                                                     "href": {
                                                       "type": "string",
                                                       "maxLength": 2000,
-                                                      "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                      "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                     },
                                                     "newTab": {
                                                       "type": "boolean"

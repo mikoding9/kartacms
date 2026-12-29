@@ -211,7 +211,7 @@ export const jobDocs: RouteDoc[] = [
       {
         status: 409,
         code: "job_not_retryable",
-        when: "The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.",
+        when: "The job is not failed or cancelled, or is never retried: a scheduled cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.",
       },
       {
         status: 409,

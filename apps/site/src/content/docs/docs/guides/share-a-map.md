@@ -17,7 +17,7 @@ The address is the same in all cases: `/m/` and the map's slug, for example `htt
 
 ## What a share opens
 
-A map can hold layers that people may not read otherwise. Sharing opens them **through this map only**, for their whole area and every zoom level. Karta lists those layers and asks an admin to confirm.
+A map can hold layers that people may not read otherwise. Sharing opens them **through this map only**, for their whole area and every zoom level. Karta lists those layers and asks an admin to confirm. A program reads them through the map too, with [`?map=` in the address](/docs/reference/ogc-api/#access).
 
 People who are not admins can share only what the other side may already read. A layer you add to a public map later becomes readable through it too.
 

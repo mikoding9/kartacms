@@ -48,9 +48,10 @@ def fetch(url: str, dest: Path, expected: str) -> None:
         try:
             return fetch_once(url, dest, expected)
         except (OSError, http.client.HTTPException) as error:
-            # An answer such as 404 stays the same; 429 and 5xx pass.
+            # An answer such as 404 stays the same; 429 and 5xx pass, and so does the
+            # 403 that GitHub gives when it is asked too often.
             final = isinstance(error, urllib.error.HTTPError) and not (
-                error.code == 429 or error.code >= 500
+                error.code in (403, 429) or error.code >= 500
             )
             if final or wait is None:
                 sys.exit(f"could not download {url}: {error}")
