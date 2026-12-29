@@ -91,6 +91,8 @@ def main(where: str) -> int:
             problems.append(f"scripts/restore.sh would run while {name} does")
         if name == "postgres" and not service.get("init"):
             problems.append("postgres has no init: a stray program could make it restart")
+        if name == "postgres" and "/karta/start.sh" not in (service.get("entrypoint") or []):
+            problems.append("postgres starts without start.sh: one statement could restart it")
         if name == "hatchet-lite" and service["environment"].get("SERVER_ALLOW_SIGNUP") != "false":
             problems.append("Hatchet lets anyone who reaches it make an account")
         if name == "karta-background":

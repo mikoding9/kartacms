@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 from psycopg import sql
 
@@ -115,10 +116,11 @@ def test_at_most_ten_layers() -> None:
     [
         (recipe_run.max_features_from_env, recipe_run.MAX_FEATURES_ENV, 1),
         (recipe_run.timeout_from_env, recipe_run.TIMEOUT_ENV, 60),
+        (recipe_run.max_bytes_from_env, recipe_run.MAX_BYTES_ENV, 1),
     ],
 )
 def test_settings(read: Any, name: str, least: int) -> None:
-    assert read({}) == read({name: " "}) in (1_000_000, 3600)
+    assert read({}) == read({name: " "}) in (1_000_000, 900, 10 * 1024**3)
     assert read({name: str(least)}) == least
     for wrong in ("0", "-1", "two", "1.5", "٣", str(least - 1)):
         with pytest.raises(ValueError, match=name):
@@ -140,4 +142,20 @@ def test_it_is_a_load_and_heavy(monkeypatch: pytest.MonkeyPatch) -> None:
     recipe_run.register(hatchet)  # type: ignore[arg-type]
     assert hatchet.options["concurrency"] == loads.per_person()
     assert hatchet.options["slot_cost"] == heavy_slot_cost()
-    assert hatchet.options["execution_timeout"].total_seconds() == 3600
+    assert hatchet.options["execution_timeout"].total_seconds() == 900
+
+
+def test_no_memory_for_a_step_in_words_for_people() -> None:
+    """GEOS says it so, when the database limits its processes."""
+    stage = planned(
+        {"version": 1, "source": "$districts", "steps": [{"tool": "dissolve", "by": []}]}
+    ).stages[1]
+    for failure in (
+        psycopg.errors.InternalError_("lwgeom_unaryunion_prec: GEOS Error: std::bad_alloc"),
+        psycopg.errors.OutOfMemory("out of memory"),
+    ):
+        with pytest.raises(RecipeError) as refusal, recipe_run._step(1, stage):
+            raise failure
+        assert str(refusal.value).startswith(
+            "Step 1 (dissolve): The shapes are too complex to merge"
+        )

@@ -21,6 +21,7 @@ from recipe_env import Env, box, needs_database
 
 from karta_job_types import RecipeRunJob
 from karta_worker import recipes
+from karta_worker.layer_data import RETIRED_SQL, drop_retired
 from karta_worker.tasks import recipe_run
 
 pytestmark = needs_database
@@ -162,7 +163,7 @@ def test_a_team_or_a_person_that_is_gone(env: Env) -> None:
     result = env.make(points(env), [], team_id=str(uuid.uuid4()))
     assert result["team_gone"] is True
     job_id = env.job(points(env), [], owner_id=str(uuid.uuid4()))
-    assert env.refused(job_id) == recipe_run.OWNER_GONE
+    assert env.refused(job_id) == f"The source layer: {recipe_run.NO_ACCESS}"
 
 
 # --- What is refused before anything is read ---------------------------------------------------
@@ -657,3 +658,163 @@ def test_neither_an_error_nor_a_result_tells_of_the_sources(env: Env) -> None:
     names = ("Secret", "hush", "quiet", "hidden", source, other, env.layer(other)["source_table"])
     for text in told:
         assert not [n for n in names if n in text], text
+
+
+# --- What one run may take ------------------------------------------------------------------
+
+
+def test_a_table_is_stopped_while_it_grows(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A long text taken many times: a gigabyte from a hundred points, in one statement."""
+    seen: list[int] = []
+    size = recipe_run._size
+
+    def looked(*args: Any) -> int:
+        seen.append(size(*args))
+        return seen[-1]
+
+    monkeypatch.setattr(recipe_run, "_size", looked)
+    monkeypatch.setattr(recipe_run, "WATCH_SECONDS", 0.02)
+    places = env.source(["POINT(0 0)"] * 100, "Point")
+    # Text that can't be made smaller.
+    text = env.one("SELECT string_agg(md5(i::text), '') AS t FROM generate_series(1, 6400) i")["t"]
+    notes = env.source([("POINT(0 0)", text)], "Point", {"note": "text"})
+    take = [{"field": "note", "as": f"n{i}"} for i in range(50)]
+    step = {"tool": "join", "layer": notes, "relation": "intersects", "take": take}
+    for limits, message in (
+        ({"max_bytes": 20_000_000}, recipe_run.TOO_LARGE),
+        ({}, recipe_run.TOO_MUCH),
+    ):
+        seen.clear()
+        job_id = env.job(places, [step], **limits)
+        error = env.refused(job_id, max_bytes=30_000_000)
+        assert error == f"Step 1 (join): {message}"
+        assert max(seen) < 300_000_000
+    # What is read is watched too, by the server's own limit.
+    large = env.source([("POINT(0 0)", text)] * 100, "Point", {"note": "text"})
+    away = {"tool": "filter", "where": {"attr": "note", "op": "eq", "value": "x"}}
+    env.make(large, [away], max_bytes=1_000_000)
+    error = env.refused(env.job(large, [away]), max_bytes=1_000_000)
+    assert error == f"The source layer: {recipe_run.TOO_MUCH}"
+
+
+def memory_limited(env: Env) -> bool:
+    limits = env.one("SELECT pg_read_file('/proc/self/limits') AS t")["t"]
+    (line,) = [i for i in limits.splitlines() if i.startswith("Max address space")]
+    return "unlimited" not in line
+
+
+def strips(env: Env, n: int = 1500) -> str:
+    """Thin strips along and across: their union has a hole between any four."""
+    along = [box(0, i / 1000, n / 1000, i / 1000 + 0.0005) for i in range(n)]
+    across = [box(i / 1000, 0, i / 1000 + 0.0005, n / 1000) for i in range(n)]
+    return env.source([*along, *across])
+
+
+def test_shapes_that_take_all_memory_fail_alone(env: Env) -> None:
+    """Without the limit of deploy/postgres/start.sh this kills PostgreSQL's process, and
+    PostgreSQL restarts for everyone."""
+    if not memory_limited(env):
+        pytest.skip("start PostgreSQL with deploy/postgres/start.sh to run this")
+    began = "SELECT pg_postmaster_start_time() AS t, (SELECT count(*) FROM pg_stat_activity) > 0"
+    before, source = env.one(began), strips(env)
+    error = env.refused(env.job(source, [{"tool": "dissolve", "by": []}]))
+    assert error.startswith("Step 1 (dissolve): The shapes are too complex to merge")
+    area = env.source([box(-1, -1, 2, 2)])
+    error = env.refused(env.job(area, [{"tool": "erase", "layer": source}]))
+    assert error.startswith("Step 1 (erase): The shapes are too complex to cut")
+    # The connection of the tests is the one from before: nothing was restarted.
+    assert env.one(began) == before
+
+
+# --- Old tables ----------------------------------------------------------------------------
+
+
+def retired(env: Env, layer_id: str) -> list[str]:
+    rows = env.q(
+        "SELECT table_name FROM karta.retired_tables WHERE layer_id = %s ORDER BY retired_at",
+        layer_id,
+    )
+    return [r["table_name"] for r in rows]
+
+
+def exists(env: Env, table: str) -> bool:
+    query = "SELECT to_regclass(format('%%I.%%I', %s::text, %s::text)) IS NOT NULL AS found"
+    return bool(env.one(query, env.schema, table)["found"])
+
+
+def older(env: Env, table: str, minutes: int = 11) -> None:
+    env.q(
+        "UPDATE karta.retired_tables SET retired_at = now() - make_interval(mins => %s) "
+        "WHERE table_name = %s",
+        minutes,
+        table,
+    )
+
+
+def test_a_run_drops_the_old_tables_of_its_layer(env: Env) -> None:
+    source = points(env)
+    layer_id = env.make(source, [])["layer_ids"][0]
+    other_id = env.make(source, [])["layer_ids"][0]
+    for i in (layer_id, layer_id, layer_id, other_id):
+        env.make(source, [], layer_id=i)
+    first, second, third = retired(env, layer_id)
+    (others,) = retired(env, other_id)
+    for table in (first, second, others):
+        older(env, table)
+    with env.connect() as conn, conn.transaction():
+        # Somebody still reads the second: the run goes on, and a later one drops it.
+        conn.execute(sql.SQL("SELECT 1 FROM {}").format(sql.Identifier(env.schema, second)))
+        env.make(source, [], layer_id=layer_id)
+    assert [exists(env, t) for t in (first, second, third, others)] == [False, True, True, True]
+    assert retired(env, layer_id)[:2] == [second, third]
+
+
+def test_cleanup_drops_the_old_tables_of_made_layers_sooner(env: Env) -> None:
+    source = points(env)
+    made, kept = (env.make(source, [])["layer_ids"][0] for _ in range(2))
+    for i in (made, made, kept):
+        env.make(source, [], layer_id=i)
+    env.q("DELETE FROM karta.recipes WHERE layer_id = %s", kept)
+    old, young = retired(env, made)
+    (of_kept,) = retired(env, kept)
+    older(env, old)
+    older(env, of_kept)
+    with env.db.connect() as conn:
+        rows = conn.execute(
+            RETIRED_SQL, {"schema": env.schema, "grace": 86400, "layers": [made, kept]}
+        ).fetchall()
+    assert [r["table_name"] for r in rows] == [old]
+    assert drop_retired(env.db, old)
+    assert not drop_retired(env.db, str(env.layer(made)["source_table"]))
+    assert [exists(env, t) for t in (old, young, of_kept)] == [False, True, True]
+
+
+# --- The rights of the recipe's owner ---------------------------------------------------------
+
+
+def test_rights_lost_while_the_job_waited(env: Env) -> None:
+    source, zone = points(env), env.source([box(-1, -1, 1, 1)])
+    person, team = env.user("publisher"), env.team()
+    env.join_team(team, person)
+    for layer in (source, zone):
+        env.give(team, layer, "read", "export")
+    steps = [BUFFER, {"tool": "clip", "layer": zone}]
+    layer_id = env.make(source, steps, owner_id=person)["layer_ids"][0]
+    before = env.layer(layer_id)
+    env.q("DELETE FROM karta.permissions WHERE layer_id = %s AND action = 'export'", zone)
+    error = env.refused(env.job(source, steps, layer_id=layer_id, owner_id=person))
+    assert error == f"Step 2 (clip): {recipe_run.NO_ACCESS}"
+    assert env.recipe(layer_id)["stopped"] == "no_access"
+    assert env.layer(layer_id) == before
+
+
+def test_rights_lost_during_the_run(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    source, person, team = points(env), env.user("viewer"), env.team()
+    env.join_team(team, person)
+    env.give(team, source, "read", "export")
+    during(
+        monkeypatch,
+        lambda: env.q("UPDATE karta.users SET status = 'disabled' WHERE id = %s", person),
+    )
+    error = env.refused(env.job(source, [], owner_id=person))
+    assert error == f"The source layer: {recipe_run.NO_ACCESS}"

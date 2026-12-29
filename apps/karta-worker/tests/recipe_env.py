@@ -118,13 +118,15 @@ class Env:
 
     # --- Things in the catalogue ---
 
-    def user(self) -> str:
+    def user(self, role: str = "admin", status: str = "active") -> str:
         user_id = str(uuid.uuid4())
         self.q(
-            "INSERT INTO karta.users (id, name, email, role) "
-            "VALUES (%s, 'R', %s, (enum_range(NULL::karta.user_role))[1])",
+            "INSERT INTO karta.users (id, name, email, role, status) "
+            "VALUES (%s, 'R', %s, %s::karta.user_role, %s::karta.user_status)",
             user_id,
             f"{user_id}@example.org",
+            role,
+            status,
         )
         self.users.append(user_id)
         return user_id
@@ -134,6 +136,21 @@ class Env:
         self.q("INSERT INTO karta.teams (id, name) VALUES (%s, %s)", team_id, f"r-{team_id[:8]}")
         self.teams.append(team_id)
         return team_id
+
+    def give(self, team_id: str, layer_id: str, *actions: str) -> None:
+        for action in actions:
+            self.q(
+                "INSERT INTO karta.permissions (team_id, layer_id, action) "
+                "VALUES (%s, %s, %s::karta.permission_action)",
+                team_id,
+                layer_id,
+                action,
+            )
+
+    def join_team(self, team_id: str, user_id: str) -> None:
+        self.q(
+            "INSERT INTO karta.team_members (team_id, user_id) VALUES (%s, %s)", team_id, user_id
+        )
 
     def rule(self, layer_id: str, rule: Any, action: str = "read") -> None:
         self.q(
