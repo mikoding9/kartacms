@@ -46,7 +46,7 @@ A parameter left out has the schema's `default`, or the tool sees that it is abs
 - The tool closes the connection after each answer. It never redirects; a client refuses redirects.
 - When a file is refused while it is still being sent, the connection may break before the client has read why. The client then asks for the run's state, and compares sizes itself before it sends.
 
-A field that a tool keeps goes through two files, and comes back in the type it had. On the way it can lose what a GeoPackage can't hold: the digits of a decimal number after the 15th, the part of a second below a millisecond, `NaN` (it becomes empty), and dates before Christ or after the year 9999.
+A field that a tool keeps goes through two files, and comes back in the type it had. On the way it can lose what a GeoPackage can't hold: the digits of a decimal number after the 15th, the part of a second below a millisecond, and `NaN`, which becomes empty. Dates before Christ and endless ones come back empty or wrong, and a date after the year 9999 stops the recipe.
 
 ### The state of a run
 
