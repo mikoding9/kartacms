@@ -5,21 +5,27 @@
  * at all is in auth/matrix.integration.test.ts.
  */
 import { randomUUID } from "node:crypto";
-import type { Pool } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { Hono } from "hono";
+import pg, { type Pool } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuditService } from "../audit/service.js";
 import type { CurrentUser } from "../auth/guard.js";
 import type { TaskContext } from "../background/tasks.js";
 import { loadCatalog } from "../catalog/cache.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
+import { apiCaller } from "../mcp/call.js";
+import { TOOLS } from "../mcp/tools.js";
 import { parseAllowPrivate } from "../net/addresses.js";
 import { createDownloader } from "../net/safe-fetch.js";
+import { ogcRoutes } from "../routes/ogc.js";
 import { createScheduleRunner } from "../schedules/runner.js";
 import { createSecretBox } from "../secrets.js";
 import { addUploadLayer, givePermission, TEST_APP_URL, testApi } from "../testing/api.js";
 import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { createTileService } from "../tiles/cached.js";
+import { createLiveTileEngine } from "../tiles/live.js";
 
 const RULE = { attr: "region", op: "eq", value: "West" };
 const BUFFER = { tool: "buffer", distance: 100 };
@@ -322,6 +328,9 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       const { json } = await create(pia, recipeFrom(source));
       const [job] = await sql("select payload from karta.jobs where id = $1", [json.job.id]);
       expect(job.payload.max_bytes).toBe(300);
+      await sql("update karta.jobs set status = 'failed', finished_at = now() where id = $1", [
+        json.job.id,
+      ]);
       await sql("update karta.recipes set bytes = 1000 where layer_id = $1", [full]);
       expect((await create(pia, recipeFrom(source))).json.error).toBe("storage_limit");
       await sql("delete from karta.recipes where layer_id = $1", [full]);
@@ -498,6 +507,40 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       expect(await schedule(id)).toBeUndefined();
       const add = await ask(mia, "POST", `/layers/${id}/fields`, { name: "height", type: "text" });
       expect(add.status).toBeLessThan(300);
+    });
+
+    it("goes on counting a kept layer for its owner, until it goes", async () => {
+      api = testApi(db, { userStorageMaxBytes: 1000 });
+      const rita = await addPerson(testDb, "Keeper", "publisher", [planners]);
+      const used = async () => (await ask<{ used: number }>(rita, "GET", "/me/storage")).json.used;
+      const source = await layer();
+      const [id, other] = [
+        await made([source], { bytes: 700 }, rita),
+        await made([source], { bytes: 300 }, rita),
+      ];
+      expect(await used()).toBe(1000);
+      // Whoever keeps it.
+      expect((await ask(mia, "DELETE", `/layers/${id}/recipe`)).status).toBe(204);
+      expect(await used()).toBe(1000);
+      const more = await ask(rita, "POST", "/recipes", {
+        title: "T",
+        teamId: planners.id,
+        recipe: recipeFrom(source),
+      });
+      expect(more.json.error).toBe("storage_limit");
+      expect((await ask(rita, "DELETE", `/layers/${id}`)).status).toBeLessThan(300);
+      expect(await used()).toBe(300);
+
+      // A layer outlives the person, and then counts for nobody, like their files.
+      expect((await ask(rita, "DELETE", `/layers/${other}/recipe`)).status).toBe(204);
+      await sql("delete from karta.users where id = $1", [rita.id]);
+      expect(await sql("select 1 from karta.kept_layers where layer_id = $1", [other])).toEqual([]);
+      expect((await ask(admin, "GET", `/layers/${other}`)).status).toBe(200);
+      const nobody = await made([source], { owner_id: null });
+      expect((await ask(mia, "DELETE", `/layers/${nobody}/recipe`)).status).toBe(204);
+      expect(await sql("select 1 from karta.kept_layers where layer_id = $1", [nobody])).toEqual(
+        [],
+      );
     });
 
     it("lists what is made from a layer, as far as the reader can open it", async () => {
@@ -718,6 +761,94 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       expect((await schedule(id)).last_error).toMatch(/person whose rights the recipe uses/);
       expect((await recipe(id)).stopped).toBeNull();
       await sql("delete from karta.recipes where layer_id = $1", [other]);
+    });
+
+    describe("one at a time for a person with a storage limit", () => {
+      const LIMIT = 1000;
+      const person = () =>
+        addPerson(testDb, `P${randomUUID().slice(0, 8)}`, "publisher", [planners]);
+      const limited = () => createScheduleRunner({ ...parts(), userStorageMaxBytes: LIMIT });
+      const create = (user: CurrentUser, source: string) =>
+        ask<{ job: { id: string } }>(user, "POST", "/recipes", {
+          title: "T",
+          teamId: planners.id,
+          recipe: recipeFrom(source),
+        });
+      beforeEach(() => {
+        api = testApi(db, { userStorageMaxBytes: LIMIT });
+      });
+
+      it("refuses a second one that a person asks for, also of two at once", async () => {
+        const rita = await person();
+        const source = await layer();
+        const both = await Promise.all([create(rita, source), create(rita, source)]);
+        expect(both.map((r) => r.status).sort()).toEqual([202, 409]);
+        const refused = both.find((r) => r.status === 409);
+        expect(refused?.json.error).toBe("too_many_loads");
+        const id = await made([source], {}, rita);
+        const run = () => ask(rita, "POST", `/layers/${id}/recipe/run`);
+        expect((await run()).json.error).toBe("too_many_loads");
+        // Someone else's are not in the way.
+        expect((await create(await person(), source)).status).toBe(202);
+        const first = both.find((r) => r.status === 202)?.json.job.id;
+        const path = `/jobs/${first}/retry`;
+        await sql("update karta.jobs set status = 'failed', finished_at = now() where id = $1", [
+          first,
+        ]);
+        expect((await create(rita, source)).status).toBe(202);
+        expect((await ask(rita, "POST", path)).json.error).toBe("too_many_loads");
+      });
+
+      it("leaves people without a limit the ordinary number", async () => {
+        const source = await layer();
+        const statuses = async (user: CurrentUser) => [
+          (await create(user, source)).status,
+          (await create(user, source)).status,
+        ];
+        expect(await statuses(admin)).toEqual([202, 202]);
+        api = testApi(db);
+        expect(await statuses(await person())).toEqual([202, 202]);
+      });
+
+      it("lets a run by itself wait for a later round, which is no failure", async () => {
+        const rita = await person();
+        const source = await layer();
+        const ids = [
+          await made([source], {}, rita),
+          await made([source], {}, rita),
+          await made([source], {}, rita),
+        ];
+        await change(source);
+        const by = limited();
+        const total = async () => (await Promise.all(ids.map(jobsOf))).flat();
+        // All three are sent before one of them has a job; two are given back.
+        for (let n = 1; n <= ids.length; n++) {
+          await round(by);
+          const jobs = await total();
+          expect(jobs).toHaveLength(n);
+          expect(jobs.filter((job) => job.status === "queued")).toHaveLength(1);
+          for (const id of ids) {
+            const row = await schedule(id);
+            expect(row.failures).toBe(0);
+            expect(row.last_status).not.toBe("failed");
+          }
+          // Nor sent again while it has to wait.
+          const sent = api.queue.enqueued.length;
+          await round(by);
+          expect(api.queue.enqueued).toHaveLength(sent);
+          const [open] = jobs.filter((job) => job.status === "queued");
+          await sql(
+            "update karta.recipes set bytes = 200, made_at = now(), source_state = '{}' where layer_id = $1",
+            [open.layer_id],
+          );
+          await finish(open.layer_id);
+        }
+        // Each saw what the one before took: 1000 less the other two layers.
+        const given = (await total())
+          .sort((a, b) => a.created_at - b.created_at)
+          .map((job) => job.payload.max_bytes);
+        expect(given).toEqual([800, 700, 600]);
+      });
     });
 
     it("says nothing of the fields when the recipe no longer fits", async () => {
@@ -951,6 +1082,79 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       expect(other.json.sources[0]?.title).toBeNull();
       expect((await ask(mia, "DELETE", `/layers/${id}`)).status).toBeLessThan(300);
       expect(await recipe(id)).toBeUndefined();
+    });
+
+    it("refuses the same through MCP, whose tools change no layer's data", async () => {
+      const id = await made([await layer()]);
+      const { secret } = await api.apiKeys.createPersonalKey(
+        { name: "Agent", access: "write", expiresAt: new Date(Date.now() + 86_400_000) },
+        mia.id,
+      );
+      // What every tool reaches the server with.
+      const call = apiCaller(api.app, `Bearer ${secret}`, {});
+      const file = { filename: "new.geojson", size: 10, contentType: "", replaceLayerId: id };
+      const calls: ["POST", string, unknown][] = [
+        ["POST", `/layers/${id}/items`, { properties: { name: "C" }, geometry: null }],
+        ["POST", `/layers/${id}/fields`, { name: "height", type: "decimal" }],
+        ["POST", "/uploads", { ...file, teamId: planners.id }],
+      ];
+      for (const [method, path, body] of calls) {
+        await expect(call(method, path, { body }), path).rejects.toMatchObject({
+          code: "layer_has_recipe",
+        });
+      }
+      // A new tool that writes has to be thought of here.
+      expect(TOOLS.filter((tool) => !tool.readOnly).map((tool) => tool.name)).toEqual([
+        "save_style",
+        "create_map",
+        "save_map",
+        "upload_file",
+        "finish_upload",
+      ]);
+      const upload = TOOLS.find((tool) => tool.name === "upload_file");
+      expect(upload?.input.safeParse(file).success).toBe(false);
+    });
+
+    it("asks the database as much for its tile as for another layer's", async () => {
+      const [id, plain] = [await made([await layer()]), await layer()];
+      const snapshot = await loadCatalog(db);
+      const app = new Hono();
+      app.route(
+        "/ogc",
+        ogcRoutes({
+          catalog: {
+            current: async () => snapshot,
+            layerBySlug: async (slug: string) => snapshot.layersBySlug.get(slug),
+          },
+          tiles: createTileService(db, createLiveTileEngine(db)),
+          tokens: api.tokens,
+          baseUrl: `${TEST_APP_URL}/ogc`,
+          pubBaseUrl: `${TEST_APP_URL}/pub`,
+          bundledFonts: [],
+        }),
+      );
+      const { token } = await api.tokens.issue({ sub: admin.id, teams: [], admin: true });
+      const asked = async (layerId: string) => {
+        const slug = snapshot.layersById.get(layerId)?.slug;
+        const queries = vi.spyOn(pg.Client.prototype, "query");
+        try {
+          const res = await app.request(`/ogc/collections/${slug}/tiles/WebMercatorQuad/5/10/17`, {
+            headers: { authorization: `Bearer ${token}` },
+          });
+          expect(res.status).toBe(200);
+          return queries.mock.calls.map(([query]) =>
+            typeof query === "string" ? query : (query as unknown as { text: string }).text,
+          );
+        } finally {
+          queries.mockRestore();
+        }
+      };
+      // The first request may open a connection.
+      await asked(plain);
+      const [other, own] = [await asked(plain), await asked(id)];
+      expect(other.length).toBeGreaterThan(0);
+      expect(own).toHaveLength(other.length);
+      expect(own.join(" ")).not.toMatch(/recipe/);
     });
 
     it("loads it with the catalog, so a tile asks nothing more", async () => {

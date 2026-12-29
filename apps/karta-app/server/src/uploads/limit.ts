@@ -9,7 +9,8 @@
  * - pictures on maps' pages (D-203) by `created_by`, unused ones too until they are
  *   cleaned up;
  * - the tables of layers made from other layers (D-253), by the `owner_id` of the recipe,
- *   as they were last made: such a layer has no file;
+ *   as they were last made: such a layer has no file. After "Keep as it is" they stay with
+ *   that person, in `kept_layers`, until the layer goes or a file replaces its data;
  * - for an import of photos (D-190), beside the photos it has added: what is left of the
  *   zip's size, or the photos still to come when those are more. So an import takes from
  *   its start what it takes at most.
@@ -63,6 +64,9 @@ function usedSql(userId?: string): SQL {
       union all
       select r.owner_id, r.bytes from ${schema.recipes} r
       where ${of(sql`r.owner_id`)}
+      union all
+      select k.owner_id, k.bytes from ${schema.keptLayers} k
+      where ${of(sql`k.owner_id`)}
       union all
       select i.created_by, greatest(zip.size - added.size, coming.size) - zip.size
       from ${schema.attachmentImports} i
@@ -154,7 +158,7 @@ export function refusal(room: Room, adding: number, reader: Reader): ApiError | 
 }
 
 /** The limit that holds for a person now, by their role in the database; undefined for none. */
-async function limitOf(
+export async function limitOf(
   tx: DbOrTx,
   userId: string | null,
   { userStorageMaxBytes }: StorageLimit,

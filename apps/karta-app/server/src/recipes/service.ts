@@ -29,7 +29,7 @@ import { assertUploadTeam, uploadRights } from "../uploads/access.js";
 import { assertRoom, type StorageLimit } from "../uploads/limit.js";
 import { type PersonRef, personRef } from "../users/names.js";
 import type { MadeLayer, Stopped } from "./made.js";
-import { bytesLeft } from "./retry.js";
+import { bytesLeft, refuseSecondRun } from "./retry.js";
 import { assertValid, chainProblem, type Judged, judge, lockRecipes } from "./rights.js";
 import { type RecipeRow, recipeOf } from "./run.js";
 
@@ -290,6 +290,7 @@ export function createRecipeService(
       if (now || values.stopped === null || follow === true) {
         await wantRun(tx, layerId, user.id, { now, follow: follow === true });
       }
+      if (now) await refuseSecondRun(tx, options, user.id);
       if (after.ownerId !== before.ownerId && after.ownerId !== null) {
         await assertRoom(tx, options, { userId: user.id, adding: after.bytes, reader: "self" });
       } else if (now) await bytesLeft(tx, options, user.id, "self", after);
@@ -338,6 +339,7 @@ export function createRecipeService(
         const rights = await uploadRights(tx, user);
         await assertUploadTeam(tx, rights, teamId);
         const judged = await assertUsable(tx, rights, recipe);
+        await refuseSecondRun(tx, options, user.id);
         const maxBytes = await bytesLeft(tx, options, user.id, "self", undefined);
         return jobs.record(tx, {
           type: "recipe_run",
@@ -372,7 +374,16 @@ export function createRecipeService(
         if (!(await recipeOf(tx, layerId))) throw recipeNotFound(layerId);
         // It would write into what is an ordinary layer by then.
         await refuseOpenJobs(tx, layerId, ["recipe_run"]);
-        await tx.delete(schema.recipes).where(eq(schema.recipes.layerId, layerId));
+        const [gone] = await tx
+          .delete(schema.recipes)
+          .where(eq(schema.recipes.layerId, layerId))
+          .returning({ ownerId: schema.recipes.ownerId, bytes: schema.recipes.bytes });
+        // The data stay, so they go on counting for the person they counted for (D-196).
+        if (gone?.ownerId) {
+          await tx
+            .insert(schema.keptLayers)
+            .values({ layerId, ownerId: gone.ownerId, bytes: gone.bytes });
+        }
         // It has no address, so without the recipe there is nothing it could do.
         await tx.delete(schema.layerSchedules).where(eq(schema.layerSchedules.layerId, layerId));
         await notifyCatalog(tx, { entity: "layer", id: layerId, action: "update" });

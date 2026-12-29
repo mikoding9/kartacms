@@ -17,6 +17,31 @@ export const PERSON_KEY = "person";
 const LOAD_TYPES: readonly string[] = ["vector_ingest", "raster_build", "recipe_run"];
 export const isLoad = (type: string): boolean => LOAD_TYPES.includes(type);
 
+/** A second transaction that adds a load for the person waits for the end of the first. */
+async function lockLoads(tx: DbOrTx, userId: string): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`karta.loads:${userId}`}::text, 0))`,
+  );
+}
+
+/**
+ * Whether a layer is being made with this person's rights (D-253), whoever or whatever
+ * asked. Holds the same lock as `refuseMoreLoads`, so the answer stays true until the
+ * transaction ends, and what a run that has ended takes is seen after it.
+ */
+export async function isMakingLayer(tx: DbOrTx, userId: string): Promise<boolean> {
+  await lockLoads(tx, userId);
+  const n = await tx.$count(
+    schema.jobs,
+    and(
+      eq(schema.jobs.type, "recipe_run"),
+      inArray(schema.jobs.status, ["queued", "running"]),
+      sql`${schema.jobs.payload} ->> 'owner_id' = ${userId}`,
+    ),
+  );
+  return n > 0;
+}
+
 /**
  * 409 too_many_loads when the person has as many unfinished loads as they may. With
  * `lock`, for the transaction that adds one, a second one waits for its end. Taken after
@@ -28,11 +53,7 @@ export async function refuseMoreLoads(
   max: number,
   options: { lock?: boolean } = {},
 ): Promise<void> {
-  if (options.lock) {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`karta.loads:${userId}`}::text, 0))`,
-    );
-  }
+  if (options.lock) await lockLoads(tx, userId);
   const n = await tx.$count(
     schema.jobs,
     and(

@@ -259,6 +259,12 @@ const running: ErrorDoc = {
   when: "The layer is being made again, built, or exported.",
 };
 
+const oneAtATime: ErrorDoc = {
+  status: 409,
+  code: "too_many_loads",
+  when: "The caller has as many unfinished loads as they may (D-223). With a storage limit, one layer at a time is made for a person.",
+};
+
 export const recipeDocs: RouteDoc[] = [
   {
     method: "post",
@@ -315,6 +321,7 @@ export const recipeDocs: RouteDoc[] = [
         when: "The caller isn't an admin or in the team `teamId`.",
       },
       noRoom,
+      oneAtATime,
       tooManyLoads,
       invalidRecipe,
       { status: 422, code: "team_required", when: "Not an admin, and no `teamId`." },
@@ -352,6 +359,7 @@ export const recipeDocs: RouteDoc[] = [
       recipeNotFound,
       running,
       noRoom,
+      oneAtATime,
       invalidRecipe,
       {
         status: 422,
@@ -373,7 +381,15 @@ export const recipeDocs: RouteDoc[] = [
     stability: "experimental",
     params: LAYER_ID,
     responses: { 202: { description: "The recipe, running.", schema: RecipeSchema } },
-    errors: [layerNotFound, recipeNotFound, running, noRoom, invalidRecipe, unavailable],
+    errors: [
+      layerNotFound,
+      recipeNotFound,
+      running,
+      noRoom,
+      oneAtATime,
+      invalidRecipe,
+      unavailable,
+    ],
   },
   {
     method: "delete",

@@ -2,10 +2,38 @@
 import { recipeLayers } from "@karta/job-types/recipe";
 import type * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
+import { isMakingLayer } from "../jobs/loads.js";
 import type { DbOrTx } from "../jobs/service.js";
 import { assertUploadTeam, uploadRights } from "../uploads/access.js";
-import { type Reader, refusal, roomOf, type StorageLimit } from "../uploads/limit.js";
+import { limitOf, type Reader, refusal, roomOf, type StorageLimit } from "../uploads/limit.js";
 import { assertValid, chainProblem, judge } from "./rights.js";
+
+/**
+ * Whether another run has the room that is left already: someone with a storage limit has
+ * one unfinished run at a time, or each would get all of it as its `max_bytes`. Before
+ * `bytesLeft`, and after the locks on the layers.
+ */
+export async function mustWait(
+  tx: DbOrTx,
+  storage: StorageLimit,
+  userId: string,
+): Promise<boolean> {
+  return (await limitOf(tx, userId, storage)) !== undefined && (await isMakingLayer(tx, userId));
+}
+
+/** 409 too_many_loads for a person who asks for a run while another one has the room. */
+export async function refuseSecondRun(
+  tx: DbOrTx,
+  storage: StorageLimit,
+  userId: string,
+): Promise<void> {
+  if (!(await mustWait(tx, storage, userId))) return;
+  throw new ApiError(
+    409,
+    "too_many_loads",
+    "One layer is being made for you already, the most for one person at a time. Try again when it is finished, or cancel its job.",
+  );
+}
 
 /**
  * The most bytes that a layer made for this person may take: what is left of their storage
@@ -48,6 +76,7 @@ export async function payloadAgain(
   assertValid(judged.problems);
   const chain = await chainProblem(tx, recipeLayers(recipe), undefined);
   if (chain) assertValid([chain]);
+  await refuseSecondRun(tx, storage, ownerId);
   const maxBytes = await bytesLeft(tx, storage, ownerId, "self", undefined);
   return { ...rest, ...(maxBytes !== undefined ? { max_bytes: maxBytes } : {}) };
 }

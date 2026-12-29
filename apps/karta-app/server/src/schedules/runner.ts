@@ -237,6 +237,16 @@ const hostnameOf = (url: string | null): string | null =>
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * No other layer is being made for the owner of this one's recipe, if the storage limit
+ * holds for them: then only one is at a time (D-253, recipes/retry.ts).
+ */
+const ownerIsFree = (layerId: SQL) => sql`not exists (select 1 from ${schema.recipes} r
+  join ${schema.users} u on u.id = r.owner_id and u.role <> 'admin'
+  join ${schema.jobs} j on j.type = 'recipe_run' and j.status in ('queued', 'running')
+    and j.payload ->> 'owner_id' = r.owner_id::text
+  where r.layer_id = ${layerId})`;
+
 /** Not while a replace or a build of the layer is going on (D-116). */
 const layerIsFree = (layerId: SQL) => sql`not exists (select 1 from ${schema.jobs} j
   where j.layer_id = ${layerId} and j.type = any(${sql.param(REPLACE_JOB_TYPES)}::text[])
@@ -487,6 +497,8 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
               and(s.enabled, sql`${s.nextRunAt} <= now()`, notStoppedSql(sql`${s.layerId}`)),
             ),
             layerIsFree(sql`${s.layerId}`),
+            // Not sent only to be given back.
+            options.userStorageMaxBytes === undefined ? undefined : ownerIsFree(sql`${s.layerId}`),
           ),
         )
         .orderBy(asc(sql`coalesce(${s.runRequestedAt}, ${s.nextRunAt})`), asc(s.layerId))
@@ -710,7 +722,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
    * Makes a layer again from its sources (D-253), with the rights that its recipe's owner
    * has now. A recipe that may no longer run stops for good, and the layer keeps its data.
    */
-  async function remake({ own, layer }: Run): Promise<Outcome | JobRow> {
+  async function remake({ own, layer }: Run): Promise<Outcome | JobRow | "later"> {
     return transact(db, async (tx) => {
       // As in reload: what decides is the update in giveJob.
       const [still] = await tx.select({ id: s.runId }).from(s).where(mine(own));
@@ -723,6 +735,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
         await giveJob(tx, own, run.job.id);
         return run.job;
       }
+      if ("later" in run) return "later";
       if (await stopRecipe(tx, layer.id, run.stop)) {
         await recordStop(tx, options.audit, locked, run.stop);
       }
@@ -801,7 +814,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
   async function work(run: Run, ctx: TaskContext, signal: AbortSignal): Promise<string> {
     const { own, schedule, layer } = run;
     let started = false;
-    let result: Outcome | JobRow | null;
+    let result: Outcome | JobRow | "later" | null;
     try {
       signal.throwIfAborted();
       result = layer.made
@@ -834,6 +847,10 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
       }
       if (!(await finish(own, { status: "failed", error }))) return "gone";
       throw new TaskFailed(error);
+    }
+    if (result === "later") {
+      await giveBack(mine(own));
+      return "given_back";
     }
     if (result && !("payload" in result)) {
       return (await finish(own, result)) ? result.status : "gone";
