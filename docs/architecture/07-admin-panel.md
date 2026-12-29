@@ -195,7 +195,7 @@ Milestone 5 adds sharing: the Share dialog in the map editor, badges on the Maps
   - **Embed**: an `<iframe>` snippet for `<origin>/m/<slug>?embed=1`, for public maps. Right after a key is created, the snippet uses the key link instead.
   - Copy uses the Clipboard API. Where it is missing or refused, the text is selected so it can be copied by hand.
 - **Maps home**: a card shows "Public", or for a private map what it is shared with: "Shared with Planning" (up to two teams by name, then "Shared with N teams") and "N keys", or "Shared · N keys" with keys alone. Members of a team see the maps shared with it, read-only.
-- **Access › API keys** (`/access/api-keys`): every key for admins, their own personal keys for others (D-085), newest first, with its kind, map (a link) or owner, prefix, status, last use, creation date and expiry. A new personal key ends in 90 days unless another end is chosen. Filters for kind and status show active keys by default.
+- **Access › API keys** (`/access/api-keys`): every key for admins, their own personal keys for others (D-085), newest first, with its kind, map (a link) or owner, prefix, status, last use, creation date and expiry. A new personal key ends in 90 days unless another end is chosen. Filters for kind and status show active keys by default. Below the list, **Give this to your agent** has a text to copy for an AI agent: it names this server's `/llms.txt` and never a key (D-244).
   - New personal key asks for a name, an access level (Read, or Read and write; D-172) and an expiry, which Read and write needs, at most a year ahead. It then shows the key once with a `curl` line and how to use it in QGIS: the `/ogc` address and the header `Authorization: Bearer <key>`, or `?api_key=` where a client cannot set headers.
   - The list shows each key's access level, says when a write key expires within 14 days, and names those that expired in the last 30 days.
   - A personal key whose owner was deleted is marked as reading nothing. Revoke works as in the Share dialog.
@@ -225,7 +225,7 @@ Milestone 6 adds cached mode and the tile-cache purge to the admin panel (D-074 
   - **Empty the cache** asks first: "This only frees space. Tiles are drawn again when they are next requested." It sends `DELETE /api/layers/:id/cache`, and the answered job becomes the last purge.
 - **Refresh** on a cached layer says that cached tiles are drawn again when they are next requested, and reloads the cache statistics.
 - **Layers list**: a "Cached" badge beside the title of a cached layer. Live layers have none.
-- **Activity › Jobs**: purges are maintenance jobs, hidden by default. "Show maintenance jobs" adds `?maintenance=true`. The type is labelled "Clear cached tiles". Its job page shows the layer, or "All layers (scheduled sweep)", and "Deleted N tiles".
+- **Activity › Jobs**: purges are maintenance jobs, hidden by default. "Show maintenance jobs" adds `?maintenance=true`. The type is labelled "Clear cached tiles". Its job page shows the layer, or "All layers (scheduled sweep)" for one from before D-247, and "Deleted N tiles".
 
 ### Milestone 7
 

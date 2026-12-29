@@ -9,7 +9,7 @@ const fill = (text: string, properties: Record<string, unknown>) =>
 /** As the popup shows it. */
 function draw(text: string, properties: Record<string, unknown>): HTMLElement {
   const element = document.createElement("div");
-  const nodes = renderMarkdown(fill(text, properties), false);
+  const nodes = renderMarkdown(fill(text, properties));
   if (nodes) element.append(nodes);
   document.body.append(element);
   return element;

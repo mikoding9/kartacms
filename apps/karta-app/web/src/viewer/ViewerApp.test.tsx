@@ -360,6 +360,11 @@ describe("ViewerApp", () => {
                   label: "Safe",
                   action: { type: "link", href: "https://example.org" },
                 }),
+                block("f", {
+                  type: "button",
+                  label: "Only oaks",
+                  action: { type: "link", href: '#filter={"q":["oak"]}' },
+                }),
                 block("n", { type: "title", text: "Phones only", show: { desktop: false } }),
                 block("l", { type: "layers", only: ["l-parks"] }),
                 block("s", { type: "basemaps", basemaps: ["b2"] }),
@@ -387,6 +392,9 @@ describe("ViewerApp", () => {
       "href",
       "https://example.org",
     );
+    const filter = screen.getByRole("link", { name: "Only oaks" });
+    expect(filter).toHaveAttribute("href", '#filter={"q":["oak"]}');
+    expect(filter).not.toHaveAttribute("target");
     expect(screen.queryByRole("checkbox", { name: "Roads" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: "Parks" }));
     expect(map.setLayoutProperty).toHaveBeenCalledWith("karta:parks:fill", "visibility", "none");

@@ -109,6 +109,7 @@ export function AboutDrawer({
         onChange={(event) => onChange({ slug: event.target.value })}
       />
       <MarkdownField
+        linksHere
         label="Description"
         description="You can use Markdown, e.g. **bold**, lists and links. Lists of maps show the first line."
         value={draft.description}

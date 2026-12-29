@@ -43,6 +43,8 @@ const EXPECTED: Record<string, string> = {
   getStats: "2xx 2xx 2xx 2xx 2xx 2xx",
   streamEvents: "2xx 2xx 2xx 2xx 2xx 2xx",
   createTileToken: "2xx 2xx 2xx 2xx 2xx 2xx",
+  // With a key only (D-245).
+  mcp: Array(6).fill("api_key_required").join(" "),
   listApiKeys: "2xx 2xx 2xx 2xx 2xx 2xx",
   createPersonalApiKey: "2xx 2xx 2xx 2xx 2xx 2xx",
   // Someone else's.
@@ -320,6 +322,8 @@ const ROUTES = API_GROUP.routes.filter((r) => r.operationId !== "metrics");
 const PUBLIC: Record<string, number> = {
   apiHealth: 200,
   apiOpenApi: 200,
+  getAgentGuide: 200,
+  getAgentOpenApi: 200,
   // better-auth answers these; a stand-in does here.
   signIn: 200,
   signInSso: 200,
@@ -342,6 +346,7 @@ const OWN: Record<string, string> = {
 /** The status of each code in the tables; every use of a code has the same one. */
 const STATUS: Record<string, number> = {
   invalid_url: 400,
+  api_key_required: 401,
   ability_required: 403,
   admin_required: 403,
   export_not_allowed: 403,
@@ -377,6 +382,7 @@ function withKey(route: RouteDoc, access: KeyAccess, session: string): string {
   const path = `/api${route.path.replace(/:([A-Za-z0-9_]+)/g, "x")}`;
   const rule = requirementFor(route.method.toUpperCase(), path)?.key;
   if (!rule) return "key_not_allowed";
+  if (route.operationId === "mcp") return "2xx";
   return rule === "write" && access === "read" ? "key_read_only" : session;
 }
 
@@ -926,6 +932,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
     const bodies: Record<string, unknown> = {
       updateMe: { name: "New name" },
       createTileToken: {},
+      mcp: { jsonrpc: "2.0", id: 1, method: "tools/list" },
       createPersonalApiKey: { name: "Mine" },
       createMapApiKey: { name: "Site" },
       updateLayer: { title: "New title" },
@@ -1072,6 +1079,9 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
     const sent = await body(route, p, own);
     if (sent && "json" in sent) headers.set("content-type", "application/json");
     if (sent && "png" in sent) headers.set("content-type", "image/png");
+    if (route.operationId === "mcp") {
+      headers.set("accept", "application/json, text/event-stream");
+    }
     const path = route.path.replace(/:([A-Za-z0-9_]+)/g, (_, name: string) => {
       if (!p[name]) throw new Error(`${route.operationId}: nothing for :${name}`);
       return p[name];
@@ -1158,7 +1168,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
               ? {}
               : { body: JSON.stringify(PUBLIC_BODIES[route.operationId] ?? {}) }),
           });
-          const open = ["/health", "/openapi.json"].includes(route.path);
+          const open = /^\/(health|openapi\.json|agents\/.+)$/.test(route.path);
           expect(res.status).toBe(open ? 200 : 403);
           if (!open) expect(await res.json()).toMatchObject({ error: "key_not_allowed" });
           return;

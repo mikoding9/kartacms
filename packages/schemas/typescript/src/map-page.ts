@@ -44,13 +44,24 @@ export function inSheet(panel: PagePanel): boolean {
   return panel.phone === "sheet" || !panel.blocks.every((block) => ON_THE_MAP.has(block.type));
 }
 
+/** Whether it filters the map it stands on (D-213): `#filter=…` and nothing before it. */
+export const filtersThisMap = (address: string) => /^\s*#filter=/.test(address);
+
+/** A path on this site, or `#filter=…` for the map itself; null for any other address. */
+export function addressHere(address: string): string | null {
+  const text = address.trim();
+  // Browsers drop these from an address: `/`, a tab and `/x.org` would leave the site.
+  if (/[\t\r\n]/.test(text)) return null;
+  return /^\/(?![/\\])/.test(text) || filtersThisMap(text) ? text : null;
+}
+
 /**
  * An address a button or a picture may lead to; null for any other, such as
  * `javascript:`. A path stays on this site.
  */
 export function safeAddress(address: string): string | null {
   const text = address.trim();
-  if (/^\/(?![/\\])/.test(text)) return text;
+  if (addressHere(text) !== null) return text;
   return /^(?:https?:\/\/[^\s/\\?#]|mailto:[^\s]|tel:[^\s])/i.test(text) ? text : null;
 }
 

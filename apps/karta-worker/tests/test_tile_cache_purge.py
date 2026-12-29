@@ -1,10 +1,10 @@
-"""tile_cache_purge and tile_cache_sweep against PostgreSQL (D-076). No GDAL needed.
+"""tile_cache_purge, and the cleanup of all layers' tiles, on PostgreSQL. No GDAL needed.
 
 The DB tests run when KARTA_TEST_ADMIN_DATABASE_URL is set. They connect as
 the ``karta_worker`` role when KARTA_WORKER_DB_PASSWORD is set (so the grants
 are checked too), otherwise with the worker's usual settings. They create their
 own layers, tiles and jobs rows with the admin connection and remove them
-again; the sweep is limited to the test's layers, so no other tile is touched.
+again; the cleanup is limited to the test's layers, so no other tile is touched.
 """
 
 from __future__ import annotations
@@ -14,6 +14,8 @@ import os
 import secrets
 import uuid
 from collections.abc import Iterator
+from datetime import timedelta
+from functools import partial
 from typing import Any
 
 import psycopg
@@ -23,19 +25,9 @@ from psycopg.rows import dict_row
 
 from karta_job_types import TileCachePurgeJob
 from karta_worker.db import Database, DbSettings
+from karta_worker.tasks import cleanup
 from karta_worker.tasks import tile_cache_purge as purge_task
-from karta_worker.tasks.tile_cache_purge import PurgeError, sweep_crons
-
-# --- Unit: the cron setting ---------------------------------------------------
-
-
-def test_sweep_cron_default_and_off() -> None:
-    assert sweep_crons({}) == ["*/15 * * * *"]
-    assert sweep_crons({"KARTA_TILE_CACHE_SWEEP_CRON": "  "}) == ["*/15 * * * *"]
-    assert sweep_crons({"KARTA_TILE_CACHE_SWEEP_CRON": "OFF"}) == []
-    assert sweep_crons({"KARTA_TILE_CACHE_SWEEP_CRON": "0  3 * * *"}) == ["0 3 * * *"]
-    with pytest.raises(ValueError, match="five-field"):
-        sweep_crons({"KARTA_TILE_CACHE_SWEEP_CRON": "hourly"})
+from karta_worker.tasks.tile_cache_purge import PurgeError
 
 
 def test_scope_all_needs_layers() -> None:
@@ -95,7 +87,7 @@ class Env:
         self, layer_id: str, revision: int, count: int, age_seconds: int = 0, z: int = 14
     ) -> None:
         self.q(
-            "INSERT INTO karta.tile_cache (layer_id, revision, z, x, y, tile, etag, created_at) "
+            "INSERT INTO karta.tile_cache (layer_id, revision, z, x, y, gzipped, etag, created_at) "
             "SELECT %s, %s, %s, i, 0, '\\x1a00'::bytea, '\"e\"', "
             "now() - make_interval(secs => %s) FROM generate_series(0, %s - 1) i",
             layer_id,
@@ -166,7 +158,7 @@ def test_stale_deletes_old_revisions_and_expired_tiles(env: Env) -> None:
     env.tiles(layer, 2, 4)  # old revision
     env.tiles(layer, 3, 3, age_seconds=700)  # expired
     env.q(
-        "INSERT INTO karta.tile_cache (layer_id, revision, z, x, y, tile, etag) "
+        "INSERT INTO karta.tile_cache (layer_id, revision, z, x, y, gzipped, etag) "
         "SELECT %s, 3, 15, i, 0, '\\x'::bytea, '\"e\"' FROM generate_series(0, 4) i",
         layer,
     )  # current and fresh (empty tiles included)
@@ -233,16 +225,6 @@ def test_scope_all_empties_the_layer(env: Env) -> None:
 
 
 @needs_db
-def test_scope_all_without_layer_fails_the_job(env: Env) -> None:
-    job_id = env.job(None, "all")
-    with pytest.raises(PurgeError):
-        env.run(job_id)
-    row = env.job_row(job_id)
-    assert row["status"] == "failed"
-    assert "needs a layer" in row["error"]
-
-
-@needs_db
 def test_batches_until_a_short_batch(env: Env) -> None:
     layer = env.layer(revision=2)
     env.tiles(layer, 1, 7)
@@ -298,7 +280,10 @@ def test_cancelled_job_does_nothing(env: Env) -> None:
 
 
 @needs_db
-def test_sweep_records_its_own_job(env: Env) -> None:
+def test_the_cleanup_purges_the_tiles_of_all_layers(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(purge_task, "purge", partial(purge_task.purge, batch_size=2))
     cached = env.layer(revision=2, max_age=60)
     live = env.layer(mode="live", revision=1)
     gone = env.layer()
@@ -309,21 +294,27 @@ def test_sweep_records_its_own_job(env: Env) -> None:
     env.tiles(gone, 3, 2)
     env.q("DELETE FROM karta.layers WHERE id = %s", gone)
 
-    result = purge_task.run_sweep(
-        hatchet_run_id="test-run", db=env.db, batch_size=2, only_layers=env.layers
-    )
-    env.jobs.append(result["job_id"])
+    def clean(keep_going: Any = lambda: True) -> dict[str, Any]:
+        return cleanup.cleanup(
+            env.db,
+            NoFiles(),  # type: ignore[arg-type]
+            grace=timedelta(days=1),
+            only_layers=env.layers,
+            keep_going=keep_going,
+        )
 
-    assert result["deleted"] == 7
-    assert result["layers"] == 3
-    assert env.count(cached) == 3
-    assert env.count(live) == 0
-    assert env.count(gone) == 0
-    row = env.job_row(result["job_id"])
-    assert row["type"] == "tile_cache_purge"
-    assert row["status"] == "succeeded"
-    assert row["layer_id"] is None
-    assert row["payload"] == {"job_id": result["job_id"], "scope": "stale"}
-    assert row["hatchet_run_id"] == "test-run"
-    assert row["result"] == {"deleted": 7, "layers": 3}
-    assert row["started_at"] is not None and row["finished_at"] is not None
+    def left() -> int:
+        return sum(env.count(i) for i in (cached, live, gone))
+
+    # Its last step: it stops after the first batch.
+    before = left()
+    stopped = clean(lambda: left() == before)
+    assert (stopped["complete"], stopped["deleted_tiles"]) == (False, 2)
+    outcome = clean()
+    assert (outcome["complete"], outcome["deleted_tiles"]) == (True, 5)
+    assert [env.count(i) for i in (cached, live, gone)] == [3, 0, 0]
+
+
+class NoFiles:
+    def list(self, prefix: str) -> list[Any]:
+        return []

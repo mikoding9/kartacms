@@ -97,6 +97,79 @@
     }
   ],
   "paths": {
+    "/agents/guide.md": {
+      "get": {
+        "operationId": "getAgentGuide",
+        "tags": [
+          "Service"
+        ],
+        "summary": "The guide for AI agents",
+        "description": "How to make a good map through this API, with examples that run on the sample data (D-244). `/llms.txt` leads to it.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
+        "responses": {
+          "200": {
+            "description": "Markdown.",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/agents/openapi.json": {
+      "get": {
+        "operationId": "getAgentOpenApi",
+        "tags": [
+          "Service"
+        ],
+        "summary": "The short API description for AI agents",
+        "description": "Only the calls that make a map, on `/api` and `/pub`, small enough to read whole (D-244).\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
+        "responses": {
+          "200": {
+            "description": "An OpenAPI 3.1 document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/api-keys": {
       "get": {
         "operationId": "listApiKeys",
@@ -3947,7 +4020,7 @@
             }
           },
           "409": {
-            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.\n\n`import_active`: The job replaces a layer's data while photos from a zip are being added (D-190).\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
+            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.\n\n`import_active`: The job replaces a layer's data while photos from a zip are being added (D-190).\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18168,7 +18241,7 @@
                                           "href": {
                                             "type": "string",
                                             "maxLength": 2000,
-                                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                           },
                                           "align": {
                                             "type": "string",
@@ -18312,7 +18385,7 @@
                                                   "href": {
                                                     "type": "string",
                                                     "maxLength": 2000,
-                                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                   },
                                                   "newTab": {
                                                     "type": "boolean"
@@ -20768,7 +20841,7 @@
           "Maps"
         ],
         "summary": "Change a map's title, description, slug or keywords",
-        "description": "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "description": "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL. `visibility` is refused here: send it to `POST /maps/{id}/visibility`.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -21439,7 +21512,7 @@
                           "href": {
                             "type": "string",
                             "maxLength": 2000,
-                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                           },
                           "align": {
                             "type": "string",
@@ -21583,7 +21656,7 @@
                                   "href": {
                                     "type": "string",
                                     "maxLength": 2000,
-                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                   },
                                   "newTab": {
                                     "type": "boolean"
@@ -24538,7 +24611,7 @@
                                                             "href": {
                                                               "type": "string",
                                                               "maxLength": 2000,
-                                                              "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                              "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                             },
                                                             "align": {
                                                               "type": "string",
@@ -24679,7 +24752,7 @@
                                                                     "href": {
                                                                       "type": "string",
                                                                       "maxLength": 2000,
-                                                                      "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                                      "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                                     },
                                                                     "newTab": {
                                                                       "type": "boolean"
@@ -27990,7 +28063,7 @@
                                                   "href": {
                                                     "type": "string",
                                                     "maxLength": 2000,
-                                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                   },
                                                   "align": {
                                                     "type": "string",
@@ -28134,7 +28207,7 @@
                                                           "href": {
                                                             "type": "string",
                                                             "maxLength": 2000,
-                                                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                           },
                                                           "newTab": {
                                                             "type": "boolean"
@@ -30760,7 +30833,7 @@
           "Maps"
         ],
         "summary": "Send a picture for a map's page",
-        "description": "A picture for the map's `design` (D-203), at most 2 MB. It counts in the caller's storage. A design can name 30; one that no design and no draft names is deleted after a day.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "description": "A picture for the map's `design` (D-203), at most 2 MB. It counts in the caller's storage. A design can name 30; one that no design and no draft names is deleted after a day.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -30816,7 +30889,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30826,7 +30899,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`map_not_editable`: The caller may not change the map.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`map_not_editable`: The caller may not change the map.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30879,6 +30952,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -32645,6 +32721,125 @@
         "security": [
           {
             "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/mcp": {
+      "post": {
+        "operationId": "mcp",
+        "tags": [
+          "Service"
+        ],
+        "summary": "Tools for AI agents (MCP)",
+        "description": "The Model Context Protocol over Streamable HTTP, without sessions (D-245): an AI agent finds layers, makes styles and private maps, and checks them. It takes an API key only, never a session; the tools do what the key may do on the other routes, and none deletes anything, makes anything public or changes a public map. A client asks the server itself for the tools and their formats.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "x-stability-level": "internal",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jsonrpc": {
+                    "type": "string",
+                    "const": "2.0"
+                  },
+                  "method": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "jsonrpc",
+                  "method"
+                ],
+                "additionalProperties": {},
+                "description": "One JSON-RPC message of the protocol."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The JSON-RPC answer; for clients of older protocol versions as `text/event-stream`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonrpc": {
+                      "type": "string",
+                      "const": "2.0"
+                    }
+                  },
+                  "required": [
+                    "jsonrpc"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "A notification was taken."
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.\n\n`api_key_required`: No API key; a session doesn't count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin. The `Origin` is another site's.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -44102,7 +44297,7 @@
                                   "href": {
                                     "type": "string",
                                     "maxLength": 2000,
-                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                   },
                                   "align": {
                                     "type": "string",
@@ -44243,7 +44438,7 @@
                                           "href": {
                                             "type": "string",
                                             "maxLength": 2000,
-                                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                           },
                                           "newTab": {
                                             "type": "boolean"

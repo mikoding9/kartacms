@@ -42,7 +42,7 @@ JOBS = sorted(name for name, options in OPTIONS.items() if "on_crons" not in opt
 
 def test_the_jobs_are_found() -> None:
     assert {"vector_ingest", "raster_build", "vector_tile_build", "export"} <= set(JOBS)
-    assert {"cleanup", "tile_cache_sweep"}.isdisjoint(JOBS)
+    assert "cleanup" not in JOBS
 
 
 @pytest.mark.parametrize("name", JOBS)

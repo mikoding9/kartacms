@@ -20,7 +20,7 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions # actions stay pinned by commit SHA
-    directory: /
+    directories: [/, /.github/actions/build-images]
     schedule: { interval: weekly, day: monday }
     groups:
       actions:

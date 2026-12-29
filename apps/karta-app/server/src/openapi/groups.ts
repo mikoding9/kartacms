@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 import { APP_NAME } from "../brand.js";
+import { agentDocs } from "../routes/agents.js";
 import { apiKeyDocs } from "../routes/api-keys.js";
 import { assetDocs } from "../routes/assets.js";
 import { attachmentImportDocs } from "../routes/attachment-imports.js";
@@ -24,6 +25,7 @@ import { mapDraftDocs } from "../routes/map-drafts.js";
 import { mapImageDocs } from "../routes/map-images.js";
 import { mapVersionDocs } from "../routes/map-versions.js";
 import { mapDocs } from "../routes/maps.js";
+import { mcpDocs } from "../routes/mcp.js";
 import { pubDocs } from "../routes/pub.js";
 import { remoteDocs } from "../routes/remote.js";
 import { sampleDocs } from "../routes/sample.js";
@@ -231,6 +233,8 @@ export const API_GROUP: DocGroup = {
       healthDoc("/api"),
       metricsDoc,
       documentDoc("/api"),
+      ...mcpDocs,
+      ...agentDocs,
       ...authDocs,
       ...userDocs,
       ...layerDocs,

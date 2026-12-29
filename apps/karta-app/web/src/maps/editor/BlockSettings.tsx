@@ -9,6 +9,7 @@ import type {
   PagePanel,
   SavedView,
 } from "@karta/job-types/map-page";
+import { filtersThisMap } from "@karta/job-types/map-page";
 import { useId, useRef, useState } from "react";
 import { LuUpload } from "react-icons/lu";
 import { api } from "../../api/client.ts";
@@ -139,6 +140,7 @@ function Own(props: BlockSettingsProps) {
             onSwitch={(on) => onChange({ text: on ? "" : undefined })}
           >
             <MarkdownField
+              linksHere
               label="Text"
               value={block.text ?? ""}
               onChange={(text) => onChange({ text: text.slice(0, 20_000) })}
@@ -190,13 +192,15 @@ function Own(props: BlockSettingsProps) {
                   onChange({ action: { ...block.action, href: event.target.value } })
                 }
               />
-              <Checkbox
-                label="In a new tab"
-                checked={block.action.newTab !== false}
-                onCheckedChange={(on) =>
-                  onChange({ action: { ...block.action, newTab: on ? undefined : false } })
-                }
-              />
+              {!filtersThisMap(block.action.href) && (
+                <Checkbox
+                  label="In a new tab"
+                  checked={block.action.newTab !== false}
+                  onCheckedChange={(on) =>
+                    onChange({ action: { ...block.action, newTab: on ? undefined : false } })
+                  }
+                />
+              )}
             </>
           )}
           {block.action.type === "view" &&

@@ -61,6 +61,7 @@ import type { NamePeople } from "../users/names.js";
 import type { UserService } from "../users/service.js";
 import { VERSION } from "../version.js";
 import type { WebhookService } from "../webhooks/service.js";
+import { agentRoutes } from "./agents.js";
 import { apiKeyRoutes } from "./api-keys.js";
 import { assetRoutes } from "./assets.js";
 import { attachmentImportRoutes } from "./attachment-imports.js";
@@ -78,6 +79,7 @@ import { mapDraftRoutes } from "./map-drafts.js";
 import { mapImageRoutes } from "./map-images.js";
 import { mapVersionRoutes } from "./map-versions.js";
 import { mapRoutes } from "./maps.js";
+import { mcpGate, mcpRoute } from "./mcp.js";
 import { remoteRoutes } from "./remote.js";
 import { sampleRoutes } from "./sample.js";
 import { scheduleRoutes } from "./schedules.js";
@@ -220,6 +222,9 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   );
   // The admin API's OpenAPI document is public (D-108).
   api.get("/openapi.json", (c) => c.json(groupDocument(API_GROUP, deps.publicAppUrl)));
+  api.use("/mcp", mcpGate(deps.publicAppUrl));
+  // The same for everyone, and nothing about what is on this server (D-244).
+  api.route("/", agentRoutes(deps.publicAppUrl));
   // better-auth's own limiter is off; this one keys on the address rule of D-121.
   const limits = deps.rateLimits;
   const addressOf = deps.clientAddress ?? connectionAddress;
@@ -244,6 +249,18 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.on(["GET", "POST"], "/auth/*", async (c) => guardHtml(await deps.authHandler(c.req.raw)));
   // A map key has no user: its exchange comes before the guards (D-072).
   api.post("/tile-tokens", mapKeyTileTokens(deps.tokens, deps.now));
+  const log = deps.log ?? ((message: string) => console.warn(`[karta-app] ${message}`));
+  // Before the session is looked at: only a key counts here (D-245).
+  api.post(
+    "/mcp",
+    mcpRoute({
+      api,
+      publicAppUrl: deps.publicAppUrl,
+      catalog: deps.catalog,
+      writes: limits?.mcpWrites,
+      log,
+    }),
+  );
   // Invite and reset links: the user has no session yet (D-082).
   api.route(
     "/",
@@ -277,8 +294,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
     const elsewhere = /\/(tile-tokens|draft|camera|images)$/.test(c.req.path);
     if (change && c.res.status < 400 && !elsewhere) deps.onChange?.();
   });
-  if (deps.audit)
-    api.use("*", auditTrail(deps.audit, deps.log ?? ((m) => console.warn(`[karta-app] ${m}`))));
+  if (deps.audit) api.use("*", auditTrail(deps.audit, log));
 
   api.route("/", meRoutes(deps.users, deps.settings));
   // A layer a non-admin cannot read, and its styles, answer 404 (D-085).

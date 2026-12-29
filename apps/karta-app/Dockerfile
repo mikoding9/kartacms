@@ -13,7 +13,7 @@ ARG GDAL_IMAGE=ghcr.io/osgeo/gdal:ubuntu-small-3.13.4@sha256:8e046b5a136714258d3
 
 # build_pbf_glyphs, built the way the worker image builds it (same base, Rust
 # and tool versions). Only the glyphs it makes reach the runtime image.
-FROM ${GDAL_IMAGE} AS glyph-tool
+FROM ${GDAL_IMAGE} AS glyph-tool-build
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       build-essential ca-certificates curl git pkg-config libsqlite3-dev zlib1g-dev \
@@ -30,18 +30,22 @@ RUN arch="$(uname -m)" \
       aarch64) sha=62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125 ;; \
       *) echo "no rustup hash for $arch" >&2; exit 1 ;; \
     esac \
- && curl --proto '=https' --tlsv1.2 -sSfo /tmp/rustup-init \
+ && curl --proto '=https' --tlsv1.2 --retry 5 --retry-all-errors -sSfo /tmp/rustup-init \
       "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/$arch-unknown-linux-gnu/rustup-init" \
  && echo "$sha  /tmp/rustup-init" | sha256sum -c - \
  && chmod +x /tmp/rustup-init \
  && /tmp/rustup-init -y --profile minimal --default-toolchain "${RUST_VERSION}" \
  && cargo install --locked --root /opt/tools "build_pbf_glyphs@${BUILD_PBF_GLYPHS_VERSION}"
 
+# The program alone: CI keeps this stage between runs, as the worker's map-tools.
+FROM scratch AS glyph-tool
+COPY --from=glyph-tool-build /opt/tools/bin/build_pbf_glyphs /
+
 # The bundled fonts' glyphs (D-064): the TTFs pinned in deploy/fonts/fonts.json,
 # downloaded and checked against their sha256, then built into
 # /glyphs/<Font Name>/<start>-<end>.pbf.
 FROM ${GDAL_IMAGE} AS glyphs
-COPY --from=glyph-tool /opt/tools/bin/build_pbf_glyphs /usr/local/bin/
+COPY --from=glyph-tool /build_pbf_glyphs /usr/local/bin/
 COPY deploy/fonts/fonts.json deploy/fonts/build_glyphs.py /fonts/
 RUN python3 -I /fonts/build_glyphs.py --cache /tmp/fonts --out /glyphs --download \
  && rm -rf /tmp/fonts
@@ -109,6 +113,8 @@ COPY --from=build /app/apps/karta-app/server/migrations migrations
 COPY --from=build /app/apps/karta-app/server/seed seed
 # "Try it with sample data" (D-219): the file and its map.
 COPY --from=build /app/apps/karta-app/server/sample sample
+# What an AI agent reads to make maps (D-244).
+COPY --from=build /app/apps/karta-app/server/guide guide
 COPY --from=build /app/packages/schemas/styles /app/packages/schemas/styles
 # @karta/job-types is a workspace link to this folder (see above).
 COPY --from=build /app/packages/schemas/typescript/package.json /app/packages/schemas/typescript/package.json

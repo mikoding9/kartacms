@@ -108,7 +108,7 @@ export function validateDraft(draft: MapDraft): DraftErrors {
         const address = blockAddress(block);
         return address === undefined || safeAddress(address)
           ? []
-          : [[block.id, "Use an address such as https://example.org, or /explore."]];
+          : [[block.id, "Use an address such as https://example.org, /explore or #filter=…."]];
       }),
     ),
   );
