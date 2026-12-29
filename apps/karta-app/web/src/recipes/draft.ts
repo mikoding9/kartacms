@@ -13,9 +13,11 @@ import {
   type RecipeShape,
   type RecipeStatOp,
   type RecipeStep,
+  recipeFields,
 } from "@karta/job-types/recipe";
 import { attributeKind } from "@karta/job-types/row-rule";
 import type { Layer, LayerAttribute } from "../api/types.ts";
+import { OWN_COLUMNS } from "../layers/fieldTypes.ts";
 import {
   type CheckedDraft,
   checkDraft,
@@ -101,9 +103,9 @@ export const FAMILY_LABEL: Record<NonNullable<RecipeShape["geometryFamily"]>, st
   polygon: "Areas",
 };
 
-/** The fields of a layer, without its geometry. */
+/** The fields of a layer, without its geometry and Karta's own number. */
 export const fieldsOf = (layer: Layer): LayerAttribute[] =>
-  layer.attributes.filter((attribute) => attribute.name !== layer.geometryColumn);
+  recipeFields(layer.attributes).filter((attribute) => attribute.name !== layer.geometryColumn);
 
 const shapeOf = (layer: Layer): RecipeShape => ({
   geometryFamily: geometryFamily(layer.geometryType),
@@ -215,7 +217,7 @@ function buildStep(draft: StepDraft, before: RecipeShape, layers: LayersById): B
 
   // Names that were typed go first, so that a suggestion never takes one.
   const typed = draft.added.flatMap((item) => (item.as === null ? [] : [item.as.trim()]));
-  const taken = new Set(["fid", "geom", ...kept.map((field) => field.name), ...typed]);
+  const taken = new Set([...OWN_COLUMNS, ...kept.map((field) => field.name), ...typed]);
   const names: Record<string, string> = {};
   for (const item of draft.added) {
     const known = item.op === "count" || from.some((field) => field.name === item.field);

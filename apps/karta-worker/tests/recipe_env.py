@@ -276,7 +276,7 @@ class Env:
 
     def features(self, layer_id: str) -> list[dict[str, Any]]:
         rows = self.q(
-            sql.SQL("SELECT *, ST_AsText(geom, 9) AS wkt FROM {} ORDER BY fid").format(
+            sql.SQL("SELECT *, ST_AsText(geom, 9) AS wkt FROM {} ORDER BY karta_fid").format(
                 self.table(layer_id)
             )
         )
@@ -286,7 +286,7 @@ class Env:
 
     def measure(self, layer_id: str, expression: str) -> list[Any]:
         """A plain measure of each feature, such as its area in square degrees."""
-        query = sql.SQL("SELECT {} AS v FROM {} ORDER BY fid").format(
+        query = sql.SQL("SELECT {} AS v FROM {} ORDER BY karta_fid").format(
             sql.SQL(expression),  # type: ignore[arg-type]
             self.table(layer_id),
         )

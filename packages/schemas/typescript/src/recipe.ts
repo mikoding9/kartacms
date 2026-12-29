@@ -63,8 +63,10 @@ export const RECIPE_LIMITS = {
   by: 10,
 } as const;
 
+/** Karta's own number of a feature, in uploaded and made layers: never a field. */
+const KEY_COLUMN = "karta_fid";
 /** The made layer's own columns, which no field can be named after. */
-const OWN_COLUMNS: readonly string[] = ["fid", "geom"];
+const OWN_COLUMNS: readonly string[] = [KEY_COLUMN, "geom"];
 // As for the fields of any uploaded layer (karta-app's registry/field-names.ts):
 // PostgreSQL's own columns, those the tile queries add, and { and }, which mark a
 // field in a label's text.
@@ -162,7 +164,11 @@ export function recipeLayers(recipe: unknown): string[] {
   return [...new Set(ids.filter((id): id is string => typeof id === "string"))];
 }
 
-/** What a layer gives to a recipe: `fid` and `geom` are the made layer's own. */
+/** The fields of a layer that a recipe may name: all but Karta's own number. */
+export const recipeFields = <T extends { name: string }>(fields: readonly T[]): T[] =>
+  fields.filter((field) => field.name !== KEY_COLUMN);
+
+/** What a source hands on: `geom` is the made layer's own. */
 function sourceShape(layer: RecipeShape): RecipeShape {
   return {
     geometryFamily: layer.geometryFamily,
@@ -201,7 +207,7 @@ export function checkRecipe(
       return undefined;
     }
     const layer = layers.get(id) ?? UNKNOWN_LAYER;
-    if (typeof layer !== "string") return layer;
+    if (typeof layer !== "string") return { ...layer, fields: recipeFields(layer.fields) };
     fail(path, layer);
     return undefined;
   };

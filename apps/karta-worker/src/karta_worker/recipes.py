@@ -29,11 +29,11 @@ from psycopg import sql
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from karta_worker.fields import FieldError, check_name, name_taken
+from karta_worker.grants import FID_COLUMN
 from karta_worker.rules import RuleError, RuleLayer, attribute_kind, compile_rule
 
 __all__ = [
     "GEOMETRY_COLUMN",
-    "KEY_COLUMN",
     "MAX_LAYERS",
     "Carried",
     "Plan",
@@ -50,7 +50,6 @@ __all__ = [
     "step_sql",
 ]
 
-KEY_COLUMN = "fid"
 GEOMETRY_COLUMN = "geom"
 MAX_LAYERS = 10
 
@@ -234,9 +233,9 @@ def geometry_family(geometry_type: str) -> str:
 
 
 def _fields(source: Source) -> list[tuple[str, str]]:
-    """(name, type in a result) of the fields it hands on: all but those with the names of
-    the made layer's own columns, as ``sourceShape`` in recipe.ts."""
-    return [f for f in _all_fields(source) if f[0] not in (KEY_COLUMN, GEOMETRY_COLUMN)]
+    """The fields it hands on: not one with the name of the made layer's geometry, as
+    ``sourceShape`` in recipe.ts."""
+    return [f for f in _all_fields(source) if f[0] != GEOMETRY_COLUMN]
 
 
 def _type_sql(pg_type: str) -> sql.Composable:
@@ -368,10 +367,12 @@ def _next_stage(before: Stage, step: Any, other: Source | None, columns: Any) ->
 
 
 def _all_fields(source: Source) -> list[tuple[str, str]]:
-    """Of the other layer of a join its key can be read too."""
+    """(name, type in a result) of what a recipe may name. ``karta_fid`` is Karta's own
+    number, never a field; a registered table's key is one."""
     return [
         (str(a["name"]), "text" if a["name"] in source.as_text else str(a["type"]))
         for a in source.attributes
+        if a["name"] != FID_COLUMN
     ]
 
 
@@ -386,7 +387,7 @@ def _check_new(name: str, taken: Iterable[str]) -> None:
     if name != name.strip():
         raise FieldError("A field's name can't start or end with a space.")
     check_name(name.lower())  # the reserved ones in any letters
-    if name_taken(name, [KEY_COLUMN, GEOMETRY_COLUMN]):
+    if name_taken(name, [FID_COLUMN, GEOMETRY_COLUMN]):
         raise FieldError(f'"{name}" is a reserved name. Choose another.')
     if name_taken(name, taken):
         raise FieldError("A new field has the name of one that is already there.")
@@ -436,7 +437,8 @@ def _rule_layer(stage: Stage) -> RuleLayer:
 
 def _where(step: Any, other: Source) -> sql.Composable:
     """The rule on the other layer's own table."""
-    return compile_rule(step.where, RuleLayer(other.attributes, other.geometry_column, other.srid))
+    fields = [a for a in other.attributes if a["name"] != FID_COLUMN]
+    return compile_rule(step.where, RuleLayer(fields, other.geometry_column, other.srid))
 
 
 # --- SQL -----------------------------------------------------------------------------------
@@ -710,7 +712,7 @@ def result_sql(stage: Stage, table: sql.Identifier, geometry_type: str) -> sql.C
         "SELECT f.fid AS {key}{fields}, {shape}::geometry({type}, 4326) AS {geom} "
         "FROM {table} f ORDER BY f.fid"
     ).format(
-        key=sql.Identifier(KEY_COLUMN),
+        key=sql.Identifier(FID_COLUMN),
         fields=sql.Composed(
             [
                 sql.SQL(", f.{} AS {}").format(sql.Identifier(f.column), sql.Identifier(f.name))

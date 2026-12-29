@@ -43,9 +43,7 @@ def _grant_sequence(conn: psycopg.Connection[Any], schema: str, sequence: str) -
     )
 
 
-def grant_table_for_editing(
-    conn: psycopg.Connection[Any], schema: str, table: str, key: str = FID_COLUMN
-) -> None:
+def grant_table_for_editing(conn: psycopg.Connection[Any], schema: str, table: str) -> None:
     """Grant DML on a new table and USAGE on its id sequence to karta_app.
 
     The caller checks that the role exists (``app_role_exists``) and runs this
@@ -56,7 +54,7 @@ def grant_table_for_editing(
         "SELECT n.nspname AS schema, s.relname AS name "
         "FROM pg_class s JOIN pg_namespace n ON n.oid = s.relnamespace "
         "WHERE s.oid = pg_get_serial_sequence(format('%%I.%%I', %s::text, %s::text), %s)::regclass",
-        (schema, table, key),
+        (schema, table, FID_COLUMN),
     ).fetchone()
     if row is not None:
         _grant_sequence(conn, _col(row, "schema", 0), _col(row, "name", 1))

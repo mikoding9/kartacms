@@ -108,8 +108,12 @@
     },
     "numbered": {
       "geometry_type": "Point",
-      "key": "id",
+      "key": "karta_fid",
       "attributes": [
+        {
+          "name": "karta_fid",
+          "type": "bigint"
+        },
         {
           "name": "id",
           "type": "integer"
@@ -137,10 +141,6 @@
         {
           "geometryFamily": "point",
           "fields": [
-            {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
             {
               "name": "name",
               "type": "text"
@@ -233,10 +233,6 @@
           "geometryFamily": "point",
           "fields": [
             {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
-            {
               "name": "name",
               "type": "text"
             },
@@ -261,10 +257,6 @@
         {
           "geometryFamily": "point",
           "fields": [
-            {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
             {
               "name": "name",
               "type": "text"
@@ -306,10 +298,6 @@
           "geometryFamily": "line",
           "fields": [
             {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
-            {
               "name": "name",
               "type": "text"
             }
@@ -318,10 +306,6 @@
         {
           "geometryFamily": "polygon",
           "fields": [
-            {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
             {
               "name": "name",
               "type": "text"
@@ -356,10 +340,6 @@
           "geometryFamily": "line",
           "fields": [
             {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
-            {
               "name": "name",
               "type": "text"
             }
@@ -369,10 +349,6 @@
           "geometryFamily": "line",
           "fields": [
             {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
-            {
               "name": "name",
               "type": "text"
             }
@@ -381,10 +357,6 @@
         {
           "geometryFamily": "line",
           "fields": [
-            {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
             {
               "name": "name",
               "type": "text"
@@ -413,10 +385,6 @@
           "geometryFamily": "point",
           "fields": [
             {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
-            {
               "name": "name",
               "type": "text"
             },
@@ -441,10 +409,6 @@
         {
           "geometryFamily": "point",
           "fields": [
-            {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
             {
               "name": "name",
               "type": "text"
@@ -523,10 +487,6 @@
           "geometryFamily": "point",
           "fields": [
             {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
-            {
               "name": "name",
               "type": "text"
             },
@@ -551,10 +511,6 @@
         {
           "geometryFamily": "point",
           "fields": [
-            {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
             {
               "name": "name",
               "type": "text"
@@ -643,10 +599,6 @@
           "geometryFamily": "line",
           "fields": [
             {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
-            {
               "name": "name",
               "type": "text"
             }
@@ -655,10 +607,6 @@
         {
           "geometryFamily": "line",
           "fields": [
-            {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
             {
               "name": "name",
               "type": "text"
@@ -706,10 +654,6 @@
         {
           "geometryFamily": "point",
           "fields": [
-            {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
             {
               "name": "name",
               "type": "text"
@@ -835,10 +779,6 @@
           "geometryFamily": "point",
           "fields": [
             {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
-            {
               "name": "name",
               "type": "text"
             },
@@ -863,10 +803,6 @@
         {
           "geometryFamily": "point",
           "fields": [
-            {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
             {
               "name": "name",
               "type": "text"
@@ -896,10 +832,6 @@
         {
           "geometryFamily": "point",
           "fields": [
-            {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
             {
               "name": "name",
               "type": "text"
@@ -1070,7 +1002,7 @@
       ]
     },
     {
-      "name": "fields with the names of the own columns are dropped",
+      "name": "Karta's own number and a field called geom are dropped, one called fid stays",
       "recipe": {
         "version": 1,
         "source": "$numbered",
@@ -1082,6 +1014,10 @@
           "fields": [
             {
               "name": "id",
+              "type": "integer"
+            },
+            {
+              "name": "fid",
               "type": "integer"
             }
           ]
@@ -1273,7 +1209,7 @@
             "stats": [
               {
                 "op": "count",
-                "as": "fid"
+                "as": "karta_fid"
               }
             ]
           }
@@ -1572,7 +1508,7 @@
       "refused": null
     },
     {
-      "name": "such a field of the other layer can be taken",
+      "name": "a field called fid of the other layer",
       "recipe": {
         "version": 1,
         "source": "$schools",
@@ -1594,10 +1530,6 @@
         {
           "geometryFamily": "point",
           "fields": [
-            {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
             {
               "name": "name",
               "type": "text"
@@ -1623,10 +1555,6 @@
         {
           "geometryFamily": "point",
           "fields": [
-            {
-              "name": "karta_fid",
-              "type": "bigint"
-            },
             {
               "name": "name",
               "type": "text"
@@ -1656,14 +1584,14 @@
       ]
     },
     {
-      "name": "a dropped field can't be used",
+      "name": "Karta's own number to merge by",
       "recipe": {
         "version": 1,
         "source": "$numbered",
         "steps": [
           {
             "tool": "dissolve",
-            "by": ["fid"]
+            "by": ["karta_fid"]
           }
         ]
       },
@@ -1742,6 +1670,169 @@
         ]
       },
       "refused": 1
+    },
+    {
+      "name": "Karta's own number to take",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "relation": "within",
+            "layer": "$rivers",
+            "take": [
+              {
+                "field": "karta_fid",
+                "as": "x"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "Karta's own number to add up",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "relation": "within",
+            "layer": "$rivers",
+            "stats": [
+              {
+                "op": "sum",
+                "field": "karta_fid",
+                "as": "x"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "Karta's own number in a rule",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "filter",
+            "where": {
+              "attr": "karta_fid",
+              "op": "eq",
+              "value": 1
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "the other layer's own number in a rule",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "relation": "within",
+            "layer": "$rivers",
+            "stats": [
+              {
+                "op": "count",
+                "as": "x"
+              }
+            ],
+            "where": {
+              "attr": "karta_fid",
+              "op": "eq",
+              "value": 1
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a new field called fid",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "relation": "within",
+            "layer": "$rivers",
+            "stats": [
+              {
+                "op": "count",
+                "as": "fid"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            },
+            {
+              "name": "fid",
+              "type": "bigint"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

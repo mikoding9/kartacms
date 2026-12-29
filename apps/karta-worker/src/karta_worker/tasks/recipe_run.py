@@ -44,7 +44,7 @@ from karta_worker.db import Database
 from karta_worker.job_run import Stopped
 from karta_worker.layer_data import FAMILY_WORDS, Misfit, NewData, TableRun
 from karta_worker.queue import JobQueue, RunTask, hatchet_runner
-from karta_worker.recipes import KEY_COLUMN, Plan, Recipe, RecipeError, Source, Stage
+from karta_worker.recipes import Plan, Recipe, RecipeError, Source, Stage
 from karta_worker.slots import MAX_REASSIGNMENTS, heavy_slot_cost
 from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
@@ -514,13 +514,13 @@ class _RecipeRun(TableRun):
                 conn, recipes.result_sql(plan.stages[-1], last.sql, geometry_type), kept=True
             )
             self._drop(last)
-            key = sql.Identifier(KEY_COLUMN)
+            key = sql.Identifier(grants.FID_COLUMN)
             sequence = sql.Identifier(self.schema, f"made_layer_fid_{table.name[-12:]}_seq")
             for statement in (
                 sql.SQL("ALTER TABLE {} ADD PRIMARY KEY ({})").format(table.sql, key),
                 # As the bigserial of a loaded table: a kept layer can get new features.
                 sql.SQL("CREATE SEQUENCE {} OWNED BY {}").format(
-                    sequence, sql.Identifier(self.schema, table.name, KEY_COLUMN)
+                    sequence, sql.Identifier(self.schema, table.name, grants.FID_COLUMN)
                 ),
                 sql.SQL("ALTER TABLE {} ALTER COLUMN {} SET DEFAULT nextval({}::regclass)").format(
                     table.sql, key, sql.Literal(sequence.as_string(conn))
@@ -546,7 +546,7 @@ class _RecipeRun(TableRun):
         self._hold_table(conn, made.table)
         self._require_plain(conn, made.table)
         if grants.app_role_exists(conn):  # D-050, D-127
-            grants.grant_table_for_editing(conn, self.schema, made.table, KEY_COLUMN)
+            grants.grant_table_for_editing(conn, self.schema, made.table)
         row = conn.execute(
             "SELECT karta.register_layer('upload', %s, %s, %s, NULL, %s, %s::jsonb, NULL) AS id",
             (
@@ -606,7 +606,7 @@ class _RecipeRun(TableRun):
         layer_id = str(layer["id"])
         # Somebody who saved another recipe meanwhile has a run of their own coming.
         unchanged = self._stored_recipe(conn, lock=True) == stored
-        changes, rebuild = self.swap(conn, layer, NewData(made.table, key=KEY_COLUMN))
+        changes, rebuild = self.swap(conn, layer, NewData(made.table))
         conn.execute(
             "UPDATE karta.recipes SET source_state = %s::jsonb, step_counts = %s::jsonb, "
             "bytes = %s, made_at = now(), updated_at = now() WHERE layer_id = %s",

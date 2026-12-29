@@ -1,4 +1,5 @@
 /** The recipe check that the server and the panel share (packages/schemas/typescript/src/recipe.ts). */
+import { readFileSync } from "node:fs";
 import { checkRecipe, geometryFamily, type RecipeShape } from "@karta/job-types/recipe";
 import { describe, expect, it } from "vitest";
 
@@ -10,6 +11,7 @@ const layers = new Map<string, RecipeShape | string>([
     {
       geometryFamily: "point",
       fields: [
+        { name: "karta_fid", type: "bigint" },
         { name: "fid", type: "integer" },
         { name: "name", type: "text" },
         { name: "pupils", type: "integer" },
@@ -22,6 +24,7 @@ const layers = new Map<string, RecipeShape | string>([
     {
       geometryFamily: "polygon",
       fields: [
+        { name: "karta_fid", type: "bigint" },
         { name: "fid", type: "integer" },
         { name: "risk", type: "numeric(5,2)" },
       ],
@@ -60,13 +63,14 @@ describe("checkRecipe", () => {
       "polygon",
       "polygon",
     ]);
-    // fid is the made layer's own, but may be taken under another name.
+    // karta_fid is Karta's own number; a field called fid is the person's.
     expect(checked.steps[0]?.fields.map((field) => field.name)).toEqual([
+      "fid",
       "name",
       "pupils",
       "extra",
     ]);
-    expect(checked.steps[3]?.fields.slice(3)).toEqual([
+    expect(checked.steps[3]?.fields.slice(4)).toEqual([
       { name: "zone", type: "integer" },
       { name: "zones", type: "bigint" },
       { name: "mean_risk", type: "double precision" },
@@ -93,6 +97,27 @@ describe("checkRecipe", () => {
       "a field that isn't there",
       { tool: "filter", where: { attr: "x", op: "is_null" } },
       "where.attr",
+    ],
+    [
+      "a rule on Karta's own number",
+      { tool: "filter", where: { attr: "karta_fid", op: "eq", value: 1 } },
+      "where.attr",
+    ],
+    [
+      "a rule on that of the other layer",
+      { tool: "clip", layer: ZONES, where: { attr: "karta_fid", op: "eq", value: 1 } },
+      "where.attr",
+    ],
+    [
+      "taking Karta's own number",
+      { tool: "join", layer: ZONES, relation: "within", take: [{ field: "karta_fid", as: "z" }] },
+      "take[0].field",
+    ],
+    ["groups by it", { tool: "dissolve", by: ["karta_fid"] }, "by[0]"],
+    [
+      "a number over it",
+      { tool: "dissolve", by: [], stats: [{ op: "max", field: "karta_fid", as: "a" }] },
+      "stats[0].field",
     ],
     ["a cut along points", { tool: "clip", layer: SCHOOLS }, "layer"],
     [
@@ -183,4 +208,45 @@ it("knows the family of a geometry type", () => {
     null,
     null,
   ]);
+});
+
+// The worker runs the same cases (apps/karta-worker/tests/test_recipes_unit.py), so the two
+// checks agree on what fits and on the fields after each step.
+interface Shared {
+  layers: Record<string, { geometry_type: string; attributes: { name: string; type: string }[] }>;
+  cases: {
+    name: string;
+    recipe: unknown;
+    steps?: { geometryFamily: string; fields: { name: string; type: string }[] }[];
+    /** The step that doesn't fit; null: the recipe can't be read. */
+    refused?: number | null;
+  }[];
+}
+const shared: Shared = JSON.parse(
+  readFileSync(
+    new URL("../../../../../packages/schemas/recipes/fixtures/recipes.json", import.meta.url),
+    "utf8",
+  ),
+);
+
+describe("the cases shared with the worker", () => {
+  const known = new Map(
+    Object.entries(shared.layers).map(([name, layer]) => [
+      `$${name}`,
+      { geometryFamily: geometryFamily(layer.geometry_type), fields: layer.attributes },
+    ]),
+  );
+
+  it.each(shared.cases.map((item) => [item.name, item] as const))("%s", (_, item) => {
+    const { problems: found, steps } = checkRecipe(item.recipe, known);
+    if (item.steps) {
+      expect(found).toEqual([]);
+      expect(
+        steps.map((step) => ({ ...step, geometryFamily: step.geometryFamily ?? "geometry" })),
+      ).toEqual(item.steps);
+    } else {
+      expect(found).not.toEqual([]);
+      if (item.refused !== null) expect(found[0]?.step).toBe(item.refused);
+    }
+  });
 });

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
 import uuid
 from pathlib import Path
 from typing import Any
@@ -19,8 +17,7 @@ from karta_worker.tasks import recipe_run
 
 SCHEMAS = next(p for p in Path(__file__).resolve().parents if (p / "packages").is_dir())
 FIXTURES = SCHEMAS / "packages/schemas/recipes/fixtures/recipes.json"
-CHECK = SCHEMAS / "packages/schemas/typescript/src/recipe.ts"
-if not FIXTURES.exists():  # the development container mounts only what the worker reads
+if not FIXTURES.exists():  # a container that mounts only what the worker reads
     pytest.skip("the shared recipes are not here", allow_module_level=True)
 SHARED = json.loads(FIXTURES.read_text(encoding="utf-8"))
 IDS = {name: str(uuid.uuid5(uuid.NAMESPACE_URL, name)) for name in SHARED["layers"]}
@@ -75,46 +72,6 @@ def test_the_shared_cases(case: dict[str, Any]) -> None:
         assert message.startswith(f"Step {step} ({case['recipe']['steps'][step - 1]['tool']}): ")
 
 
-# The server's and the panel's check, on every case: what each step gives, or the first step
-# with a problem (a recipe that can't be read has one of any kind).
-_RUN_CHECK = """
-import { readFileSync } from "node:fs";
-const [check, fixtures] = process.argv.slice(1);
-const { checkRecipe, geometryFamily } = await import(check);
-const { layers, cases } = JSON.parse(readFileSync(fixtures, "utf8"));
-const known = new Map(Object.entries(layers).map(([name, layer]) => ["$" + name, {
-  geometryFamily: geometryFamily(layer.geometry_type), fields: layer.attributes }]));
-console.log(JSON.stringify(cases.map(({ recipe }) => checkRecipe(recipe, known))));
-"""
-
-
-def test_the_server_agrees_on_the_shared_cases() -> None:
-    node = shutil.which("node")
-    if node is None or not CHECK.exists():
-        pytest.skip("needs node and packages/schemas/typescript")
-    ran = subprocess.run(  # noqa: S603 (our own script)
-        [node, "--input-type=module", "-e", _RUN_CHECK, str(CHECK), str(FIXTURES)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if "ERR_UNKNOWN_FILE_EXTENSION" in ran.stderr:
-        pytest.skip("this node can't run TypeScript")
-    assert ran.returncode == 0, ran.stderr
-    for case, found in zip(SHARED["cases"], json.loads(ran.stdout), strict=True):
-        problems = found["problems"]
-        if "refused" not in case:
-            steps = [
-                {**s, "geometryFamily": s["geometryFamily"] or "geometry"} for s in found["steps"]
-            ]
-            assert (case["name"], problems, steps) == (case["name"], [], case["steps"])
-        else:
-            assert problems, case["name"]
-            if case["refused"] is not None:
-                assert (case["name"], problems[0]["step"]) == (case["name"], case["refused"])
-
-
 REFUSED = [c for c in SHARED["cases"] if c.get("refused")]
 
 
@@ -124,7 +81,7 @@ def test_an_error_names_nothing_of_the_layers(case: dict[str, Any]) -> None:
     with pytest.raises(RecipeError) as refusal:
         planned(case["recipe"])
     names = {a["name"] for layer in SHARED["layers"].values() for a in layer["attributes"]}
-    names -= {"fid", "geom"}  # the made layer's own
+    names -= {"karta_fid", "geom"}  # the made layer's own
     said = str(refusal.value)
     # "name" is also a plain word in "the name of one that is already there".
     assert not [n for n in names - {"name"} if n in said.split() or f'"{n}"' in said], said
