@@ -67,7 +67,7 @@ import {
   refuseMoreLoads,
 } from "./loads.js";
 import type { JobQueue, RunState } from "./queue.js";
-import { seesToolWordsSql, shownErrorSql, withoutToolWords } from "./tool-words.js";
+import { seesSourcesSql, shownErrorSql, withoutToolWords } from "./tool-words.js";
 
 /** Job type = Hatchet task name = payload schema file name (packages/schemas/jobs). */
 export interface JobPayloads {
@@ -172,10 +172,10 @@ export interface JobPage {
 }
 
 /**
- * A job as one person was given it. Without `seesCounts` or `seesToolWords` they may not see
+ * A job as one person was given it. Without `seesCounts` or `seesSources` they may not see
  * those, or nobody asked.
  */
-export type SeenJob = JobRow & { seesCounts?: boolean; seesToolWords?: boolean };
+export type SeenJob = JobRow & { seesCounts?: boolean; seesSources?: boolean };
 
 /** The job as the API returns it: no payload, no Hatchet run id. */
 export interface JobJson {
@@ -198,18 +198,24 @@ export interface JobJson {
 
 /**
  * The result as the person may see it: which teams lost a permission to a
- * replace (D-117) is for admins, and what a recipe's steps counted (D-253) for those who
- * can open its source. Without a person both are left out.
+ * replace (D-117) is for admins, what a recipe's steps counted (D-253) for those who can
+ * open its source, and what is of its other layers too for those who can open them all.
+ * Without a person all of it is left out.
  */
-function resultFor(user: JobUser | undefined, { result, seesCounts }: SeenJob): unknown {
+function resultFor(
+  user: JobUser | undefined,
+  { result, seesCounts, seesSources }: SeenJob,
+): unknown {
   if (user === "system" || user?.isAdmin) return result ?? null;
   if (result === null || typeof result !== "object") return result ?? null;
   const left: Record<string, unknown> = { ...result };
   delete left.removed_permissions;
   if (!seesCounts) {
     delete left.step_counts;
-    delete left.repaired;
     delete left.small_areas;
+  }
+  if (!seesSources) {
+    delete left.repaired;
     delete left.height_unit_assumed;
   }
   return left;
@@ -218,7 +224,7 @@ function resultFor(user: JobUser | undefined, { result, seesCounts }: SeenJob): 
 /** The error as the person may see it: see tool-words.ts. */
 function errorFor(user: JobUser | undefined, job: SeenJob): string | null {
   const all = job.type !== "recipe_run" || user === "system" || user?.isAdmin === true;
-  return withoutToolWords(job.error, all || job.seesToolWords === true);
+  return withoutToolWords(job.error, all || job.seesSources === true);
 }
 
 /** From the result, which the worker writes with the layers themselves. */
@@ -362,7 +368,7 @@ export function createJobService(
           .select({
             ...getTableColumns(schema.jobs),
             seesCounts: seesCountsSql(user),
-            seesToolWords: seesToolWordsSql(user),
+            seesSources: seesSourcesSql(user),
           })
           .from(schema.jobs)
           .where(and(eq(schema.jobs.id, id), visibleJobs(user)))
@@ -580,7 +586,7 @@ export function createJobService(
             ...getTableColumns(schema.jobs),
             subject: subjectSql(user),
             seesCounts: seesCountsSql(user),
-            seesToolWords: seesToolWordsSql(user),
+            seesSources: seesSourcesSql(user),
           })
           .from(schema.jobs)
           .where(condition)

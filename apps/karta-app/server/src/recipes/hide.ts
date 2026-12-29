@@ -137,11 +137,14 @@ export function hideLayers(recipe: Recipe, hidden: ReadonlyMap<string, string>):
 
 /**
  * What the custom tools of the last run said (D-255), as the same reader sees it. A tool may
- * say anything of any layer, so with a hidden one its values and sentences are left out.
+ * say anything of any layer, so its values and sentences are left out unless `seesWords`:
+ * the reader can open all layers, none has a row rule, and none is gone, as for its errors
+ * (jobs/tool-words.ts).
  */
 export function shownTools(
   lastRun: RecipeLastRun | null,
   hidden: ReadonlyMap<string, string>,
+  seesWords: boolean,
 ): UsedTool[] {
   return (lastRun?.tools ?? []).map((tool) => ({
     step: tool.step,
@@ -149,11 +152,11 @@ export function shownTools(
     version: tool.version,
     image: tool.image,
     manifestHash: tool.manifest_hash,
-    params: hidden.size > 0 ? {} : tool.params,
+    params: seesWords ? tool.params : {},
     inputs: Object.fromEntries(
       Object.entries(tool.inputs).map(([name, id]) => [name, id && (hidden.get(id) ?? id)]),
     ),
-    used: hidden.size > 0 ? {} : tool.used,
-    notes: hidden.size > 0 ? [] : tool.notes,
+    used: seesWords ? tool.used : {},
+    notes: seesWords ? tool.notes : [],
   }));
 }

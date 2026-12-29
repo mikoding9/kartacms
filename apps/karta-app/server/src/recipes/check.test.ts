@@ -315,6 +315,32 @@ describe("the shared cases with rasters and tools", () => {
     }
   });
 
+  it("names the field that a tool can't tell from another, and where it is", () => {
+    const land = (source: string, region_field: string, inputs = {}) =>
+      checkRecipe(
+        {
+          version: 1,
+          source,
+          steps: [
+            {
+              tool: "custom",
+              name: "land",
+              inputs: { landcover: "$landcover", ...inputs },
+              params: { region_field },
+            },
+          ],
+        },
+        known,
+        tools,
+      ).problems;
+    const message =
+      "Two fields here have the same name but for capitals: “name”. A tool can't tell them apart.";
+    expect(land("$twins", "code")).toEqual([{ step: 1, path: "", message }]);
+    expect(land("$regions", "iso", { excluded: "$twins" })).toEqual([
+      { step: 1, path: "inputs.excluded", message },
+    ]);
+  });
+
   it("says why a tool can't be used, and nothing about the fields after it", () => {
     const recipe = {
       version: 1,
