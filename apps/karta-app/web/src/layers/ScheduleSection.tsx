@@ -60,6 +60,7 @@ export const WORDS = {
     started: "Reload started.",
     dropped: "The reload that was waiting to start won't run.",
     ok: "Reloaded",
+    never: "Not yet",
     unchanged: "Nothing new at the address",
   },
   table: {
@@ -70,6 +71,7 @@ export const WORDS = {
     started: "Refresh started.",
     dropped: "The refresh that was waiting to start won't run.",
     ok: "Refreshed",
+    never: "Not yet",
     unchanged: "Nothing changed",
   },
   // A layer made from other layers (D-253): MadeFromSection shows it.
@@ -81,6 +83,7 @@ export const WORDS = {
     started: "The layer is being made again. It keeps its data until that is done.",
     dropped: "The run that was waiting to start won't start.",
     ok: "Made again",
+    never: "Not made again yet",
     unchanged: "Nothing changed",
   },
 } as const;
@@ -416,7 +419,7 @@ export function ScheduleDetails({
                 Running now {jobLink}
               </span>
             ) : lastStatus === null || lastRunAt === null ? (
-              "Not yet"
+              words.never
             ) : (
               <>
                 {lastStatus === "failed"

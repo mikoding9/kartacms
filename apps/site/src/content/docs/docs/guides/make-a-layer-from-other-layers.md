@@ -43,6 +43,8 @@ To keep only the serious zones, tick **Use only some features of Flood zones** a
 
 **What you get** says in a sentence what the recipe does, which shapes come out, and which fields they have. Here the schools keep all their fields. If something doesn't fit, the step says what.
 
+![The recipe: start with Schools, then Select by place, near, within 2 km, compared with Flood zones. Beside it, What you get says: Schools within 2 km of Flood zones, points with 3 fields.](../../../../assets/screens/screen-recipe-editor.webp)
+
 There is no picture of the result yet. You see it when the layer is made.
 
 ### 4. Name it and make it
@@ -58,6 +60,8 @@ Choose **Create layer**. Karta works on it in the background.
 ### Check it
 
 Open the new layer. **Made from** says **Up to date** and how many schools were found. Look at a few on the map, and at one you know. Then [style it](/docs/guides/style-a-layer/) and [put it on a map](/docs/guides/build-a-map/), as any other layer.
+
+![Made from, on the layer's page: Schools within 2 km of Flood zones. Up to date, 103 features. The source layers are Schools and Flood zones. It is made again when a source changes.](../../../../assets/screens/screen-made-from.webp)
 
 ## The steps
 

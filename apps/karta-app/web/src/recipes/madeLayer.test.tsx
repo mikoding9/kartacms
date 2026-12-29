@@ -70,6 +70,15 @@ describe("Made from (D-253)", () => {
     );
   });
 
+  it("doesn't say that a layer made once has never run", async () => {
+    open(MADE, {
+      [`GET ${PATH}/schedule`]: {
+        body: { schedule: { ...madeSchedule(), lastStatus: null, lastRunAt: null, jobId: null } },
+      },
+    });
+    expect(await madeFrom()).toHaveTextContent("Not made again yet");
+  });
+
   it("says which source changed, and that it follows", async () => {
     withRecipe({ current: false, sources: changed });
     const section = await madeFrom();
