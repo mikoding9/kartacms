@@ -47,6 +47,8 @@ import { PermissionsTab } from "../permissions/PermissionsTab.tsx";
 import { useRowRulesConfirm } from "../permissions/RowRulesDialog.tsx";
 import { RasterFileSection, RasterProcessingSection } from "../raster/RasterSections.tsx";
 import { isDataRaster, isUploadedRaster, KIND_LABEL, rasterKind } from "../raster/raster.ts";
+import { MadeFromSection } from "../recipes/MadeFromSection.tsx";
+import { MadeLayersNotice, MadeLayersSection } from "../recipes/MadeLayersSection.tsx";
 import { StylesTab } from "../styles/StylesTab.tsx";
 import { DataSourceSection, isReplaceable } from "./DataSourceSection.tsx";
 import { DataTab } from "./DataTab.tsx";
@@ -369,12 +371,14 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
           <VisibilitySection layer={layer} />
         </div>
         <div className="space-y-6">
+          {layer.hasRecipe && <MadeFromSection key={`made-from-${layer.id}`} layer={layer} />}
           {canManage && isReplaceable(layer) && (
             <DataSourceSection key={`data-source-${layer.id}`} layer={layer} />
           )}
-          {canManage && isSchedulable(layer) && (
+          {canManage && isSchedulable(layer) && !layer.hasRecipe && (
             <ScheduleSection key={`schedule-${layer.id}`} layer={layer} />
           )}
+          {hasFeatures(layer) && <MadeLayersSection key={`made-${layer.id}`} layer={layer} />}
           {remote ? (
             <>
               <RemoteSourceSection layer={layer} canAdminister={canAdminister} />
@@ -735,6 +739,7 @@ function LayerHeader({
           failed={mapsError !== undefined}
           canAdminister={canAdminister}
         />
+        {hasFeatures(layer) && <MadeLayersNotice layerId={layer.id} />}
         {layer.sourceType === "upload" && (
           <DeleteUploadOption
             file={file}
@@ -1195,7 +1200,7 @@ function SourceSection({ layer }: { layer: Layer }) {
       <dl className="divide-y divide-neutral-100 text-sm">
         {layer.sourceType === "upload" && (
           <Row label="Source">
-            <UploadedFrom uploadId={layer.uploadId} />
+            {layer.hasRecipe ? "Other layers" : <UploadedFrom uploadId={layer.uploadId} />}
           </Row>
         )}
         {layer.canDownloadOriginal && (

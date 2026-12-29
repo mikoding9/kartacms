@@ -1,7 +1,14 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Toggle } from "@base-ui/react/toggle";
-import { type FormEvent, useMemo, useState } from "react";
-import { LuCloudDownload, LuDatabase, LuPencilRuler, LuSearch, LuUpload } from "react-icons/lu";
+import { type FormEvent, lazy, Suspense, useMemo, useState } from "react";
+import {
+  LuCloudDownload,
+  LuDatabase,
+  LuLayers,
+  LuPencilRuler,
+  LuSearch,
+  LuUpload,
+} from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation, useSearch } from "wouter";
 import { ApiError, api } from "../api/client.ts";
@@ -28,6 +35,11 @@ import { AddEmptyLayer } from "./AddEmptyLayer.tsx";
 import { AddRemoteLayer } from "./AddRemoteLayer.tsx";
 import { KEY_NOT_CHECKED, type KeyCheck } from "./messages.ts";
 import { Card, cx, SelectField, titleFromTableName } from "./shared.tsx";
+
+// The recipe editor brings the rule builder: it loads when someone opens it.
+const AddRecipeLayer = lazy(() =>
+  import("../recipes/AddRecipeLayer.tsx").then((m) => ({ default: m.AddRecipeLayer })),
+);
 
 const GRANT_SQL =
   "GRANT USAGE ON SCHEMA myschema TO karta_app;\nGRANT SELECT ON myschema.mytable TO karta_app;";
@@ -85,7 +97,7 @@ export function analyseSource(source: SourceTable): Analysis {
   };
 }
 
-type Source = "postgis" | "upload" | "empty" | "remote";
+type Source = "postgis" | "upload" | "empty" | "recipe" | "remote";
 
 const SOURCES: {
   value: Source;
@@ -113,6 +125,12 @@ const SOURCES: {
     title: "Start empty",
     description: "No file yet: choose the fields and draw the features on the map.",
     icon: <LuPencilRuler className="size-5" aria-hidden />,
+  },
+  {
+    value: "recipe",
+    title: "From other layers",
+    description: "Filter, cut or join layers you have. The new one can follow their changes.",
+    icon: <LuLayers className="size-5" aria-hidden />,
   },
   {
     value: "remote",
@@ -147,7 +165,7 @@ export function AddLayerPage() {
         description={
           canAdminister
             ? `Register spatial data so ${APP_NAME} can style it and serve it as tiles and features.`
-            : `Upload a file or start empty. ${APP_NAME} styles the layer and serves it as tiles and features.`
+            : `Upload a file, start empty or use layers you have. ${APP_NAME} styles the layer and serves it as tiles and features.`
         }
       />
       {noTeam ? (
@@ -165,7 +183,10 @@ export function AddLayerPage() {
                 const chosen = sources.find((item) => item.value === next[0]);
                 if (chosen) setSource(chosen.value);
               }}
-              className={cx("grid gap-3 sm:grid-cols-2", canAdminister && "xl:grid-cols-4")}
+              className={cx(
+                "grid gap-3 sm:grid-cols-2",
+                canAdminister ? "xl:grid-cols-5" : "lg:grid-cols-3",
+              )}
             >
               {sources.map((item) => (
                 <SourceOption
@@ -182,6 +203,17 @@ export function AddLayerPage() {
           {source === "postgis" && <PostgisSources />}
           {source === "upload" && <UploadPanel />}
           {source === "empty" && <AddEmptyLayer />}
+          {source === "recipe" && (
+            <Suspense
+              fallback={
+                <div className="flex justify-center py-12">
+                  <Spinner label="Loading the editor" />
+                </div>
+              }
+            >
+              <AddRecipeLayer />
+            </Suspense>
+          )}
           {source === "remote" && <AddRemoteLayer />}
         </>
       )}

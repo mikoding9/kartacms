@@ -151,6 +151,8 @@ export interface Layer {
    * nothing is known. Absent from older servers.
    */
   dataSize?: { features: number; bytes: number } | null;
+  /** It is made from other layers (D-253). Absent from older servers. */
+  hasRecipe?: boolean;
   /** A team has a row rule on it; only said to who manages the layer. */
   hasRowRules?: boolean;
   /** Why the layer cannot be edited now, for anyone; null when it can (D-125). */
@@ -646,7 +648,8 @@ export type JobType =
   | "layer_create"
   | "attachment_process"
   | "attachment_import_read"
-  | "attachment_import";
+  | "attachment_import"
+  | "recipe_run";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 /** A person named in an answer; the name is null for whoever may not see it (D-220). */

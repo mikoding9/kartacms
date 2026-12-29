@@ -44,6 +44,9 @@ const MapEditorPage = lazy(() =>
 const PhotoImportPage = lazy(() =>
   import("./photoImport/PhotoImportPage.tsx").then((m) => ({ default: m.PhotoImportPage })),
 );
+const EditRecipePage = lazy(() =>
+  import("./recipes/EditRecipePage.tsx").then((m) => ({ default: m.EditRecipePage })),
+);
 
 /** The API reference brings Scalar; it loads only when someone opens it (D-108). */
 const ApiReferencePage = lazy(() => {
@@ -105,6 +108,13 @@ export function App() {
                           layerId={params.id}
                           importId={params.importId}
                         />
+                      </ManagersOnly>
+                    )}
+                  </Route>
+                  <Route path="/layers/:id/recipe">
+                    {(params) => (
+                      <ManagersOnly>
+                        <EditRecipePage key={params.id} id={params.id} />
                       </ManagersOnly>
                     )}
                   </Route>
