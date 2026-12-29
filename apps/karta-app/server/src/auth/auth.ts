@@ -13,11 +13,28 @@ import { authLogger } from "./log.js";
 import { createSignInClaims, type SignOnChange, ssoHooks, ssoPlugin } from "./sso.js";
 import { createAuthDb } from "./transactions.js";
 
+/**
+ * How the sign-in cookies are named and sent (D-257). Over HTTPS they carry the
+ * `__Host-` prefix, as `__Host-karta.session_token`: a browser takes such a
+ * cookie only with `Secure`, `Path=/` and no `Domain`, so no other host under
+ * the same parent domain can set or shadow it. better-auth's own switch gives
+ * `__Secure-`, which allows a `Domain`; so it is off and the prefix is ours.
+ * Over plain HTTP browsers refuse both prefixes, and the names stay better-auth's.
+ */
+export function cookieSettings(publicAppUrl: string) {
+  if (!publicAppUrl.startsWith("https://")) return { useSecureCookies: false };
+  return {
+    useSecureCookies: false,
+    cookiePrefix: "__Host-karta",
+    defaultCookieAttributes: { secure: true },
+  };
+}
+
 export interface AuthOptions {
   db: Db;
   /** KARTA_AUTH_SECRET: signs session cookies. */
   secret: string;
-  /** The public app URL: cookies are Secure only when it is HTTPS. */
+  /** The public app URL: over HTTPS the cookies are Secure and bound to its host (D-257). */
   publicAppUrl: string;
   /** Sign-in with one provider (D-137, D-194); undefined: off. */
   sso?: SsoSettings | undefined;
@@ -174,7 +191,7 @@ export function createAuth({
     },
     advanced: {
       database: { generateId: "uuid" },
-      useSecureCookies: publicAppUrl.startsWith("https://"),
+      ...cookieSettings(publicAppUrl),
     },
     databaseHooks: {
       // Only just-in-time users of single sign-on come through better-auth:

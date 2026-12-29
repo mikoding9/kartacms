@@ -81,6 +81,14 @@ One `karta-app` is enough for most. A second one keeps maps and the panel up whi
 - **Metrics:** let Prometheus read [each replica by its own address](#monitor).
 - **Slow live tiles:** serve the layer as cached or published instead. See [layer modes](architecture/04-tile-request-flow.md).
 
+## Several installations under one parent domain
+
+For example `a.example.org` and `b.example.org`. A session of one is never valid on the other, as long as each has its own `KARTA_AUTH_SECRET` and its own database.
+
+- **Give each its own `KARTA_AUTH_SECRET` and database.** The cookie is signed with the secret, and the session is looked up in the database.
+- **Serve them over HTTPS.** The sign-in cookies are then bound to the exact host (D-257): another host under `example.org` can neither set them nor put its own before them. Over plain HTTP there is no such protection.
+- **Keep other hosts off that parent domain,** the storage host included, or register the parent domain on the [Public Suffix List](https://publicsuffix.org/). Any host under `example.org` can still set so many cookies for `example.org` that a browser drops those of an installation, which signs people out. No cookie name stops that. On the list, browsers treat each name under the domain as a site of its own. It reaches browsers with their releases, so it takes months to hold everywhere.
+
 ## What holds state
 
 | What | Where | Back it up? |
