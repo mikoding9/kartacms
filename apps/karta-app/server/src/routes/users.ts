@@ -568,7 +568,7 @@ export const userDocs: RouteDoc[] = [
     tag: "Account",
     summary: "How much you store",
     description:
-      "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count. `installation` is there only where the whole installation has a limit (D-263).",
+      "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count. `installation` is there only where the whole installation has a limit (D-263). A personal API key may read it, and gets the figures of the person it belongs to (D-264).",
     auth: "user",
     stability: "stable",
     responses: {

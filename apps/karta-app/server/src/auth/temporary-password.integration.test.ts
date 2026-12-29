@@ -167,6 +167,8 @@ describe.skipIf(!adminUrl)("a temporary first password (integration, D-259)", ()
     for (const [method, path] of [
       ["GET", "/api/me"],
       ["GET", "/api/layers"],
+      // Open to keys since D-264, and still behind this gate.
+      ["GET", "/api/me/storage"],
       ["POST", "/api/mcp"],
     ] as const) {
       const res = await ask(method, path, key, method === "GET" ? undefined : {});

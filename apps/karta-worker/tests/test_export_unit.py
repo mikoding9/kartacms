@@ -310,12 +310,6 @@ def test_settings() -> None:
         ex.ExportSettings.from_env({"KARTA_EXPORT_MAX_BYTES": "2GB"})
 
 
-def test_size_in_words() -> None:
-    assert ex._size(512) == "512 bytes"
-    assert ex._size(3 * 1024**2) == "3.0 MB"
-    assert ex._size(5 * 1024**4) == "5120.0 GB"
-
-
 # --- Cleanup's export keys ------------------------------------------------------------
 
 

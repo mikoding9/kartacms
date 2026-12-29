@@ -165,6 +165,19 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
       expect((await send("GET", "/me", undefined, { session: admin })).json.user.key).toBeNull();
     });
 
+    it("reads how much room its own person has left (D-264)", async () => {
+      const bySession = await send("GET", "/me/storage", undefined, { session: publisher });
+      const byKey = await send("GET", "/me/storage", undefined, { key: publisherKey });
+      expect(byKey.status).toBe(200);
+      // Exactly what its person sees signed in, and nothing of anyone else.
+      expect(byKey.json).toEqual(bySession.json);
+      expect(Object.keys(byKey.json).sort()).toEqual(["limit", "unused", "unusedDays", "used"]);
+      // The rest of the account stays closed.
+      expect(await answer("PATCH", "/me", { name: "X" }, { key: publisherKey })).toBe(
+        "key_not_allowed",
+      );
+    });
+
     it("needs no Origin, and minds none", async () => {
       const map = (from: Sent) => answer("POST", "/maps", { title: "By key" }, from);
       const elsewhere = { origin: "https://elsewhere.example" };

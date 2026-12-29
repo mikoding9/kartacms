@@ -420,7 +420,7 @@ def test_size_limit(env: Env) -> None:
     payload, key = env.export(env.layer(), "geojson")
     with pytest.raises(ExportError):
         env.run(payload, max_bytes=100)
-    assert "the limit is 100 bytes" in env.job(payload)["error"]
+    assert "the limit is 100 B" in env.job(payload)["error"]
     assert not env.storage.exists(key)
 
 

@@ -20,6 +20,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - The dashboard's **Storage used** figure for admins is now the Storage card, which says what each of its numbers is (D-263). `GET /api/stats`, an internal operation, no longer answers `storageBytes`.
 - Messages from the server and the worker write sizes under 1 KB as the panel does: `512 B`, not `512 bytes`.
+- **A personal API key can read how much storage is left** (D-264). `GET /api/me/storage` answers a key with its own person's figures, and the installation's where it has a limit. It answered `403 key_not_allowed` before. A script can so learn the room left before it sends a file.
 
 ### Fixed
 
