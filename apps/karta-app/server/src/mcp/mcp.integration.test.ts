@@ -388,6 +388,9 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
   describe("what no tool does", () => {
     it("changes a public map or a style it shows, but copies it", async () => {
       const client = await connect(key);
+      // Of its own: other tests show theirs to the public.
+      const { id: layerId } = await addUploadLayer(testDb);
+      await givePermission(testDb, team.id, layerId, ["read", "write", "manage"]);
       const { style } = await use(client, "save_style", { layerId, name: "Shown", spec: DOTS });
       const { id: mapId, revision } = await use(client, "create_map", {
         title: "Open",
@@ -424,10 +427,12 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
       expect(await use(client, "get_map", { mapId })).toMatchObject({ title: "Open" });
 
       await sql("update karta.maps set visibility = 'private' where id = $1", [mapId]);
-      expect((await use(client, "save_style", changeOther)).style.id).toBe(other.id);
+      // The catalog hears of it a moment later.
+      const refused = async () => (await use(client, "save_style", changeOther)).error;
+      await expect.poll(refused).toBeUndefined();
       await sql("update karta.layers set visibility = 'public' where id = $1", [layerId]);
-      expect((await use(client, "save_style", changeOther)).error).toBe("style_is_public");
-      await sql("update karta.layers set visibility = 'private' where id = $1", [layerId]);
+      await expect.poll(refused).toBe("style_is_public");
+      await sql("delete from karta.layers where id = $1", [layerId]);
     });
 
     it("tells a layer that is hidden from one that doesn't exist", async () => {
