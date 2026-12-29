@@ -245,9 +245,10 @@ def test_the_limit_of_bytes(env: Env) -> None:
     assert env.refused(env.job(source, [], max_bytes=0)).startswith("The source layer: The result")
     # Whose limit it was (D-263): the installation's, when karta-app says so.
     full = env.job(source, [BUFFER], max_bytes=20_000, max_bytes_of="installation")
-    assert "and the installation has 20 KB of storage left for all its people together." in (
-        env.refused(full)
+    assert env.refused(full) == (
+        f"Step 1 (buffer): {recipe_run.too_large(20_000, installation=True)}"
     )
+    assert "the installation has 20 KB" in recipe_run.too_large(20_000, installation=True)
 
 
 def test_the_limit_of_time(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
