@@ -6,7 +6,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
-The next version is 0.12.0.
+## [0.12.0] - 2026-12-29
 
 Layers made from other layers, which follow them.
 
@@ -763,7 +763,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/mikoding9/kartacms/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/mikoding9/kartacms/compare/v0.10.3...v0.11.0
 [0.10.3]: https://github.com/mikoding9/kartacms/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/mikoding9/kartacms/compare/v0.10.1...v0.10.2

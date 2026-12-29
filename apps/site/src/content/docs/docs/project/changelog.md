@@ -7,7 +7,7 @@ What each release added, newest first. The [full changelog](https://github.com/m
 
 ## 0.12.0
 
-Not released yet. New layers from the ones you have.
+29 December 2026. New layers from the ones you have.
 
 - **Make a layer from other layers.** Which schools are within 2 km of a flood zone? How many trees does each park have? Choose the steps, and Karta makes a layer with the answer. [Make a layer from other layers](/docs/guides/make-a-layer-from-other-layers/) goes through an example.
 - **It stays current.** When one of its layers changes, Karta makes it again. Its styles, maps and permissions stay.
