@@ -102,6 +102,18 @@ const STACK = [
   "data-starting-style:[transform:translateY(100%)]",
 ].join(" ");
 
+/**
+ * Base UI hides an error from screen readers until the keyboard's focus is in it, and
+ * Dismiss while the stack is closed, though Tab reaches both (mui/base-ui#5659): what
+ * can have the focus must not be hidden. To be taken out when Base UI no longer does it.
+ */
+const SEEN = { "aria-hidden": false } as const;
+/**
+ * It hid the error because Base UI already reads its text out at once, from a copy
+ * beside the stack. So the stack's own, slower reading leaves the error out.
+ */
+const SAID_ONCE = { "aria-live": "off" } as const;
+
 function ToastList() {
   const { toasts } = Toast.useToastManager();
   return toasts.map((item) => {
@@ -110,6 +122,8 @@ function ToastList() {
       <Toast.Root
         key={item.id}
         toast={item}
+        {...SEEN}
+        {...(item.priority === "high" ? SAID_ONCE : {})}
         className={`${STACK} rounded-md border text-sm shadow-lg select-none ${className}`}
       >
         <Toast.Content className="flex items-start gap-2.5 overflow-hidden p-3 transition-opacity duration-200 data-behind:opacity-0 data-expanded:opacity-100 motion-reduce:transition-none">
@@ -122,6 +136,7 @@ function ToastList() {
             />
           </div>
           <Toast.Close
+            {...SEEN}
             aria-label="Dismiss"
             className="rounded p-0.5 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-primary-600 dark:hover:bg-white/10"
           >
