@@ -340,18 +340,6 @@ def check_shapefile_sizes(folder: Path) -> None:
             )
 
 
-def _size(n: int) -> str:
-    """Bytes in plain words: ``512 bytes``, ``3.4 MB``."""
-    if n < 1024:
-        return f"{n} bytes"
-    value = float(n)
-    for unit in ("KB", "MB", "GB"):
-        value /= 1024
-        if value < 1024 or unit == "GB":
-            break
-    return f"{value:.1f} {unit}"
-
-
 # --- The task ------------------------------------------------------------------------
 
 
@@ -510,8 +498,9 @@ class _Export(JobRun):
         size = out.stat().st_size
         if size > self.deps.settings.max_bytes:
             raise ExportError(
-                f"The export file is {_size(size)}; the limit is "
-                f"{_size(self.deps.settings.max_bytes)}. Narrow it with an area or filters."
+                f"The export file is {messages.size_text(size)}; the limit is "
+                f"{messages.size_text(self.deps.settings.max_bytes)}. "
+                "Narrow it with an area or filters."
             )
         self.job.progress(WRITTEN, force=True)
         self.check_stop()

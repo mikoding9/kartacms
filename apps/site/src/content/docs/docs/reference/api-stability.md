@@ -36,7 +36,7 @@ A minor version, such as 1.1.0, can add:
 
 So write your script to **ignore what it doesn't know**: a field it hasn't seen, an event it doesn't use. When it meets an unknown value or error code, let it stop with a clear message, or go by the status.
 
-A field can also be **left out where a setting is off**, and the reference says so for each. Read a missing one as the reference says. One such field today: `installation` in `GET /api/me/storage` is there only where the installation has a storage limit (`KARTA_STORAGE_MAX_BYTES`), so a missing `installation` means that the installation has no limit.
+A field can also be **left out where a setting is off**, and the reference says so for each. Read a missing one as the reference says. One such field today: `installation` in `GET /api/me/storage` is there only where the installation has a storage limit (`KARTA_STORAGE_MAX_BYTES`), so a missing `installation` means that the installation has no limit. A personal API key may read this operation (D-264).
 
 ## What is not promised
 

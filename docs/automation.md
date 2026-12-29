@@ -162,6 +162,7 @@ Answers are JSON with a stable `error` code.
 | 403 | `key_not_allowed` | No key may do this: sign in. |
 | 403 | `make_public_required` | The map is public, and the key's user could not make it so. See [above](#save-a-style-or-a-map). |
 | 400 | `api_key_in_url` | The key was in the address. |
+| 409 | `storage_limit`, `installation_storage_limit` | The file does not fit in the storage of the key's user, or of the whole installation. The body has `limit` and `used`. `GET /api/me/storage` says what is left before you send. |
 | 413 | `body_too_large` | The body is over the limit: 4 MB, or 64 MB for a feature. |
 | 429 | `rate_limited` | Too many bad keys from this address. Wait for `Retry-After`. |
 | 500 | `internal_error` | Something went wrong on the server. Its log has the error. |
