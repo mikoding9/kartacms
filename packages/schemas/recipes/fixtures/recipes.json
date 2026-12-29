@@ -1,0 +1,1747 @@
+{
+  "layers": {
+    "schools": {
+      "geometry_type": "Point",
+      "key": "karta_fid",
+      "attributes": [
+        {
+          "name": "karta_fid",
+          "type": "bigint"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "pupils",
+          "type": "integer"
+        },
+        {
+          "name": "fee",
+          "type": "numeric(10,2)"
+        },
+        {
+          "name": "opened",
+          "type": "date"
+        },
+        {
+          "name": "open",
+          "type": "boolean"
+        }
+      ]
+    },
+    "districts": {
+      "geometry_type": "MultiPolygon",
+      "key": "gid",
+      "attributes": [
+        {
+          "name": "gid",
+          "type": "integer"
+        },
+        {
+          "name": "name",
+          "type": "character varying(80)"
+        },
+        {
+          "name": "people",
+          "type": "bigint"
+        },
+        {
+          "name": "density",
+          "type": "double precision"
+        },
+        {
+          "name": "checked",
+          "type": "timestamp(3) with time zone"
+        },
+        {
+          "name": "tags",
+          "type": "text[]"
+        }
+      ]
+    },
+    "rivers": {
+      "geometry_type": "MultiLineStringZ",
+      "key": "karta_fid",
+      "attributes": [
+        {
+          "name": "karta_fid",
+          "type": "bigint"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        }
+      ]
+    },
+    "mixed": {
+      "geometry_type": "Geometry",
+      "key": "fid",
+      "attributes": [
+        {
+          "name": "fid",
+          "type": "bigint"
+        },
+        {
+          "name": "kind",
+          "type": "text"
+        }
+      ]
+    },
+    "odd": {
+      "geometry_type": "Point",
+      "key": "id",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "integer"
+        },
+        {
+          "name": "a \"b\"; drop table x --",
+          "type": "text"
+        },
+        {
+          "name": "Größe (m²)",
+          "type": "real"
+        }
+      ]
+    },
+    "numbered": {
+      "geometry_type": "Point",
+      "key": "id",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "integer"
+        },
+        {
+          "name": "fid",
+          "type": "integer"
+        },
+        {
+          "name": "geom",
+          "type": "text"
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "no steps",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": []
+      },
+      "steps": [
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a registered table's key stays a field",
+      "recipe": {
+        "version": 1,
+        "source": "$districts",
+        "steps": []
+      },
+      "steps": [
+        {
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "gid",
+              "type": "integer"
+            },
+            {
+              "name": "name",
+              "type": "character varying(80)"
+            },
+            {
+              "name": "people",
+              "type": "bigint"
+            },
+            {
+              "name": "density",
+              "type": "double precision"
+            },
+            {
+              "name": "checked",
+              "type": "timestamp(3) with time zone"
+            },
+            {
+              "name": "tags",
+              "type": "text[]"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "filter",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "filter",
+            "where": {
+              "all": [
+                {
+                  "attr": "pupils",
+                  "op": "gt",
+                  "value": 100
+                },
+                {
+                  "attr": "name",
+                  "op": "not_null"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "buffer makes areas",
+      "recipe": {
+        "version": 1,
+        "source": "$rivers",
+        "steps": [
+          {
+            "tool": "buffer",
+            "distance": 250.5
+          }
+        ]
+      },
+      "steps": [
+        {
+          "geometryFamily": "line",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "clip and erase keep the family",
+      "recipe": {
+        "version": 1,
+        "source": "$rivers",
+        "steps": [
+          {
+            "tool": "clip",
+            "layer": "$districts"
+          },
+          {
+            "tool": "erase",
+            "layer": "$mixed",
+            "where": {
+              "attr": "kind",
+              "op": "eq",
+              "value": "lake"
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "geometryFamily": "line",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "line",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "line",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "select",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "select",
+            "layer": "$rivers",
+            "relation": "near",
+            "distance": 1000,
+            "keep": "others"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "join",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "layer": "$districts",
+            "relation": "within",
+            "take": [
+              {
+                "field": "name",
+                "as": "district"
+              },
+              {
+                "field": "gid",
+                "as": "district id"
+              }
+            ],
+            "stats": [
+              {
+                "op": "count",
+                "as": "n"
+              },
+              {
+                "op": "sum",
+                "field": "people",
+                "as": "people"
+              },
+              {
+                "op": "avg",
+                "field": "density",
+                "as": "density"
+              },
+              {
+                "op": "max",
+                "field": "checked",
+                "as": "last checked"
+              },
+              {
+                "op": "min",
+                "field": "name",
+                "as": "first"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            },
+            {
+              "name": "district",
+              "type": "character varying(80)"
+            },
+            {
+              "name": "district id",
+              "type": "integer"
+            },
+            {
+              "name": "n",
+              "type": "bigint"
+            },
+            {
+              "name": "people",
+              "type": "double precision"
+            },
+            {
+              "name": "density",
+              "type": "double precision"
+            },
+            {
+              "name": "last checked",
+              "type": "timestamp(3) with time zone"
+            },
+            {
+              "name": "first",
+              "type": "character varying(80)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "join numbers",
+      "recipe": {
+        "version": 1,
+        "source": "$rivers",
+        "steps": [
+          {
+            "tool": "join",
+            "layer": "$schools",
+            "relation": "near",
+            "distance": 5,
+            "stats": [
+              {
+                "op": "sum",
+                "field": "fee",
+                "as": "fees"
+              },
+              {
+                "op": "avg",
+                "field": "pupils",
+                "as": "mean pupils"
+              },
+              {
+                "op": "min",
+                "field": "fee",
+                "as": "least"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "geometryFamily": "line",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "line",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "fees",
+              "type": "double precision"
+            },
+            {
+              "name": "mean pupils",
+              "type": "double precision"
+            },
+            {
+              "name": "least",
+              "type": "numeric(10,2)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dissolve by fields",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "dissolve",
+            "by": ["open", "name"],
+            "stats": [
+              {
+                "op": "count",
+                "as": "schools"
+              },
+              {
+                "op": "sum",
+                "field": "pupils",
+                "as": "pupils"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "open",
+              "type": "boolean"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "schools",
+              "type": "bigint"
+            },
+            {
+              "name": "pupils",
+              "type": "double precision"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dissolve all",
+      "recipe": {
+        "version": 1,
+        "source": "$districts",
+        "steps": [
+          {
+            "tool": "dissolve",
+            "by": []
+          }
+        ]
+      },
+      "steps": [
+        {
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "gid",
+              "type": "integer"
+            },
+            {
+              "name": "name",
+              "type": "character varying(80)"
+            },
+            {
+              "name": "people",
+              "type": "bigint"
+            },
+            {
+              "name": "density",
+              "type": "double precision"
+            },
+            {
+              "name": "checked",
+              "type": "timestamp(3) with time zone"
+            },
+            {
+              "name": "tags",
+              "type": "text[]"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "polygon",
+          "fields": []
+        }
+      ]
+    },
+    {
+      "name": "a new field in a later step",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "layer": "$districts",
+            "relation": "within",
+            "stats": [
+              {
+                "op": "count",
+                "as": "n"
+              }
+            ]
+          },
+          {
+            "tool": "filter",
+            "where": {
+              "attr": "n",
+              "op": "gt",
+              "value": 0
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            },
+            {
+              "name": "n",
+              "type": "bigint"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            },
+            {
+              "name": "n",
+              "type": "bigint"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "names with quotes, spaces and SQL in them",
+      "recipe": {
+        "version": 1,
+        "source": "$odd",
+        "steps": [
+          {
+            "tool": "filter",
+            "where": {
+              "attr": "a \"b\"; drop table x --",
+              "op": "eq",
+              "value": "'; --"
+            }
+          },
+          {
+            "tool": "dissolve",
+            "by": ["Größe (m²)"]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "id",
+              "type": "integer"
+            },
+            {
+              "name": "a \"b\"; drop table x --",
+              "type": "text"
+            },
+            {
+              "name": "Größe (m²)",
+              "type": "real"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "id",
+              "type": "integer"
+            },
+            {
+              "name": "a \"b\"; drop table x --",
+              "type": "text"
+            },
+            {
+              "name": "Größe (m²)",
+              "type": "real"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "Größe (m²)",
+              "type": "real"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the same layer twice",
+      "recipe": {
+        "version": 1,
+        "source": "$districts",
+        "steps": [
+          {
+            "tool": "select",
+            "layer": "$districts",
+            "relation": "intersects",
+            "keep": "matching"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "gid",
+              "type": "integer"
+            },
+            {
+              "name": "name",
+              "type": "character varying(80)"
+            },
+            {
+              "name": "people",
+              "type": "bigint"
+            },
+            {
+              "name": "density",
+              "type": "double precision"
+            },
+            {
+              "name": "checked",
+              "type": "timestamp(3) with time zone"
+            },
+            {
+              "name": "tags",
+              "type": "text[]"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "gid",
+              "type": "integer"
+            },
+            {
+              "name": "name",
+              "type": "character varying(80)"
+            },
+            {
+              "name": "people",
+              "type": "bigint"
+            },
+            {
+              "name": "density",
+              "type": "double precision"
+            },
+            {
+              "name": "checked",
+              "type": "timestamp(3) with time zone"
+            },
+            {
+              "name": "tags",
+              "type": "text[]"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "fields with the names of the own columns are dropped",
+      "recipe": {
+        "version": 1,
+        "source": "$numbered",
+        "steps": []
+      },
+      "steps": [
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "id",
+              "type": "integer"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a rule on a field that is not there",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "filter",
+            "where": {
+              "attr": "gone",
+              "op": "eq",
+              "value": 1
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a rule of the wrong kind",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "filter",
+            "where": {
+              "attr": "pupils",
+              "op": "eq",
+              "value": "many"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a rule on the other layer's own fields",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "clip",
+            "layer": "$districts",
+            "where": {
+              "attr": "pupils",
+              "op": "eq",
+              "value": 1
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "clip with lines",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "clip",
+            "layer": "$rivers"
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "erase with points",
+      "recipe": {
+        "version": 1,
+        "source": "$districts",
+        "steps": [
+          {
+            "tool": "buffer",
+            "distance": 1
+          },
+          {
+            "tool": "erase",
+            "layer": "$schools"
+          }
+        ]
+      },
+      "refused": 2
+    },
+    {
+      "name": "near without a distance",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "select",
+            "layer": "$rivers",
+            "relation": "near",
+            "keep": "matching"
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a taken name",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "layer": "$districts",
+            "relation": "within",
+            "take": [
+              {
+                "field": "name",
+                "as": "name"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a taken name in other letters",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "layer": "$districts",
+            "relation": "within",
+            "take": [
+              {
+                "field": "name",
+                "as": "NAME"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a name twice in one step",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "layer": "$districts",
+            "relation": "within",
+            "take": [
+              {
+                "field": "name",
+                "as": "d"
+              }
+            ],
+            "stats": [
+              {
+                "op": "count",
+                "as": "d"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "the key's name",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "layer": "$districts",
+            "relation": "within",
+            "stats": [
+              {
+                "op": "count",
+                "as": "fid"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "the geometry's name",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "layer": "$districts",
+            "relation": "within",
+            "stats": [
+              {
+                "op": "count",
+                "as": "geom"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a field the other layer lacks",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "layer": "$districts",
+            "relation": "within",
+            "take": [
+              {
+                "field": "nope",
+                "as": "x"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a sum of text",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "layer": "$districts",
+            "relation": "within",
+            "stats": [
+              {
+                "op": "sum",
+                "field": "name",
+                "as": "x"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a sum without a field",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "layer": "$districts",
+            "relation": "within",
+            "stats": [
+              {
+                "op": "sum",
+                "as": "x"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a count with a field",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "layer": "$districts",
+            "relation": "within",
+            "stats": [
+              {
+                "op": "count",
+                "field": "name",
+                "as": "x"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "the smallest of a list",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "layer": "$districts",
+            "relation": "within",
+            "stats": [
+              {
+                "op": "min",
+                "field": "tags",
+                "as": "x"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "dissolve by a list",
+      "recipe": {
+        "version": 1,
+        "source": "$districts",
+        "steps": [
+          {
+            "tool": "dissolve",
+            "by": ["tags"]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "dissolve by a field twice",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "dissolve",
+            "by": ["name", "name"]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a field that a dissolve dropped",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "dissolve",
+            "by": ["name"]
+          },
+          {
+            "tool": "filter",
+            "where": {
+              "attr": "pupils",
+              "op": "eq",
+              "value": 1
+            }
+          }
+        ]
+      },
+      "refused": 2
+    },
+    {
+      "name": "an unknown tool",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "sql",
+            "text": "select 1"
+          }
+        ]
+      },
+      "refused": null
+    },
+    {
+      "name": "a distance of nothing",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "buffer",
+            "distance": 0
+          }
+        ]
+      },
+      "refused": null
+    },
+    {
+      "name": "a distance as text",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "buffer",
+            "distance": "5"
+          }
+        ]
+      },
+      "refused": null
+    },
+    {
+      "name": "something the schema doesn't have",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "buffer",
+            "distance": 5,
+            "sql": "1"
+          }
+        ]
+      },
+      "refused": null
+    },
+    {
+      "name": "eleven steps",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "buffer",
+            "distance": 1
+          },
+          {
+            "tool": "buffer",
+            "distance": 1
+          },
+          {
+            "tool": "buffer",
+            "distance": 1
+          },
+          {
+            "tool": "buffer",
+            "distance": 1
+          },
+          {
+            "tool": "buffer",
+            "distance": 1
+          },
+          {
+            "tool": "buffer",
+            "distance": 1
+          },
+          {
+            "tool": "buffer",
+            "distance": 1
+          },
+          {
+            "tool": "buffer",
+            "distance": 1
+          },
+          {
+            "tool": "buffer",
+            "distance": 1
+          },
+          {
+            "tool": "buffer",
+            "distance": 1
+          },
+          {
+            "tool": "buffer",
+            "distance": 1
+          }
+        ]
+      },
+      "refused": null
+    },
+    {
+      "name": "such a field of the other layer can be taken",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "relation": "within",
+            "layer": "$numbered",
+            "take": [
+              {
+                "field": "fid",
+                "as": "their id"
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            }
+          ]
+        },
+        {
+          "geometryFamily": "point",
+          "fields": [
+            {
+              "name": "karta_fid",
+              "type": "bigint"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            },
+            {
+              "name": "pupils",
+              "type": "integer"
+            },
+            {
+              "name": "fee",
+              "type": "numeric(10,2)"
+            },
+            {
+              "name": "opened",
+              "type": "date"
+            },
+            {
+              "name": "open",
+              "type": "boolean"
+            },
+            {
+              "name": "their id",
+              "type": "integer"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a dropped field can't be used",
+      "recipe": {
+        "version": 1,
+        "source": "$numbered",
+        "steps": [
+          {
+            "tool": "dissolve",
+            "by": ["fid"]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a join that adds nothing",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "relation": "within",
+            "layer": "$districts"
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a distance without near",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "select",
+            "layer": "$rivers",
+            "relation": "within",
+            "distance": 5,
+            "keep": "matching"
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a reserved name in other letters",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "relation": "within",
+            "layer": "$districts",
+            "stats": [
+              {
+                "op": "count",
+                "as": "CTID"
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "a name that ends with a space",
+      "recipe": {
+        "version": 1,
+        "source": "$schools",
+        "steps": [
+          {
+            "tool": "join",
+            "relation": "within",
+            "layer": "$districts",
+            "stats": [
+              {
+                "op": "count",
+                "as": "n "
+              }
+            ]
+          }
+        ]
+      },
+      "refused": 1
+    }
+  ]
+}

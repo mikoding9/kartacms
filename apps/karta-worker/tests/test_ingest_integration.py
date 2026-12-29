@@ -1054,6 +1054,35 @@ def test_replace_with_the_same_columns(env: Env) -> None:
     assert (str(retired["layer_id"]), str(retired["job_id"])) == (layer_id, job_id)
 
 
+def test_a_kept_layer_no_longer_counts_after_a_replace(env: Env) -> None:
+    """A made layer that was kept counts on whoever kept it, until a file takes its place
+    (D-253). A replace that fails changes nothing."""
+    layer = load_points(env, points(3))
+    layer_id = str(layer["id"])
+    kept = "SELECT bytes FROM karta.kept_layers WHERE layer_id = %s"
+    user_id = str(uuid.uuid4())
+    env.q(
+        "INSERT INTO karta.users (id, name, email, role) "
+        "VALUES (%s, 'K', %s, (enum_range(NULL::karta.user_role))[1])",
+        user_id,
+        f"{user_id}@example.org",
+    )
+    env.q(
+        "INSERT INTO karta.kept_layers (layer_id, owner_id, bytes) VALUES (%s, %s, 5)",
+        layer_id,
+        user_id,
+    )
+    assert env.one(kept, layer_id) is not None
+    area = {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]}
+    upload_id = env.upload_data(geojson([({"name": "A"}, area)]), "a.geojson")
+    with pytest.raises(IngestError):
+        env.replace(layer_id, upload_id)
+    assert env.one(kept, layer_id) is not None
+    env.replace(layer_id, env.upload_data(points(5), "sites v2.geojson"))
+    assert env.one(kept, layer_id) is None
+    env.q("DELETE FROM karta.users WHERE id = %s", user_id)
+
+
 def test_replace_with_an_added_column(env: Env) -> None:
     before = load_points(env, points(2))
     upload_id = env.upload_data(points(2, zone="A"), "sites.geojson")
