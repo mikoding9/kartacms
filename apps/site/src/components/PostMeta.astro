@@ -1,0 +1,34 @@
+---
+/* The label, the date and the version of a post. */
+import type { CollectionEntry } from "astro:content";
+
+interface Props {
+  post: CollectionEntry<"blog">["data"];
+}
+const { post } = Astro.props;
+const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
+---
+
+<p class="meta">
+  <span class="label">{post.label}</span>
+  <time datetime={post.date.toISOString().slice(0, 10)}>{date.format(post.date)}</time>
+  <span>Karta {post.version}</span>
+</p>
+
+<style>
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    color: var(--karta-color-text-secondary);
+    font-size: 14px;
+  }
+  .label {
+    padding: 3px 10px;
+    border-radius: var(--karta-radius-small);
+    background: var(--karta-color-primary-tint);
+    color: var(--karta-color-text);
+    font-weight: 500;
+  }
+</style>

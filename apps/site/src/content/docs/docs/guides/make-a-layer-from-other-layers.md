@@ -71,6 +71,8 @@ Where could you build, or plant? Often the first question is how steep the groun
 4. Add a **Filter** with the condition `level_max is 10`.
 5. Give the layer a title and a team, and choose **Create layer**.
 
+![The recipe before the filter: start with Heights, then Steepness in degrees, then Areas or lines by value with the value 10. What you get lists the new fields level_min and level_max.](../../../../assets/screens/screen-recipe-steep.webp)
+
 Step 3 cuts the land in two kinds of areas: below 10 degrees, and from 10 degrees up. Each area says between which values it lies, in two new fields. `level_min` is the lowest value it can have, and `level_max` is the value that it stays below. The gentle land has nothing in `level_min` and 10 in `level_max`, so the filter keeps it.
 
 From here on it is a layer of areas like any other. You can go on with **Erase**, to take the nature reserves out, or with **Clip**, to keep only your town.

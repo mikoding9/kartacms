@@ -1,0 +1,108 @@
+---
+import { getCollection } from "astro:content";
+import { Image } from "astro:assets";
+import PostMeta from "../../components/PostMeta.astro";
+import Site from "../../layouts/Site.astro";
+
+const posts = (await getCollection("blog")).sort(
+  (a, b) => b.data.date.valueOf() - a.data.date.valueOf() || a.id.localeCompare(b.id),
+);
+---
+
+<Site
+  title="Blog: maps made with kartaCMS, step by step"
+  description="How to make the maps of the kartaCMS demo yourself: by hand in the browser, or with a script through the API."
+>
+  <div class="wrap page">
+    <h1>Blog</h1>
+    <p class="lead">
+      How to make the maps of the demo yourself. Each map comes twice: by hand in the browser, and
+      with a script.
+    </p>
+    <ul class="posts">
+      {
+        posts.map(({ id, data }) => (
+          <li>
+            <Image src={data.cover} alt="" widths={[540, 1080]} sizes="(max-width: 48rem) 100vw, 540px" />
+            <div class="words">
+              <PostMeta post={data} />
+              <h2>
+                <a href={`/blog/${id}/`}>{data.title}</a>
+              </h2>
+              <p>{data.description}</p>
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</Site>
+
+<style>
+  .page {
+    padding-block: clamp(40px, 7vw, 80px);
+  }
+  h1 {
+    font-family: var(--karta-font-heading);
+    font-size: clamp(30px, 5vw, 44px);
+  }
+  .lead {
+    max-width: 640px;
+    margin-top: 16px;
+    color: var(--karta-color-text-secondary);
+    font-size: 18px;
+  }
+  .posts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+    gap: 32px;
+    margin-top: 40px;
+    padding: 0;
+    list-style: none;
+  }
+  /* The whole card is the link's target, and the link's words are its name. */
+  li {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--karta-color-border);
+    border-radius: var(--karta-radius-card);
+    background: var(--karta-color-surface);
+  }
+  li:hover {
+    border-color: var(--karta-color-text-secondary);
+  }
+  li:focus-within {
+    outline: 2px solid var(--karta-color-primary);
+    outline-offset: 2px;
+  }
+  li img {
+    width: 100%;
+    height: auto;
+    border-bottom: 1px solid var(--karta-color-border);
+  }
+  .words {
+    display: grid;
+    gap: 10px;
+    padding: 20px 24px 24px;
+  }
+  h2 {
+    font-family: var(--karta-font-heading);
+    font-size: 22px;
+  }
+  h2 a {
+    color: inherit;
+    text-decoration: none;
+  }
+  h2 a:focus-visible {
+    outline: none;
+  }
+  h2 a::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+  }
+  li:hover h2 a {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+</style>
