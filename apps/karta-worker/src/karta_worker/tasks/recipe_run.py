@@ -7,6 +7,9 @@
 3. Run the steps, each into an unlogged table of its own in the data schema; the one
    before is dropped as soon as it was read. Each is made empty first and watched while it
    is filled, so that one that grows too large is stopped on the way (``_run``).
+   Where a raster or a custom tool takes part (D-255, D-256), the work goes through files in
+   the run's temporary directory: GDAL's tools or the custom one write a file, and that is
+   loaded into the step's table, under the same limits.
 4. Write the result into a logged table, then its key, index and statistics.
 5. One transaction (D-049): lock the sources ``FOR SHARE`` in the order of their ids; check
    again that each is there, has no row rule and is open to the recipe's owner; then lock
@@ -17,8 +20,8 @@ Whoever stores a row rule or deletes a layer must lock its row for that (``FOR U
 then either this transaction sees the rule, or the rule's sees the made layer.
 
 A failed or cancelled run drops its tables and changes nothing else, but for one thing: if
-a source is gone, has a row rule or is closed to the owner, the recipe of a layer that
-exists is ``stopped``.
+a source is gone, has a row rule or is closed to the owner, or a custom tool is gone or no
+longer fits, the recipe of a layer that exists is ``stopped``.
 Errors never name a source layer: whoever sees the made layer may not see that one.
 """
 
@@ -27,8 +30,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -41,7 +45,7 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import errors, sql
 
 from karta_job_types import RecipeRunJob
-from karta_worker import grants, loads, messages, recipes, teams
+from karta_worker import gdal, grants, loads, messages, recipes, teams, vector_files
 from karta_worker.db import Database
 from karta_worker.job_run import Stopped
 from karta_worker.layer_data import (
@@ -54,10 +58,32 @@ from karta_worker.layer_data import (
     drop_retired,
 )
 from karta_worker.queue import JobQueue, RunTask, hatchet_runner
-from karta_worker.recipes import Plan, Recipe, RecipeError, Source, Stage
+from karta_worker.recipe_raster import (
+    DEFAULT_MAX_PIXELS,
+    NO_FILE,
+    Grid,
+    RasterWork,
+    contours_so_far,
+    max_pixels_from_env,
+    zonal_rows,
+)
+from karta_worker.recipes import (
+    Carried,
+    ContoursStep,
+    CustomStep,
+    Plan,
+    RasterLayer,
+    Recipe,
+    RecipeError,
+    SlopeStep,
+    Source,
+    Stage,
+    ZonalStep,
+)
 from karta_worker.slots import MAX_REASSIGNMENTS, heavy_slot_cost
 from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
+from karta_worker.tasks.export import sql_argument
 from karta_worker.tasks.vector_ingest import table_name
 from karta_worker.waiting import LOAD_WAIT_LIMIT
 
@@ -101,6 +127,14 @@ TOO_COMPLEX = (
     "The shapes are too complex to {verb}: they cross one another too often for the database's "
     "memory. Use fewer or simpler ones, for example with a filter before this step."
 )
+NOT_USABLE = (
+    "Only a layer from a file or a database table can be used, or a raster of values from a file, "
+    "not an image or a layer from another server."
+)
+NO_MEMORY = (
+    "There is too much here for the worker's memory. Use a smaller part of the raster, or fewer "
+    "levels."
+)
 CHANGED = "A layer that is read got new data during the run. Run the recipe again."
 TOO_SLOW = (
     "Making the layer took too long and was stopped. Make the recipe smaller, for example with "
@@ -140,6 +174,7 @@ class RecipeDeps:
     max_features: int = DEFAULT_MAX_FEATURES
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     max_bytes: int = DEFAULT_MAX_BYTES
+    max_pixels: int = DEFAULT_MAX_PIXELS
     queue: JobQueue | None = None
     """Enqueues the rebuild of a published layer (D-118)."""
 
@@ -153,6 +188,7 @@ class RecipeDeps:
             max_features=max_features_from_env(),
             timeout_seconds=timeout_from_env(),
             max_bytes=max_bytes_from_env(),
+            max_pixels=max_pixels_from_env(),
             queue=JobQueue(lambda: db.connect(), run_task),
         )
 
@@ -160,11 +196,11 @@ class RecipeDeps:
 _SOURCES_SQL = """
 SELECT l.id::text AS id, l.title, l.kind::text AS kind, l.source_type::text AS source_type,
   l.source_schema, l.source_table, l.geometry_column, l.geometry_type, l.srid, l.primary_key,
-  l.attributes, l.revision,
+  l.attributes, l.revision, l.raster, u.storage_key, u.filename, u.size,
   EXISTS (SELECT 1 FROM karta.permissions p
           WHERE p.layer_id = l.id AND p.row_filter IS NOT NULL) AS has_rule,
   karta.recipe_may_use(%s, l.id) AS allowed
-FROM karta.layers l WHERE l.id = ANY(%s::uuid[])
+FROM karta.layers l LEFT JOIN karta.uploads u ON u.id = l.upload_id WHERE l.id = ANY(%s::uuid[])
 """
 # How long the longest chain of made layers above these is, and whether one is this layer.
 _CHAIN_SQL = """
@@ -223,6 +259,11 @@ class _RecipeRun(TableRun):
         self.layer_id = str(payload.layer_id) if payload.layer_id is not None else None
         self.stopped: str | None = None
         """Why no later run can do better, for ``karta.recipes``."""
+        self.tmp = Path()
+        self.raster = RasterWork(self._gdal, deps.storage, self.tmp, deps.max_pixels)
+        self.used: list[dict[str, Any]] = []
+        """The custom tools of this run, as ``RecipeLastRun`` in karta-app's schema.ts."""
+        self.small_areas: int | None = None
 
     def release(self, conn: psycopg.Connection, message: str) -> None:
         if self.layer_id is not None and self.stopped is not None:
@@ -252,6 +293,7 @@ class _RecipeRun(TableRun):
     # --- The run ---
 
     def work(self, tmp: Path) -> dict[str, Any]:
+        self.tmp = self.raster.tmp = tmp
         try:
             return self._work()
         except RecipeError as e:
@@ -266,7 +308,8 @@ class _RecipeRun(TableRun):
             stored = self._stored_recipe(conn) if self.layer_id is not None else None
             rows = self._check_sources(conn, recipe)
             sources = {i: _source(conn, recipe, row) for i, row in rows.items()}
-        plan = recipes.plan(recipe, sources)
+        tools = self._custom_tools(recipe)
+        plan = recipes.plan(recipe, sources, {name: t.manifest for name, t in tools.items()})
         state = {layer_id: int(row["revision"]) for layer_id, row in rows.items()}
         self.drop_leftovers()
         self._drop_old_tables()
@@ -274,12 +317,16 @@ class _RecipeRun(TableRun):
 
         with self.db.connect(load=True) as conn:
             self._session(conn)
-            table, counts, repaired = self._steps(conn, plan)
+            table, counts, repaired = self._steps(conn, plan, tools)
             result_table, size = self._result(conn, plan, table)
         self.check_stop()
 
         made = _Made(result_table, state, counts, size)
-        facts = {"step_counts": counts, "repaired": repaired, "bytes": size}
+        facts: dict[str, Any] = {"step_counts": counts, "repaired": repaired, "bytes": size}
+        if self.small_areas is not None:
+            facts["small_areas"] = self.small_areas
+        if self.raster.unit_assumed:
+            facts["height_unit_assumed"] = True
         with (
             self.described("register_layer", "The layer could not be made."),
             self.db.transaction() as conn,
@@ -330,17 +377,17 @@ class _RecipeRun(TableRun):
                 raise _of_layer(recipe, layer_id, ROW_RULE, stopped="row_rule")
             if not row["allowed"]:
                 raise _of_layer(recipe, layer_id, NO_ACCESS, stopped="no_access")
-            if (
+            if row["kind"] == "raster" and row["source_type"] == "upload":
+                if ((row["raster"] or {}).get("settings") or {}).get("kind") != "data":
+                    raise _of_layer(recipe, layer_id, NOT_USABLE)
+                if row["storage_key"] is None:
+                    raise _of_layer(recipe, layer_id, NO_FILE)
+            elif (
                 row["kind"] != "vector"
                 or row["source_type"] not in ("upload", "postgis_table")
                 or not (row["source_table"] and row["geometry_column"] and row["primary_key"])
             ):
-                raise _of_layer(
-                    recipe,
-                    layer_id,
-                    "Only a layer from a file or a database table can be used, not an image or a "
-                    "layer from another server.",
-                )
+                raise _of_layer(recipe, layer_id, NOT_USABLE)
         chain = conn.execute(
             _CHAIN_SQL, {"sources": wanted, "own": self.layer_id, "most": MAX_CHAIN}
         ).fetchone()
@@ -483,20 +530,9 @@ class _RecipeRun(TableRun):
 
         It is made empty first, so that its size can be seen while it is filled. ``own``: it
         is a result, which counts against the person's storage."""
-        base = self.payload.title if kept and self.payload.title else "made layer"
-        index = len(self.created)
-        for n in range(100):
-            # An earlier attempt may still be writing to its own table (D-246).
-            name = table_name(base, f"{self.job_id}#{self.job.attempt}", index, n)
-            table = sql.Identifier(self.schema, name)
-            taken = conn.execute(
-                "SELECT to_regclass(%s) IS NOT NULL AS taken", (table.as_string(conn),)
-            ).fetchone()["taken"]
-            if not taken:
-                break
-        else:  # pragma: no cover (100 collisions)
-            raise RecipeError("No free table name was found.")
-        self.created.append(name)  # before the statement, so a failure drops it too
+        name, table = self._new_table(
+            conn, self.payload.title if kept and self.payload.title else "made layer"
+        )
         with conn.transaction():
             conn.execute(
                 sql.SQL("CREATE {}TABLE {} AS {} WITH NO DATA").format(
@@ -514,57 +550,384 @@ class _RecipeRun(TableRun):
         )
         return _Table(name, table, rows)
 
+    def _new_table(self, conn: psycopg.Connection, base: str) -> tuple[str, sql.Identifier]:
+        """A free name. It counts as made from now on, so that a failure drops the table."""
+        index = len(self.created)
+        for n in range(100):
+            # An earlier attempt may still be writing to its own table (D-246).
+            name = table_name(base, f"{self.job_id}#{self.job.attempt}", index, n)
+            table = sql.Identifier(self.schema, name)
+            taken = conn.execute(
+                "SELECT to_regclass(%s) IS NOT NULL AS taken", (table.as_string(conn),)
+            ).fetchone()["taken"]
+            if not taken:
+                break
+        else:  # pragma: no cover (100 collisions)
+            raise RecipeError("No free table name was found.")
+        self.created.append(name)
+        return name, table
+
     def _drop(self, table: _Table) -> None:
         self._drop_table(table.name)
         # `created` keeps the place: a table's number comes from it. Dropping twice is harmless.
 
-    def _steps(self, conn: psycopg.Connection, plan: Plan) -> tuple[_Table, list[int], int]:
-        """The table after the last step, the count after each, and how many were repaired."""
+    def _steps(
+        self, conn: psycopg.Connection, plan: Plan, tools: Mapping[str, Any]
+    ) -> tuple[_Table, list[int], int]:
+        """The table after the last step, the count after each (0 while there is a raster),
+        and how many were repaired."""
         most = self.deps.max_features
         total = len(plan.stages) + 1
+        table: _Table | None = None
+        repaired = 0
         with _step(0, plan.stages[0]):
-            table = self._table(conn, recipes.read_sql(plan.stages[0], most + 1))
-            self._check_size(conn, table, own=len(plan.stages) == 1)
-            repaired = self._repaired(conn, table)
-        counts = [table.rows]
+            source = plan.stages[0].source
+            if isinstance(source, RasterLayer):
+                grid = None  # read by the first step, which knows what for
+            else:
+                table = self._table(conn, recipes.read_sql(plan.stages[0], most + 1))
+                self._check_size(conn, table, own=len(plan.stages) == 1)
+                repaired = self._repaired(conn, table)
+        counts = [table.rows if table else 0]
         self.job.progress(1 / total, force=True)
         for number, stage in enumerate(plan.stages[1:], 1):
             before = plan.stages[number - 1]
             with _step(number, stage):
                 self.check_stop()
-                other = parts = None
-                if stage.source is not None:
-                    other, parts, mended = self._other(conn, stage)
-                    repaired += mended
-                    self._run(conn, sql.SQL("ANALYZE {}").format(table.sql))
-                statement = recipes.step_sql(
-                    before,
-                    stage,
-                    table.sql,
-                    None if other is None else other.sql,
-                    None if parts is None else parts.sql,
-                )
-                # No step makes more features than it gets, but the limit is every step's.
-                limited = sql.SQL("{} LIMIT {}").format(statement, sql.Literal(most + 1))
-                after = self._table(conn, limited, own=True)
-                for used in (table, other, parts):
-                    if used is not None:
-                        self._drop(used)
+                mended = 0
+                if isinstance(stage.step, SlopeStep):
+                    grid = self.raster.slope(source, stage.step.unit)
+                    after = None
+                elif isinstance(stage.step, ContoursStep):
+                    after, mended = self._contours(conn, stage, grid or self.raster.values(source))
+                elif isinstance(stage.step, ZonalStep):
+                    after = self._zonal(conn, before, stage, table)
+                elif isinstance(stage.step, CustomStep):
+
+                    def progress(value: float, done: int = number) -> None:
+                        self.job.progress((done + min(1.0, max(0.0, value))) / total)
+
+                    tool = tools[stage.step.name]
+                    after, mended = self._custom(conn, before, stage, table, tool, number, progress)
+                else:
+                    after, mended = self._vector_step(conn, before, stage, table)
+                repaired += mended
+                if table is not None:
+                    self._drop(table)
                 table = after
-                self._check_size(conn, table, own=True)
-            counts.append(table.rows)
+                if table is not None:
+                    self._check_size(conn, table, own=True)
+            counts.append(table.rows if table else 0)
             self.job.progress((number + 1) / total, force=True)
-        return table, counts, repaired
+        return table, counts, repaired  # type: ignore[return-value] (plan ends in shapes)
+
+    def _vector_step(
+        self, conn: psycopg.Connection, before: Stage, stage: Stage, table: _Table
+    ) -> tuple[_Table, int]:
+        other = parts = None
+        mended = 0
+        if stage.source is not None:
+            other, parts, mended = self._other(conn, stage)
+            self._run(conn, sql.SQL("ANALYZE {}").format(table.sql))
+        statement = recipes.step_sql(
+            before,
+            stage,
+            table.sql,
+            None if other is None else other.sql,
+            None if parts is None else parts.sql,
+        )
+        after = self._limited(conn, statement)
+        for used in (other, parts):
+            if used is not None:
+                self._drop(used)
+        return after, mended
+
+    def _limited(self, conn: psycopg.Connection, statement: sql.Composable) -> _Table:
+        # Few steps make more features than they get, but the limit is every step's.
+        most = sql.Literal(self.deps.max_features + 1)
+        return self._table(conn, sql.SQL("{} LIMIT {}").format(statement, most), own=True)
+
+    # --- Steps through files (D-255, D-256) ---
+
+    def _gdal(
+        self,
+        args: Sequence[str],
+        config: Mapping[str, str],
+        *,
+        failed: str,
+        writes: Path | sql.Identifier | None = None,
+        contours: bool = False,
+        extra: Mapping[str, str] | None = None,
+    ) -> gdal.ToolResult:
+        """One of GDAL's tools under the limits of the run: a cancel, the end of the time, and
+        more bytes in the file or the table it ``writes`` than one may hold kill it.
+
+        ``failed`` is what people read. GDAL's own words are in the log only: they can name
+        the file of a layer that whoever reads this may not see.
+        """
+        most = self.deps.max_bytes
+        looking: psycopg.Connection | None = None
+
+        def stop() -> bool:
+            nonlocal looking
+            if isinstance(writes, Path):
+                if writes.exists() and writes.stat().st_size > most:
+                    raise RecipeError(TOO_MUCH)
+                if contours and contours_so_far(writes) > self.deps.max_features:
+                    raise self._too_many_contours()
+            elif writes is not None:
+                looking = looking or self.db.connect()
+                if _size(looking, writes) > most:
+                    raise RecipeError(TOO_MUCH)
+            return self.should_stop()
+
+        env = gdal.tool_environment(config, {"CPL_TMPDIR": str(self.tmp), **(extra or {})})
+        try:
+            return gdal.run_tool(args, env=env, timeout=self.remaining(), should_stop=stop)
+        except gdal.ToolFailed as e:
+            log.warning("job %s: %s: %s", self.job_id, e, e.result.stderr[-2000:])
+            killed = e.result.returncode == -9 or "bad_alloc" in e.result.stderr
+            raise RecipeError(NO_MEMORY if killed else failed) from e
+        except gdal.ToolTimeout as e:
+            raise RecipeError(TOO_SLOW) from e
+        finally:
+            if looking is not None:
+                looking.close()
+
+    def _save(
+        self,
+        conn: psycopg.Connection,
+        statement: sql.Composable,
+        out: Path,
+        layer: str,
+        *,
+        family: str,
+        srs: str = "EPSG:4326",
+    ) -> None:
+        """A query's shapes and fields as a GeoPackage on the worker's disk."""
+        geometry_type = {"point": "MULTIPOINT", "line": "MULTILINESTRING"}.get(family, "GEOMETRY")
+        conninfo, secrets = self.db.libpq_for_tools()
+        args = vector_files.write_args(
+            out,
+            layer,
+            conninfo=conninfo,
+            statement=sql_argument(statement.as_string(conn), self.tmp),
+            geometry_type="MULTIPOLYGON" if family == "polygon" else geometry_type,
+            srs=srs,
+        )
+        failed = "The shapes could not be written for this step."
+        self._gdal(args, {}, failed=failed, writes=out, extra=secrets)
+
+    def _load(
+        self,
+        conn: psycopg.Connection,
+        stage: Stage,
+        path: Path,
+        *,
+        theirs: bool,
+        levels: Sequence[float] | None = None,
+        cells: Sequence[float] | None = None,
+    ) -> tuple[_Table, int]:
+        """The step's table from the GeoPackage that GDAL or a tool (``theirs``) wrote, and how
+        many shapes were repaired. ``levels`` and ``cells``: for contours as areas."""
+
+        def wrong(why: str) -> RecipeError:
+            what = "The tool's result can't be used" if theirs else "The contours can't be used"
+            return RecipeError(f"{what}: {why}")
+
+        config = vector_files.LOCAL_CONFIG
+        args = vector_files.ogrinfo_args(str(path), "GPKG", config)
+        info = json.loads(
+            self._gdal(args, config, failed=str(wrong("it is no GeoPackage."))).stdout
+        )
+        layers = info.get("layers") or []
+        if len(layers) != 1:
+            raise wrong(f"it has {len(layers)} layers, not one.")
+        try:
+            plans = vector_files.plan_layers(info, source=str(path), driver="GPKG")
+        except vector_files.IngestError as e:
+            raise wrong("its shapes have no coordinate system.") from e
+        if not plans:
+            raise wrong("it has no shapes.")
+        misfit = vector_files.misfits(info, recipes.file_fields(stage))
+        if misfit is not None:
+            raise wrong(misfit)
+        if (plans[0].feature_count or 0) > self.deps.max_features:
+            raise self._too_many() if theirs else self._too_many_contours()
+
+        name, table = self._new_table(conn, "made layer")
+        conninfo, secrets = self.db.libpq_for_tools()
+        args = vector_files.read_args(
+            path,
+            plans[0].name,
+            [(f.name, f.column) for f in stage.fields]
+            if levels is None
+            else [(recipes.BAND, recipes.BAND)],
+            conninfo=conninfo,
+            schema=self.schema,
+            table=name,
+            comment=self.comment,
+            cells=cells,
+        )
+        failed = str(wrong("it could not be read."))
+        self._gdal(args, config, failed=failed, writes=table, extra=secrets)
+        row = conn.execute(recipes.wrong_shapes_sql(stage, table)).fetchone()
+        if row["family"]:
+            raise wrong("it has other shapes than the tool says it makes.")
+        if row["place"]:
+            raise wrong("some of its shapes are not on the map.")
+        most = self.deps.max_features + 1
+        after = self._table(conn, recipes.loaded_sql(stage, table, most, levels), own=True)
+        self._drop_table(name)
+        path.unlink()
+        return after, self._repaired(conn, after)
+
+    def _contours(self, conn: psycopg.Connection, stage: Stage, grid: Grid) -> tuple[_Table, int]:
+        out = self.tmp / "contours.gpkg"
+        levels, cells = self.raster.contours(grid, stage.step, out)
+        if stage.step.as_ == "lines":
+            return self._load(conn, stage, out, theirs=False)
+        return self._load(conn, stage, out, theirs=False, levels=levels, cells=cells)
+
+    def _zonal(
+        self, conn: psycopg.Connection, before: Stage, stage: Stage, table: _Table
+    ) -> _Table:
+        step = stage.step
+        grid = (
+            self.raster.values(stage.source)
+            if step.measure == "value"
+            else self.raster.slope(stage.source, step.measure.removeprefix("slope_"))
+        )
+        stats = list(dict.fromkeys(stat.op for stat in step.stats))
+
+        def rows(only: sql.Identifier | None) -> Iterator[tuple[Any, ...]]:
+            zones, out = self.tmp / "zones.gpkg", self.tmp / "stats.gpkg"
+            for path in (zones, out):
+                path.unlink(missing_ok=True)
+            query = recipes.zones_sql(table.sql, grid.bounds, only)
+            self._save(conn, query, zones, "zones", family="polygon", srs=grid.system)
+            self.raster.zonal(grid, zones, out, stats, touched=only is not None)
+            return zonal_rows(out, stats, self.check_stop)
+
+        cells = rows(None)
+        name, numbers = self._new_table(conn, "made layer")
+        columns = [sql.Identifier(f"s_{stat}") for stat in stats]
+        with conn.transaction():
+            conn.execute(
+                sql.SQL("CREATE UNLOGGED TABLE {} (fid bigint PRIMARY KEY{})").format(
+                    numbers,
+                    sql.Composed([sql.SQL(", {} double precision").format(c) for c in columns]),
+                )
+            )
+            conn.execute(
+                sql.SQL("COMMENT ON TABLE {} IS {}").format(numbers, sql.Literal(self.comment))
+            )
+            with conn.cursor().copy(sql.SQL("COPY {} FROM STDIN").format(numbers)) as copy:
+                for row in cells:
+                    copy.write_row(row)
+        # An area without a number that does touch cells with one is smaller than they are, or
+        # lies between their centres.
+        found = conn.execute(sql.SQL("SELECT count(*) AS n FROM {}").format(numbers)).fetchone()
+        small = sum(1 for _ in rows(numbers)) if found["n"] < table.rows else 0
+        self.small_areas = (self.small_areas or 0) + small
+        after = self._limited(conn, recipes.zonal_sql(before, stage, table.sql, numbers))
+        self._drop_table(name)
+        return after
+
+    # --- Custom tools (D-255) ---
+
+    def _custom_tools(self, recipe: Recipe) -> dict[str, Any]:
+        """The tools of the recipe with the manifests they have now, by name."""
+        tools: dict[str, Any] = {}
+        for number, step in enumerate(recipe.steps, 1):
+            if isinstance(step, CustomStep) and step.name not in tools:
+                # Here, so that a worker without tools never loads the client.
+                from karta_worker.tool_client import ToolError, current_tool
+
+                try:
+                    tools[step.name] = current_tool(step.name)
+                except ToolError as e:
+                    raise RecipeError(str(e), step=number, tool=step.tool, stopped=e.stopped) from e
+        return tools
+
+    def _custom(
+        self,
+        conn: psycopg.Connection,
+        before: Stage,
+        stage: Stage,
+        table: _Table,
+        tool: Any,
+        number: int,
+        progress: Callable[[float], None],
+    ) -> tuple[_Table, int]:
+        from karta_worker.tool_client import ToolError, max_bytes_from_env, run_tool
+
+        names = (vector_files.FILE_KEY, vector_files.FILE_GEOMETRY)
+        folder = self.tmp / f"step-{number}"
+        folder.mkdir()
+        declared = [str(i["name"]) for i in tool.manifest["inputs"]]
+        files = {declared[0]: folder / "first.gpkg"}
+        query = recipes.file_sql(table.sql, before.fields, names)
+        self._save(conn, query, files[declared[0]], declared[0], family=str(before.family))
+        repaired = 0
+        for name, layer in stage.inputs.items():
+            if isinstance(layer, RasterLayer):
+                files[name] = self.raster.for_tool(layer)
+                continue
+            fields = tuple(
+                Carried(n, t, f"o{i}") for i, (n, t) in enumerate(recipes.all_fields(layer), 1)
+            )
+            family = recipes.geometry_family(layer.geometry_type)
+            reading = Stage(family, fields, source=layer)
+            read = self._table(conn, recipes.read_sql(reading, self.deps.max_features + 1))
+            if read.rows > self.deps.max_features:
+                raise self._other_too_large()
+            repaired += self._repaired(conn, read)
+            files[name] = folder / f"{name}.gpkg"
+            query = recipes.file_sql(read.sql, fields, names)
+            self._save(conn, query, files[name], name, family=family)
+            self._drop(read)
+
+        result = folder / "result"
+        try:
+            report = run_tool(
+                tool,
+                dict(stage.params),
+                files,
+                result,
+                stop=self.should_stop,
+                remaining=self.remaining,
+                progress=progress,
+                max_bytes=max_bytes_from_env(),
+            )
+        except ToolError as e:
+            raise RecipeError(str(e), stopped=e.stopped) from e
+        after, mended = self._load(conn, stage, result, theirs=True)
+        shutil.rmtree(folder)
+        self.used.append(
+            {
+                "step": number,
+                "name": tool.name,
+                "version": tool.manifest["version"],
+                "image": tool.manifest.get("image"),
+                "manifest_hash": tool.manifest_hash,
+                "params": dict(stage.params),
+                "inputs": {
+                    name: stage.inputs[name].id if name in stage.inputs else None
+                    for name in declared[1:]
+                },
+                "used": report.used,
+                "notes": report.notes,
+            }
+        )
+        return after, repaired + mended
 
     def _other(self, conn: psycopg.Connection, stage: Stage) -> tuple[_Table, _Table | None, int]:
         """The other layer of a step, ready to be joined: repaired, indexed, analysed. With
         its shapes in parts, for near with a large one, and how many were repaired."""
         other = self._table(conn, recipes.read_sql(stage, self.deps.max_features + 1))
         if other.rows > self.deps.max_features:
-            raise RecipeError(
-                f"The layer it uses has more than {self.deps.max_features:,} features. Use fewer "
-                "of them with a condition."
-            )
+            raise self._other_too_large()
         repaired = self._repaired(conn, other)
         if stage.tool in ("clip", "erase"):
             pieces = self._table(conn, recipes.mask_sql(other.sql))
@@ -593,6 +956,25 @@ class _RecipeRun(TableRun):
                 self._run(conn, sql.SQL("ANALYZE {}").format(used.sql))
         return other, parts, repaired
 
+    def _other_too_large(self) -> RecipeError:
+        return RecipeError(
+            f"The layer it uses has more than {self.deps.max_features:,} features. Use fewer "
+            "of them with a condition."
+        )
+
+    def _too_many(self) -> RecipeError:
+        return RecipeError(
+            f"There are more than {self.deps.max_features:,} features here. Use a smaller "
+            f"layer, or {messages.more_time(MAX_FEATURES_ENV)}."
+        )
+
+    def _too_many_contours(self) -> RecipeError:
+        return RecipeError(
+            f"The contours come to more than {self.deps.max_features:,} features here. Use fewer "
+            "levels or a larger distance between them, a smoother or coarser raster, or "
+            f"{messages.more_time(MAX_FEATURES_ENV)}."
+        )
+
     def _repaired(self, conn: psycopg.Connection, table: _Table) -> int:
         row = conn.execute(
             sql.SQL("SELECT count(*) AS n FROM {} WHERE repaired").format(table.sql)
@@ -602,10 +984,7 @@ class _RecipeRun(TableRun):
     def _check_size(self, conn: psycopg.Connection, table: _Table, *, own: bool) -> int:
         """The limits, after a step."""
         if table.rows > self.deps.max_features:
-            raise RecipeError(
-                f"There are more than {self.deps.max_features:,} features here. Use a smaller "
-                f"layer, or {messages.more_time(MAX_FEATURES_ENV)}."
-            )
+            raise self._too_many()
         size, most = _size(conn, table.sql), self._most_bytes(own=own)
         if size > most:
             raise RecipeError(self._too_large(most))
@@ -690,8 +1069,8 @@ class _RecipeRun(TableRun):
         try:
             conn.execute(
                 "INSERT INTO karta.recipes (layer_id, recipe, follow, owner_id, source_state, "
-                "step_counts, bytes, made_at) "
-                "VALUES (%s, %s::jsonb, %s, %s, %s::jsonb, %s::jsonb, %s, now())",
+                "step_counts, bytes, last_run, made_at) "
+                "VALUES (%s, %s::jsonb, %s, %s, %s::jsonb, %s::jsonb, %s, %s::jsonb, now())",
                 (
                     layer_id,
                     json.dumps(self.payload.recipe),
@@ -700,6 +1079,7 @@ class _RecipeRun(TableRun):
                     json.dumps(made.source_state),
                     json.dumps(made.counts),
                     made.bytes,
+                    self._last_run(),
                 ),
             )
         except errors.ForeignKeyViolation as e:
@@ -727,8 +1107,15 @@ class _RecipeRun(TableRun):
         changes, rebuild = self.swap(conn, layer, NewData(made.table))
         conn.execute(
             "UPDATE karta.recipes SET source_state = %s::jsonb, step_counts = %s::jsonb, "
-            "bytes = %s, made_at = now(), updated_at = now() WHERE layer_id = %s",
-            (json.dumps(made.source_state), json.dumps(made.counts), made.bytes, layer_id),
+            "bytes = %s, last_run = %s::jsonb, made_at = now(), updated_at = now() "
+            "WHERE layer_id = %s",
+            (
+                json.dumps(made.source_state),
+                json.dumps(made.counts),
+                made.bytes,
+                self._last_run(),
+                layer_id,
+            ),
         )
         if unchanged:
             if stored != self.payload.recipe:
@@ -739,6 +1126,9 @@ class _RecipeRun(TableRun):
             conn.execute("DELETE FROM karta.recipe_sources WHERE layer_id = %s", (layer_id,))
             self._store_sources(conn, layer_id, titles)
         return changes, rebuild
+
+    def _last_run(self) -> str:
+        return json.dumps({"tools": self.used})
 
     def _store_sources(
         self, conn: psycopg.Connection, layer_id: str, titles: Mapping[str, str]
@@ -766,7 +1156,8 @@ class _Made:
 
 
 def _size(conn: psycopg.Connection, table: sql.Identifier) -> int:
-    query = "SELECT pg_total_relation_size(%s::regclass) AS n"
+    """0 for one that is not there yet: ogr2ogr makes its table a moment after it starts."""
+    query = "SELECT coalesce(pg_total_relation_size(to_regclass(%s)), 0) AS n"
     return int(conn.execute(query, (table.as_string(conn),)).fetchone()["n"])
 
 
@@ -777,13 +1168,26 @@ def _of_layer(
     if str(recipe.source) == layer_id:
         return RecipeError(f"The source layer: {message}", stopped=stopped)
     for number, step in enumerate(recipe.steps, 1):
-        if str(getattr(step, "layer", None)) == layer_id:
+        if layer_id in recipes.step_layers(step):
             return RecipeError(message, step=number, tool=step.tool, stopped=stopped)
     raise AssertionError(layer_id)  # pragma: no cover
 
 
-def _source(conn: psycopg.Connection, recipe: Recipe, row: Mapping[str, Any]) -> Source:
-    """The layer with its columns as the table has them now."""
+def _source(
+    conn: psycopg.Connection, recipe: Recipe, row: Mapping[str, Any]
+) -> Source | RasterLayer:
+    """The layer with its columns as the table has them now, or a raster with its file."""
+    if row["kind"] == "raster":
+        settings = row["raster"]["settings"]
+        return RasterLayer(
+            id=str(row["id"]),
+            storage_key=str(row["storage_key"]),
+            filename=str(row["filename"]),
+            size=int(row["size"] or 0),
+            band=int(settings.get("band") or 1),
+            nodata=None if settings.get("nodata") is None else float(settings["nodata"]),
+            categorical=bool(settings.get("categorical")),
+        )
     found = conn.execute(_COLUMNS_SQL, (row["source_schema"], row["source_table"])).fetchall()
     if not found:
         raise _of_layer(recipe, row["id"], messages.TABLE_GONE)
@@ -838,11 +1242,13 @@ def _step(number: int, stage: Stage) -> Iterator[None]:
     def named(message: str) -> RecipeError:
         if number == 0:
             return RecipeError(f"The source layer: {message}")
-        return RecipeError(message, step=number, tool=stage.tool)
+        return RecipeError(message, step=number, tool=stage.tool, stopped=stopped)
 
+    stopped: str | None = None
     try:
         yield
     except RecipeError as e:
+        stopped = e.stopped
         raise named(str(e)) from e
     except psycopg.Error as e:
         if isinstance(e, errors.OutOfMemory) or "bad_alloc" in str(e):

@@ -243,10 +243,13 @@ class Env:
 
         return RecipeDeps(
             db=self.db,
-            storage=None,  # type: ignore[arg-type]
-            styles=load_starting_styles(),
-            queue=JobQueue(lambda: self.db.connect(), run_task),
-            **{"timeout_seconds": 600, **kw},
+            **{
+                "storage": None,
+                "styles": load_starting_styles(),
+                "queue": JobQueue(lambda: self.db.connect(), run_task),
+                "timeout_seconds": 600,
+                **kw,
+            },
         )
 
     def job(self, source: str, steps: list[dict[str, Any]], **more: Any) -> str:
