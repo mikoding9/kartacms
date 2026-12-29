@@ -13,6 +13,7 @@ export function MarkdownField({
   description,
   error,
   disabled = false,
+  linksHere = false,
   value,
   onChange,
 }: {
@@ -20,6 +21,8 @@ export function MarkdownField({
   description?: ReactNode;
   error?: string | undefined;
   disabled?: boolean;
+  /** For a text of a map (`MarkdownOptions`). */
+  linksHere?: boolean;
   value: string;
   onChange: (value: string) => void;
 }) {
@@ -29,7 +32,12 @@ export function MarkdownField({
       <section aria-label={label} className="flex flex-col gap-1">
         <p className="text-sm font-medium text-neutral-800">{label}</p>
         {value.trim() ? (
-          <MarkdownText text={value} breaks className="text-sm text-neutral-700" />
+          <MarkdownText
+            text={value}
+            breaks
+            linksHere={linksHere}
+            className="text-sm text-neutral-700"
+          />
         ) : (
           <p className="text-sm text-neutral-500">None.</p>
         )}
@@ -46,6 +54,7 @@ export function MarkdownField({
         id={id}
         label={label}
         breaks
+        linksHere={linksHere}
         value={value}
         aria-invalid={error ? true : undefined}
         aria-describedby={help || undefined}
@@ -70,6 +79,7 @@ export function MarkdownInput({
   label,
   refusals = 0,
   breaks = false,
+  linksHere = false,
   value,
   ...textarea
 }: Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, "value"> &
@@ -116,7 +126,7 @@ export function MarkdownInput({
           className="max-h-80 min-h-28 w-full overflow-y-auto rounded-md border border-neutral-200 p-3 text-sm text-neutral-900"
         >
           {value.trim() ? (
-            <MarkdownText text={value} breaks={breaks} />
+            <MarkdownText text={value} breaks={breaks} linksHere={linksHere} />
           ) : (
             <p className="text-neutral-500">Nothing to preview.</p>
           )}

@@ -112,7 +112,8 @@ describe("map draft", () => {
     });
     expect(validateDraft(leadingTo("https://example.org"))).toEqual({});
     expect(validateDraft(leadingTo("/explore"))).toEqual({});
-    for (const href of ["", "javascript:alert(1)", "example"]) {
+    expect(validateDraft(leadingTo('#filter={"a":["b"]}'))).toEqual({});
+    for (const href of ["", "javascript:alert(1)", "#javascript:alert(1)", "#", "example"]) {
       expect(validateDraft(leadingTo(href)).blocks).toEqual({ b: expect.any(String) });
     }
     expect(sameDraft(DRAFT, leadingTo("/explore"))).toBe(false);

@@ -287,6 +287,9 @@ describe("map routes", () => {
         .status,
     ).toBe(200);
     expect((await send("/api/maps/M", jsonBody("PATCH", { slug: "B" }))).status).toBe(400);
+    const elsewhere = await send("/api/maps/M", jsonBody("PATCH", { visibility: "private" }));
+    expect(elsewhere.status).toBe(400);
+    expect(await elsewhere.text()).toContain("POST /api/maps/{id}/visibility");
     expect((await send("/api/maps/M/duplicate", { method: "POST" })).status).toBe(201);
     expect((await send("/api/maps/M/duplicate", jsonBody("POST", { title: "Copy" }))).status).toBe(
       201,

@@ -307,6 +307,8 @@ class LayerPlan:
     table: str = ""
     read_as: str | None = None
     """CSV: the encoding guessed for a file that is not UTF-8 (``windows-1252``)."""
+    drop_defaults: bool = False
+    """The table is made without the defaults of the file's columns."""
 
 
 def flat_geometry_type(geometry_type: str) -> str:
@@ -386,9 +388,19 @@ def plan_layers(
                 geometry_type=geometry_type,
                 feature_count=count if isinstance(count, int) and count >= 0 else None,
                 assign_srs=assign,
+                drop_defaults=boolean_default(layer),
             )
         )
     return plans
+
+
+def boolean_default(layer: Mapping[str, Any]) -> bool:
+    """Whether a true/false column has a default. GDAL writes it as the file has it, and
+    PostgreSQL refuses ``BOOLEAN DEFAULT 1``. The rows have their values without it."""
+    return any(
+        field.get("subType") == "Boolean" and field.get("defaultValue") is not None
+        for field in layer.get("fields") or []
+    )
 
 
 def name_layers(plans: list[LayerPlan], filename: str) -> None:
@@ -691,6 +703,8 @@ def ogr2ogr_args(
         args += ["-nlt", "PROMOTE_TO_MULTI"]
     if plan.assign_srs:
         args += ["-a_srs", plan.assign_srs]
+    if plan.drop_defaults:
+        args.append("-unsetDefault")  # of all columns: GDAL can't leave out one
     return args
 
 
