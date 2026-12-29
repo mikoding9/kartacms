@@ -151,7 +151,11 @@ docker run -d --name "$p-storage" --network "$p" -p "127.0.0.1:$storage_port:$st
 db_setup() {
   local dir="$work/$1"
   cp "$root/scripts/db-setup.sh" "$dir/scripts/"
-  sed -i.bak 's/^} | docker run --rm -i .*/} | docker run --rm -i --network "container:$KARTA_TEST_PG" \\/' "$dir/scripts/db-setup.sh"
+  sed -i.bak 's/^  docker run --rm -i .*/  docker run --rm -i --network "container:$KARTA_TEST_PG" \\/' "$dir/scripts/db-setup.sh"
+  grep -q 'container:\$KARTA_TEST_PG' "$dir/scripts/db-setup.sh" || {
+    echo "two-tenants: db-setup.sh has no \"docker run --rm -i\" line to point at the test server" >&2
+    return 1
+  }
   KARTA_TEST_PG="$p-pg" KARTA_DB_ADMIN_URL="postgresql://postgres:$super@127.0.0.1:5432/postgres" \
     "$dir/scripts/db-setup.sh" --instance "$1" --connection-limit 30
 }
