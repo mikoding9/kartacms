@@ -169,7 +169,11 @@ function JobsBulkActions({ selected, clear }: { selected: Job[]; clear: () => vo
           body:
             active.length < selected.length
               ? `Only queued or running jobs can be cancelled; the other ${selected.length - active.length} selected are left as they are.`
-              : "Their work stops, and what they made so far is discarded.",
+              : `Their work stops, and what they made so far is discarded.${
+                  active.some((job) => job.type === "recipe_run" && job.layerId)
+                    ? " A layer that follows its sources is made again after about 10 minutes, unless you pause it on its page."
+                    : ""
+                }`,
           confirmLabel: "Cancel jobs",
         }}
         run={() =>

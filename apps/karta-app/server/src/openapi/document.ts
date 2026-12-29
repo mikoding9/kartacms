@@ -119,6 +119,8 @@ const KEY_NOTES = {
 
 const STABILITY_NOTES = {
   stable: "**Stable:** part of the API promise.",
+  experimental:
+    "**Experimental:** new, for you to try. It may change in any version, so don't build on it yet.",
   internal: "**Internal:** used by the admin panel; may change without notice.",
 } as const;
 

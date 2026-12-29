@@ -2758,3 +2758,41 @@ Reason: the same tile was compressed again for each visitor, which was most of `
 - **Not in the audit log:** sending a picture leaves no entry, with a session either.
 
 Reason: without it, no script or agent can finish a designed page that has a picture.
+
+<a id="d-253"></a>
+**D-253. A layer can be made from other layers, by a recipe that is kept and run again. Extends [D-117](#d-117) and [D-176](#d-176); refines [D-196](#d-196), [D-223](#d-223) and [D-245](#d-245).**
+
+This is the first part of what the roadmap calls "derive".
+
+- **What a recipe is:** a source layer and up to 10 steps, as one JSON document (`packages/schemas/recipes`). The steps are filter, select by place, join, buffer, clip, erase and dissolve. They run in PostGIS, one after the other. Conditions are written as row rules are ([D-084](#d-084)). A recipe reads at most 10 layers, and at most 10 recipes can stand one on the other, never in a circle.
+- **Vector layers only,** from a file, a registered table or another recipe. Remote layers have no data here, and rasters need other tools.
+- **Whose data it may read:** the person must be a publisher or an admin, and may read and export all of each layer. The result is a copy that goes on to other people, so it asks for what an export asks for. A layer that the person can't open gets the same answer as one that isn't there.
+- **A row rule on any team stops it, for admins too.** The copy has permissions of its own and no rule. So rows that one team must not see would reach whoever gets the copy. Carrying the rule over is no answer: after a join or a dissolve there may be no field left to judge by.
+- **A row rule that comes later** stops the recipes that read the layer directly, in the same transaction. **The copy keeps its rows.** Karta doesn't delete a layer that maps may show. The admin is told before saving, with the names of the layers made from it, and from those in turn. The answer of the API has them in `madeLayers`. Those further down go on following the layer they are made from.
+- **The rights are asked for again at each run,** those of the person who last saved or ran the recipe. The worker asks once more under a lock on the sources, in the transaction that stores the result. Without them the recipe stops with a reason (`no_access`, `row_rule`, `source_gone`), and the layer keeps the data it has. Someone who has the rights starts it again by running it.
+- **The result is an uploaded layer without a file.** It is private and live, with a starting style, and the team it is made for reads, exports and manages it. Styles, maps, publishing, row rules and exports work as for any other. What a run would overwrite is refused (`layer_has_recipe`): editing features, changing fields, replacing the data, photos, and an address to load from. **Keep as it is** takes the recipe off, and all of that opens.
+- **A run replaces the whole table,** as a new file does ([D-117](#d-117)), and bumps the revision as a re-ingest. A run that fails changes nothing. A recipe that would give another kind of shape is refused, since the styles would no longer fit.
+- **Following compares revisions.** The round that looks for due schedules also compares each source's revision with the one the last run read, and starts a run through the same runner. No write path has a hook, and nothing is added to the tile path. A layer is made again by itself at most once in 10 minutes, so that a row of edits gives one run. Changes made outside Karta are seen after a refresh of the source. Ten failures in a row stop it, as they stop a schedule.
+- **Limits:** 1,000,000 features in each layer read and after each step (`KARTA_RECIPE_MAX_FEATURES`), 15 minutes for a run (`KARTA_RECIPE_TIMEOUT_SECONDS`), 10 GiB for a result (`KARTA_RECIPE_MAX_BYTES`), and a place among the heavy tasks ([D-239](#d-239)). A run counts among a person's loads. The bundled PostgreSQL limits the memory of each of its processes, so that one union of very complex shapes fails alone and doesn't restart the database.
+- **Old data goes sooner:** the replaced table of a made layer is deleted after about 10 minutes, not after a day. When a layer was made three times within 10 minutes, the next run waits (`made_too_often`). Otherwise a pressed button could fill the disk.
+- **Storage:** what a made layer's table takes counts for the recipe's owner where a person has a limit. It goes on counting after **Keep as it is**, or a person could turn the limit off one layer at a time. Such a person has one layer made at a time. A run may take the room that was left when it began. What they send meanwhile isn't held against it, so they can pass the limit once, by at most one result.
+- **Agents** make such layers too: `make_layer` is the fifteenth tool of the MCP server. It goes through the same routes, with the rights of the key.
+
+**Left out for now, and why:**
+- **A preview of the result.** It would need the same work as a run. The editor shows the fields and the kind of shape after each step, and a run changes nothing else.
+- **Rasters** (slope, contours, statistics for areas). They need GDAL and files between the steps.
+- **Tools of one's own.** They need a manifest and an answer to what a container may reach.
+- **Naming the result's fields after renamed ones.** A field that is renamed in a source fails the next run, with the step that names it. Guessing which field was meant could give wrong numbers without a word.
+
+Reason: "schools within 2 km of a flood zone" is a layer that people make in a desktop program, upload, and forget to make again. Kept as a recipe, it says where it came from and stays current.
+
+<a id="d-254"></a>
+**D-254. An operation of the API can be `experimental`. Extends [D-220](#d-220).**
+
+- **What it means:** the operation is there for everyone to use, is in the reference, and is marked. It can change or go in any version. Only the changelog says so.
+- **The check lets it change:** a break in an experimental operation needs no line in `openapi/breaking.md`. A stable operation can't become experimental without one, since that takes its promise back.
+- **A guide may name one only on a page that says "experimental".** CI checks it. Internal operations stay out of guides.
+- **It isn't in the short description for agents** ([D-244](#d-244)), which has stable operations only. The agents' guide says where to find it.
+- **The operations of recipes are the first ones** ([D-253](#d-253)). They become stable once people have used them.
+
+Reason: a new part of the API is better after somebody has used it. With only `stable` and `internal`, we had to promise it before that, or hide it from the people who could tell us.

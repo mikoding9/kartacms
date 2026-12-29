@@ -27,6 +27,7 @@ from karta_worker.tasks import (
     layer_fields,
     noop,
     raster_build,
+    recipe_run,
     sprite_build,
     tile_cache_purge,
     vector_ingest,
@@ -53,6 +54,9 @@ def main(argv: list[str] | None = None) -> None:
         attachment_files.Limits.from_env()
         slots = slots_from_env()
         loads.at_once_from_env()
+        recipe_run.max_features_from_env()
+        recipe_run.timeout_from_env()
+        recipe_run.max_bytes_from_env()
     except ValueError as e:
         sys.exit(f"karta-worker cannot start: {e}")
 
@@ -87,6 +91,7 @@ def main(argv: list[str] | None = None) -> None:
         *tile_cache_purge.register(hatchet),
         *vector_tile_build.register(hatchet),
         *raster_build.register(hatchet),
+        *recipe_run.register(hatchet),
         *export.register(hatchet),
         *attachment_process.register(hatchet),
         *attachment_import_read.register(hatchet),

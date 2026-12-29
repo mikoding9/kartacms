@@ -21,6 +21,11 @@ services:
       KARTA_INGEST_TIMEOUT_SECONDS: ${KARTA_INGEST_TIMEOUT_SECONDS:-7200}
       # How many files of one person load at once (D-223).
       KARTA_USER_LOAD_CONCURRENCY: ${KARTA_USER_LOAD_CONCURRENCY:-4}
+      # Layers made from other layers (D-253): the most features after a step, and the
+      # time limit of one run.
+      KARTA_RECIPE_MAX_FEATURES: ${KARTA_RECIPE_MAX_FEATURES:-1000000}
+      KARTA_RECIPE_TIMEOUT_SECONDS: ${KARTA_RECIPE_TIMEOUT_SECONDS:-900}
+      KARTA_RECIPE_MAX_BYTES: ${KARTA_RECIPE_MAX_BYTES:-10737418240}
       # Published builds (D-078, D-081): the time limit of one build, how long a
       # replaced build's file is kept, and when the cleanup runs ("off" for never).
       KARTA_BUILD_TIMEOUT_SECONDS: ${KARTA_BUILD_TIMEOUT_SECONDS:-7200}

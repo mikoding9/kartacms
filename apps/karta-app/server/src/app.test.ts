@@ -83,6 +83,7 @@ function make(
         editStates: unused,
         tableSizes: unused,
         rowRuled: unused,
+        made: unused,
         reprocess: unused,
         files: unused,
       },

@@ -209,8 +209,9 @@ function LayersBulkActions({ selected, clear }: { selected: Layer[]; clear: () =
             body: (
               <>
                 <p>
-                  Their styles, caches and builds go too, and maps that use them lose them. This
-                  cannot be undone.
+                  Their styles, caches and builds go too, and maps that use them lose them. Layers
+                  made from them keep their data, and are no longer made again. This cannot be
+                  undone.
                 </p>
                 {left > 0 && (
                   <p className="mt-3">

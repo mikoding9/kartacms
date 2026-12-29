@@ -14,7 +14,7 @@ What is built, what comes next, and what is not planned. There are no dates here
 
    Everything planned for version 1 works today:
 
-   - **Data:** PostGIS tables, uploaded vector and raster files, remote layers, scheduled reloads, editing, photos and PDFs on features, and exports.
+   - **Data:** PostGIS tables, uploaded vector and raster files, remote layers, scheduled reloads, layers made from other layers, editing, photos and PDFs on features, and exports.
    - **Maps:** styles, icons and fonts, legends and popups, layer groups and filters, a page of its own for each map, with numbers, charts and filters, a viewer to share or embed, and a public catalogue.
    - **Access:** four roles, teams, row rules, API keys, and sign-in with one outside provider, such as GitHub or an OpenID Connect service.
    - **Other software:** OGC API – Tiles and OGC API – Features, MapLibre styles, and webhooks.
@@ -40,7 +40,7 @@ What is built, what comes next, and what is not planned. There are no dates here
 
 ## Version 2 and beyond
 
-This is a direction, not a promise. None of it is built or scheduled, and it can change.
+This is a direction, not a promise. Except for a first part of version 2, none of it is built or scheduled, and it can change.
 
 Version 1 publishes spatial data. The later versions work back towards where the data comes from. One idea connects them: every map should be able to answer "where did this come from, and is it still current?"
 
@@ -51,8 +51,10 @@ Version 1 publishes spatial data. The later versions work back towards where the
 
    Make new layers from the ones you have, with **recipes**. A recipe is a saved chain of steps, such as "schools within 2 km of a flood zone". The new layer remembers its recipe. When a source changes, the layer is made again, and the maps that use it stay current.
 
-   - Built-in tools for common work, such as buffer, clip, spatial join, slope and contours.
-   - Recipes you can save, run again and share.
+   **A first part of this is built:** you can [make a layer from other layers](/docs/guides/make-a-layer-from-other-layers/) with filters, buffers, joins and four more steps. Still to come:
+
+   - Tools for elevation data, such as slope and contours.
+   - Recipes you can share.
    - Custom tools, packaged as containers, that an administrator can add.
    - Toolbox packs for a field of work, such as hydrology, energy or forestry.
 

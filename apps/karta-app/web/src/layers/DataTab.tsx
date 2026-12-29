@@ -141,11 +141,14 @@ export const itemUrl = (layerId: string, id: string | number) =>
  * is not known yet. Being unable to edit any row comes before the row itself.
  */
 export function readOnlyReason(
-  layer: Pick<Layer, "canEdit" | "editBlock">,
+  layer: Pick<Layer, "canEdit" | "editBlock" | "hasRecipe">,
   user: Pick<CurrentUser, "abilities">,
   editable: boolean | undefined,
 ): string | null {
   const mayEdit = can(user, "edit_features");
+  if (layer.hasRecipe) {
+    return EDIT_BLOCK_REASON.has_recipe;
+  }
   // A lock is worth telling only to whoever could edit without it.
   const { editBlock } = layer;
   if (editBlock && (mayEdit || (editBlock !== "locked" && editBlock !== "paused"))) {
@@ -164,6 +167,7 @@ const EDIT_BLOCK_REASON: Record<EditBlock, string> = {
   no_feature_id: "Read-only: the layer's rows have no id.",
   replace_active: "Read-only while the layer's data is being replaced.",
   locked: "Read-only: changes to this table are locked. An admin can allow them.",
+  has_recipe: "Read-only: this layer is made from other layers. Edit those, and make it again.",
   paused: "Read-only for now: editing this table is paused. An admin can see why.",
 };
 

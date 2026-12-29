@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./row-rule": "./src/row-rule.ts",
+    "./recipe": "./src/recipe.ts",
     "./map-filter": "./src/map-filter.ts",
     "./form-rules": "./src/form-rules.ts",
     "./address-template": "./src/address-template.ts",

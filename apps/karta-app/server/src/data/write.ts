@@ -26,6 +26,7 @@
  * After commit, a cached layer's purge or a published layer's rebuild is
  * enqueued (D-126). The edit log and restoring from it are in history.ts.
  */
+
 import type { RowRule } from "@karta/job-types/row-rule";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { DatabaseError } from "pg";
@@ -41,6 +42,7 @@ import * as schema from "../db/schema.js";
 import { ApiError, notThere } from "../errors.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
 import { compileRowRule, type RuleLayer } from "../permissions/compile.js";
+import { refuseRecipe } from "../recipes/made.js";
 import {
   buildZoomLimits,
   layersBeingReplaced,
@@ -626,6 +628,8 @@ export function createFeatureEditService(
     }
     const block = featureEditBlock(layer, options.dataSchema);
     if (block) throw new ApiError(409, "not_editable", EDIT_BLOCK_MESSAGES[block]);
+    // The next run would undo it, and put other features under these ids (D-253).
+    if (use !== "read") await refuseRecipe(tx, layer.id);
     if (use !== "read" && (await layersBeingReplaced(tx, [layer.id])).size > 0) {
       throw new ApiError(409, "replace_active", EDIT_BLOCK_MESSAGES.replace_active);
     }
@@ -978,7 +982,7 @@ export function createFeatureEditService(
     target,
 
     scope(user, layer, catalog) {
-      if (featureEditBlock(layer, options.dataSchema)) return false;
+      if (layer.hasRecipe || featureEditBlock(layer, options.dataSchema)) return false;
       if (user.isAdmin) return true;
       if (!can(user, "edit_features")) return false;
       const write = teamsAccess(

@@ -5,6 +5,16 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.12.0
+
+Not released yet. New layers from the ones you have.
+
+- **Make a layer from other layers.** Which schools are within 2 km of a flood zone? How many trees does each park have? Choose the steps, and Karta makes a layer with the answer. [Make a layer from other layers](/docs/guides/make-a-layer-from-other-layers/) goes through an example.
+- **It stays current.** When one of its layers changes, Karta makes it again. Its styles, maps and permissions stay.
+- **You see where it came from.** The layer's page names its sources and says whether it is up to date.
+- **Your AI agent can do it too,** with one new tool.
+- **For scripts,** this part of the API is marked experimental: you can use it, and it may still change.
+
 ## 0.11.0
 
 29 December 2026. Maps made with an AI agent of your own.

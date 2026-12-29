@@ -6,6 +6,29 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+The next version is 0.12.0.
+
+Layers made from other layers, which follow them.
+
+### Upgrading from 0.11.0
+
+- **Upgrade `karta-app` and the worker together.** The first start runs migration 0069, which adds three tables.
+- **Take the new files in `deploy/`.** The bundled PostgreSQL now starts with a limit on the memory of each of its processes. Unset, it is two fifths of the memory it has; `KARTA_POSTGRES_PROCESS_MEMORY` sets another, and `0` turns it off.
+- New settings, all optional: `KARTA_RECIPE_MAX_FEATURES` (1,000,000), `KARTA_RECIPE_TIMEOUT_SECONDS` (900) and `KARTA_RECIPE_MAX_BYTES` (10 GiB).
+- Where people have a storage limit (`KARTA_USER_STORAGE_MAX_BYTES`), the tables of layers they make this way count too.
+
+### Added
+
+- **Make a layer from other layers** (D-253). Under **Add layer**, **From other layers** starts with a layer you have and changes it step by step: filter it, keep what is near or inside something else, add fields from another layer or count its features, draw an area around each feature, clip, erase, or merge. "The schools within 2 km of a flood zone" is one step. No source layer is changed. For publishers and admins, with vector layers that they may read and export whole and that have no row rule.
+- **The new layer stays current.** Karta makes it again when one of its layers changes, at most every 10 minutes, or at times you set. Its styles, permissions and maps stay. The layer's page says what it is made from, whether it is up to date, and how many features each step left. **Keep as it is** ends that and makes it an ordinary layer.
+- **A row rule names the layers made from a layer** before it is saved: they keep every row, and have permissions of their own. In the API, the answer has them in `madeLayers`.
+- The API has these operations under **Recipes**. They are **experimental**: they may change in any version (D-254).
+- **An AI agent can make such layers too,** with the MCP tool `make_layer`, and the agents' guide says how to write a recipe.
+
+### Changed
+
+- The API reference has a third mark beside Stable and Internal: **Experimental**, for operations that you can use but that may still change ([The API promise](docs/api-stability.md), D-254).
+
 ## [0.11.0] - 2026-12-29
 
 Maps made with an AI agent of your own, and fewer things that can go wrong on a server.

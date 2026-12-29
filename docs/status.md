@@ -14,6 +14,7 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - Upload rasters: GeoTIFF, JPEG 2000, Erdas Imagine, ASCII grid. The worker builds a Web Mercator COG and raster tiles (D-102 to D-107).
 - Replace a layer's data with a new file; styles, permissions, maps and addresses stay (D-116). Reload it from a web address on a schedule, and refresh registered tables on the same schedules (D-176).
 - Remote layers: raster XYZ, WMS, vector tiles, TileJSON and PMTiles, as they are or through a guarded proxy with an encrypted secret (D-091 to D-096).
+- Make a layer from other vector layers with a recipe of up to 10 steps: filter, select by place, join, buffer, clip, erase, dissolve. Karta makes it again when a source changes. Its API is experimental (D-253, D-254).
 - Sample data: one click makes a finished map, one click removes it (D-219).
 
 **Layers and their fields**
@@ -49,7 +50,7 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - Row rules are compiled into the tile and data SQL, in live mode (D-043, D-084). Before a rule is stored, the panel names the public maps that show the layer whole and offers to make them private (D-225).
 - Publishers upload into their teams and manage those layers without being admins (D-169 to D-171).
 - Personal API keys read, or read and write, with their person's rights ([`automation.md`](automation.md), D-172, D-173). Map keys open one map.
-- AI agents work with a personal API key over MCP at `/api/mcp`: they read layers, write styles, upload, and make and check private maps. They delete nothing, open nothing and change nothing that is public (D-245). Sign-in is with a key in a header only, so ChatGPT's app can't connect yet.
+- AI agents work with a personal API key over MCP at `/api/mcp`: they read layers, write styles, upload, make layers from other layers, and make and check private maps. They delete nothing, open nothing and change nothing that is public (D-245). Sign-in is with a key in a header only, so ChatGPT's app can't connect yet.
 - Sign-in with email and password, and with one provider: OpenID Connect, GitHub or plain OAuth 2.0 (D-137, D-194). Invitations and reset links, by email when SMTP is set (D-120).
 - A storage limit per person, and deleting a person with their data (D-196, D-197).
 - An audit log for admins.
@@ -93,6 +94,8 @@ Twelve more were on this list in December 2026 and are done in 0.9.0: the Back b
 - A CSV upload has no encoding option. One that is not UTF-8 and has no byte order mark is read as Windows-1252, so a file in another code page (Windows-1250, Shift JIS…) loads with wrong letters until it is saved as UTF-8. UTF-16 without a byte order mark is not recognised. [D-119; `worker/tasks/vector_ingest.py`]
 - KML uploads keep only each placemark's name, description and shape: `ExtendedData`, styles and altitudes are not read, and NetworkLinks are not followed. [D-119]
 - A file with several tables needs the table's name when it replaces a layer's data, and the panel asks for it as text, not from a list. What doesn't depend on the file's contents is refused before the file is sent. Nothing looks into the file before the upload, so a replace refused for its contents fails its job, and the layer is untouched. So does a publisher's replace that would drop a row rule. [D-116, D-117, D-169]
+- A recipe shows no preview of its result: only the fields and the kind of shape, before it runs. [D-253]
+- Recipes have no raster steps (slope, contours, statistics for areas) and no tools of one's own. [D-253; roadmap "Version 2"]
 - One layer per export; a whole map in one file is not built. [D-097]
 - Raster exports are the build's COG only: no clipping, reprojection or other formats. [D-105]
 - Raster uploads refuse NetCDF, HDF and other subdatasets. [D-106]
@@ -152,6 +155,11 @@ By design. The reason is at the end of each item.
 - While another program holds rows of a registered table, saves of them each wait up to 2 seconds with a database connection. *Karta never waits long on someone else's lock (D-193).*
 - A scheduled reload takes the file as it is: edits made in Karta are lost when the file at the address changes, and the panel warns of it. A file with several tables must be replaced by hand once, to choose the table. An address whose server gives neither a length nor chunks is refused. *The file is the source; a cut-off file would look complete (D-176).*
 - Replacing or reloading a layer's data removes its photos and PDFs, after asking. A layer has either attachments or a schedule that loads a file. *They belong to features of the old table (D-186).*
+- A layer made from others keeps every row when a source gets a row rule later. The admin is told before saving, with the names of the layers. The recipes that read the source stop, and the layers stay as they are until someone deletes them or changes who may see them. *Karta doesn't empty a layer that maps may show (D-253).*
+- A layer with a row rule for any team can't be the source of a recipe, for admins either. *The copy has no rule, and would show the rows to others (D-253).*
+- A field that is renamed or removed in a source stops the recipe that names it: the run fails with the step, and after ten failures in a row Karta tries no more. The layer keeps its data. *Guessing which field was meant could give wrong numbers (D-253).*
+- A made layer follows changes made in Karta. A change that another program makes in a registered table is seen after the source was refreshed, by hand or on its schedule. *Karta puts no triggers in the user's tables (rule 1, D-253).*
+- A made layer's features can't be edited, and its fields can't be changed, until its recipe is taken off. *The next run would overwrite them (D-253).*
 - Photos from a zip find their features by name only, by one field for the whole zip; not by the place they were taken, and without captions. One import runs at a time in the whole instance. *Kept simple, and bounded in memory (D-190).*
 - Form rules are not database constraints: a file, a scheduled reload and a restore can bring values that break them. Fields of other types (lists, JSON, times) can only be required. "Breaks a rule" reads the whole table, so on a very large one it can stop at the statement timeout. *Rules guide the form; they never change the table (D-180).*
 - Editing a published layer rebuilds the whole file; one build runs and at most one more waits. An edit from before the data was replaced can't be restored. *A PMTiles file is written whole (D-126, D-128, D-181).*
@@ -163,8 +171,9 @@ By design. The reason is at the end of each item.
 - Remote and raster layers have no cached mode, and remote layers cannot be exported. *Their data is not in PostgreSQL (D-074, D-097).*
 - KML exports: readers skip placemarks without geometry. Timestamps in exports are written as UTC text. *What the formats hold.* [`worker/tasks/export.py`]
 - MapLibre's hillshade has no notion of nodata, so it draws a false cliff along nodata edges. *MapLibre's (D-107).*
-- The storage limit counts what people send: uploads, files their schedules fetch, photos, PDFs and pictures on maps' pages. Tables, tiles, exports, the smaller versions of photos and thumbnails come on top: roughly, plan for 3 to 5 times the files. *Only what a person chooses is counted (D-196).*
+- The storage limit counts what people send: uploads, files their schedules fetch, photos, PDFs and pictures on maps' pages. The tables of layers made from others count too (D-253). Other tables, tiles, exports, the smaller versions of photos and thumbnails come on top: roughly, plan for 3 to 5 times the files. *Only what a person chooses is counted (D-196).*
 - Around the limit: files sent again after they were aborted or deleted are not in the number people see until the clean-up removes them, within about an hour and a half, and with them someone can store up to 3 times the limit for that time. A schedule keeps the present file and the one before, and needs room for a third while it fetches; near the limit a run can fail although the file hasn't changed, when the server sends no `ETag` or `Last-Modified`. A broken-off upload or refused photo counts for about a day. A file whose person was deleted counts for nobody, and a file in a team that someone has left still counts for them. *The limit is checked without locking storage (D-196).*
+- A person with a storage limit can pass it once, by at most one made layer. *A run may take the room that was left when it began, whatever is sent meanwhile (D-253).*
 - A file held open for more than a day after its sending began could stay in storage with nothing that names it. *Only a store that lets a request run that long makes it possible (D-196).*
 - Live tiles are queries: with the default of 10 database connections, about 150 a second on a fast laptop, whatever the load. *Cached and published modes are the answer, and `KARTA_DB_POOL_MAX` the setting.* [[`speed.md`](speed.md#tiles-under-load)]
 - A large live layer seen whole is slow, and from about a million features its low-zoom tiles are stopped after 15 seconds and the map stays empty there. From 32 MB of table the panel says so and offers Publish; nothing changes without a click. *A live tile is read from the table each time.* [[`speed.md`](speed.md#an-upload-of-1-gb); `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`]

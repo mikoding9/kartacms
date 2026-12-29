@@ -15,10 +15,14 @@ export const attachmentSummaryKey = (layerId: string) =>
 
 /**
  * Whether the layer's features can have photos and files: from an upload, with a feature
- * id. Never a registered table's, also when its features can be changed (D-192).
+ * id. Never a registered table's, also when its features can be changed (D-192), nor one's
+ * that is made from other layers: each run would lose them (D-253).
  */
 export const canHaveAttachments = (layer: Layer) =>
-  layer.kind === "vector" && layer.sourceType === "upload" && !!layer.effectiveFeatureId;
+  layer.kind === "vector" &&
+  layer.sourceType === "upload" &&
+  !layer.hasRecipe &&
+  !!layer.effectiveFeatureId;
 
 /** Who sees the photos and files of a layer that doesn't keep them private. */
 export const layerAudience = (layer: Pick<Layer, "visibility">) =>

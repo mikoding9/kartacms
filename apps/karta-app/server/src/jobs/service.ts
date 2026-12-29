@@ -11,6 +11,7 @@ import type {
   LayerFieldsJob,
   NoopJob,
   RasterBuildJob,
+  RecipeRunJob,
   SpriteBuildJob,
   TileCachePurgeJob,
   VectorIngestJob,
@@ -44,13 +45,16 @@ import { ApiError, notThere } from "../errors.js";
 import { refuseKey } from "../keys/use.js";
 import { readsLayerSql } from "../permissions/managed.js";
 import { reason } from "../reason.js";
+import { payloadAgain } from "../recipes/retry.js";
 import { refuseFieldChange, refuseOpenJobs, refuseScheduled } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
+import type { StorageLimit } from "../uploads/limit.js";
 import { type PersonRef, personRef } from "../users/names.js";
 import {
   assertMayCancel,
   assertMayRetry,
   type JobUser,
+  seesCountsSql,
   subjectSql,
   visibleJobs,
 } from "./access.js";
@@ -76,6 +80,7 @@ export interface JobPayloads {
   cleanup: CleanupJob;
   export: ExportJob;
   raster_build: RasterBuildJob;
+  recipe_run: RecipeRunJob;
   layer_fields: LayerFieldsJob;
   layer_create: LayerCreateJob;
   attachment_process: AttachmentProcessJob;
@@ -94,6 +99,7 @@ export const JOB_TYPES = [
   "cleanup",
   "export",
   "raster_build",
+  "recipe_run",
   "layer_fields",
   "layer_create",
   "attachment_process",
@@ -156,13 +162,16 @@ export interface JobFilter {
 }
 
 /** A job with what it is about; see `subjectSql`. */
-export type ListedJob = JobRow & { subject: string | null };
+export type ListedJob = SeenJob & { subject: string | null };
 
 /** A page of jobs and how many match before paging. */
 export interface JobPage {
   jobs: ListedJob[];
   total: number;
 }
+
+/** A job as one person was given it. Without `seesCounts` they may not, or nobody asked. */
+export type SeenJob = JobRow & { seesCounts?: boolean };
 
 /** The job as the API returns it: no payload, no Hatchet run id. */
 export interface JobJson {
@@ -185,15 +194,19 @@ export interface JobJson {
 
 /**
  * The result as the person may see it: which teams lost a permission to a
- * replace (D-117) is for admins. Without a person it is left out.
+ * replace (D-117) is for admins, and what a recipe's steps counted (D-253) for those who
+ * can open its source. Without a person both are left out.
  */
-function resultFor(user: JobUser | undefined, result: unknown): unknown {
+function resultFor(user: JobUser | undefined, { result, seesCounts }: SeenJob): unknown {
   if (user === "system" || user?.isAdmin) return result ?? null;
-  if (result === null || typeof result !== "object" || !("removed_permissions" in result)) {
-    return result ?? null;
+  if (result === null || typeof result !== "object") return result ?? null;
+  const left: Record<string, unknown> = { ...result };
+  delete left.removed_permissions;
+  if (!seesCounts) {
+    delete left.step_counts;
+    delete left.repaired;
   }
-  const { removed_permissions: _, ...rest } = result;
-  return rest;
+  return left;
 }
 
 /** From the result, which the worker writes with the layers themselves. */
@@ -210,7 +223,7 @@ export interface JobLayer {
 }
 
 /** Without the name of who started it: the routes fill it in (`NamePeople`). */
-export function jobToJson(job: JobRow, user?: JobUser): JobJson {
+export function jobToJson(job: SeenJob, user?: JobUser): JobJson {
   return {
     id: job.id,
     type: job.type,
@@ -219,7 +232,7 @@ export function jobToJson(job: JobRow, user?: JobUser): JobJson {
     layerId: job.layerId,
     layerIds: layerIdsOf(job.result),
     uploadId: job.uploadId,
-    result: resultFor(user, job.result),
+    result: resultFor(user, job),
     error: job.error,
     attempts: job.attempts,
     createdAt: job.createdAt,
@@ -245,7 +258,7 @@ export interface JobService {
   /** The jobs the person sees (D-169; see access.ts). */
   list(filter: JobFilter, user: JobUser): Promise<JobPage>;
   /** 404 job_not_found also for a job the person doesn't see. */
-  get(id: string, user: JobUser): Promise<JobRow>;
+  get(id: string, user: JobUser): Promise<SeenJob>;
   /**
    * failed/cancelled → queued, then a new run (contract: job_not_retryable
    * otherwise). The person must be able to start the same work now.
@@ -285,6 +298,8 @@ function neverRetried(job: Pick<JobRow, "type" | "payload">): string | null {
   if (job.type === "cleanup" || (job.type === "tile_cache_purge" && !payload?.layer_id)) {
     return "The next cleanup runs on schedule.";
   }
+  // The recipe may be another one by now, and its owner's rights too (D-253).
+  if (job.type === "recipe_run" && payload?.layer_id) return "Run the recipe again instead.";
   // An export carries the rules resolved when it was made (D-099): a new
   // export checks the requester's rights again.
   if (job.type === "export") return "Start a new export instead.";
@@ -324,15 +339,15 @@ export function shortReason(error: unknown, max = 300): string {
 export function createJobService(
   db: Db,
   queue: JobQueue,
-  options: { log?: (message: string) => void; maxUnfinishedLoads?: number } = {},
+  options: { log?: (message: string) => void; maxUnfinishedLoads?: number } & StorageLimit = {},
 ): JobService {
   const log = options.log ?? (() => {});
   const maxLoads = options.maxUnfinishedLoads ?? DEFAULT_UNFINISHED_LOADS;
 
-  async function get(id: string, user: JobUser): Promise<JobRow> {
+  async function get(id: string, user: JobUser): Promise<SeenJob> {
     const [job] = UUID.test(id)
       ? await db
-          .select()
+          .select({ ...getTableColumns(schema.jobs), seesCounts: seesCountsSql(user) })
           .from(schema.jobs)
           .where(and(eq(schema.jobs.id, id), visibleJobs(user)))
       : [];
@@ -545,7 +560,11 @@ export function createJobService(
       const direction = sort.descending ? sql`desc nulls last` : sql`asc nulls last`;
       const [rows, [counted]] = await Promise.all([
         db
-          .select({ ...getTableColumns(schema.jobs), subject: subjectSql(user) })
+          .select({
+            ...getTableColumns(schema.jobs),
+            subject: subjectSql(user),
+            seesCounts: seesCountsSql(user),
+          })
           .from(schema.jobs)
           .where(condition)
           .orderBy(
@@ -640,6 +659,10 @@ export function createJobService(
             throw new ApiError(409, "job_not_retryable", "The uploaded file was deleted.");
           }
         }
+        const again =
+          current.type === "recipe_run"
+            ? await payloadAgain(tx, options, current.payload)
+            : undefined;
         if (user !== "system" && isLoad(current.type) && current.createdBy) {
           await refuseMoreLoads(tx, current.createdBy, maxLoads, { lock: true });
         }
@@ -654,6 +677,7 @@ export function createJobService(
             startedAt: null,
             finishedAt: null,
             hatchetRunId: null,
+            ...(again ? { payload: again } : {}),
             // An admin's replace may have allowed what a publisher's (D-169) or a
             // key's (D-172) never does.
             ...((!isAdmin || (user !== "system" && user.key)) &&

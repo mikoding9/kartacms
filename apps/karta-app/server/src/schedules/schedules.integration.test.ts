@@ -1277,6 +1277,7 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       });
       const dying = runner({
         jobs: {
+          record: api.jobs.record,
           enqueue: () => {
             died();
             return new Promise((_, reject) => {

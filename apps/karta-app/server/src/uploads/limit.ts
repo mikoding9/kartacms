@@ -8,6 +8,9 @@
  *   removed them;
  * - pictures on maps' pages (D-203) by `created_by`, unused ones too until they are
  *   cleaned up;
+ * - the tables of layers made from other layers (D-253), by the `owner_id` of the recipe,
+ *   as they were last made: such a layer has no file. After "Keep as it is" they stay with
+ *   that person, in `kept_layers`, until the layer goes or a file replaces its data;
  * - for an import of photos (D-190), beside the photos it has added: what is left of the
  *   zip's size, or the photos still to come when those are more. So an import takes from
  *   its start what it takes at most.
@@ -16,7 +19,7 @@
  * address works. Such late files are not in what a person is shown to use, but together
  * with that they may take LATE_FACTOR times the limit at most.
  *
- * Tables, tiles, exports and the smaller versions of photos don't: Karta makes
+ * Other tables, tiles, exports and the smaller versions of photos don't: Karta makes
  * them, and their size is known only afterwards. Nor do thumbnails, of which each
  * layer and map has one, of at most 512 KiB.
  */
@@ -59,6 +62,12 @@ function usedSql(userId?: string): SQL {
       select p.created_by, p.size from ${schema.mapImages} p
       where ${of(sql`p.created_by`)}
       union all
+      select r.owner_id, r.bytes from ${schema.recipes} r
+      where ${of(sql`r.owner_id`)}
+      union all
+      select k.owner_id, k.bytes from ${schema.keptLayers} k
+      where ${of(sql`k.owner_id`)}
+      union all
       select i.created_by, greatest(zip.size - added.size, coming.size) - zip.size
       from ${schema.attachmentImports} i
       left join ${schema.uploads} z on z.id = i.upload_id and z.status <> 'aborted'
@@ -92,8 +101,11 @@ export async function usedByAll(tx: DbOrTx): Promise<Map<string, number>> {
   return new Map(rows.map(({ person, bytes }) => [person, bytes]));
 }
 
-/** For whom a refusal is written: the person themselves, someone else, or a schedule's layer. */
-export type Reader = "self" | "other" | "schedule";
+/**
+ * For whom a refusal is written: the person themselves, someone else, or whoever manages
+ * the layer of a schedule or of a recipe.
+ */
+export type Reader = "self" | "other" | "schedule" | "recipe";
 
 /** As the panel writes sizes. */
 export function sizeText(bytes: number): string {
@@ -128,11 +140,13 @@ export function refusal(room: Room, adding: number, reader: Reader): ApiError | 
     self: LATE_FOR_SELF,
     other: `Files that the person it counts for deleted a moment ago ${wait}`,
     schedule: `Files that the person who set this schedule deleted a moment ago ${wait}`,
+    recipe: `Files that the person whose rights the recipe uses deleted a moment ago ${wait}`,
   };
   const over = {
     self: `There is not enough room for this: you use ${sizeText(used)} of ${sizeText(limit)}. Delete files you no longer need, then try again.`,
     other: `There is not enough room for this in the storage of the person it counts for. ${most}`,
     schedule: `The file does not fit in the storage of the person who set this schedule. ${most}`,
+    recipe: `The new data does not fit in the storage of the person whose rights the recipe uses. ${most}`,
   };
   // What someone else uses is theirs to know.
   return new ApiError(
@@ -144,7 +158,7 @@ export function refusal(room: Room, adding: number, reader: Reader): ApiError | 
 }
 
 /** The limit that holds for a person now, by their role in the database; undefined for none. */
-async function limitOf(
+export async function limitOf(
   tx: DbOrTx,
   userId: string | null,
   { userStorageMaxBytes }: StorageLimit,

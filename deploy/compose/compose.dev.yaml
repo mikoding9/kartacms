@@ -24,6 +24,8 @@ services:
       - ./packages/schemas/styles:/app/packages/schemas/styles:ro
       # The shared row-rule fixtures, for the worker's rule tests (D-098).
       - ./packages/schemas/rules:/app/packages/schemas/rules:ro
+      # The shared recipes, for the worker's recipe tests (D-253).
+      - ./packages/schemas/recipes:/app/packages/schemas/recipes:ro
       # For `docker compose exec karta-worker-dev pytest ...` (GDAL tests).
       - ./apps/karta-worker/tests:/app/apps/karta-worker/tests:ro
 

@@ -9,6 +9,7 @@ import {
 import type { AuthEnv } from "../auth/guard.js";
 import * as schema from "../db/schema.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
+import { madeByRecipe } from "../openapi/recipe-error.js";
 import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import { nameOwn } from "../users/names.js";
@@ -392,6 +393,7 @@ export const attachmentImportDocs: RouteDoc[] = [
       invalidBody,
       { status: 400, code: "empty_file", when: "`size` is 0." },
       wholeLayer,
+      madeByRecipe,
       layerGone,
       off,
       replaced,
@@ -435,6 +437,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     errors: [
       invalidBody,
       wholeLayer,
+      madeByRecipe,
       layerGone,
       importGone,
       off,
@@ -529,6 +532,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     errors: [
       invalidBody,
       wholeLayer,
+      madeByRecipe,
       layerGone,
       importGone,
       off,
@@ -581,6 +585,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     },
     errors: [
       wholeLayer,
+      madeByRecipe,
       layerGone,
       importGone,
       { status: 409, code: "import_active", when: "The import is not over yet." },

@@ -7,7 +7,7 @@ import type { CurrentUser } from "../auth/guard.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { assertManages, isAdminNow } from "../permissions/manage.js";
-import { managesLayerSql, outer } from "../permissions/managed.js";
+import { managesLayerSql, mayReadLayerSql, outer } from "../permissions/managed.js";
 import { assertUploadTeam, uploadRights } from "../uploads/access.js";
 import type { DbOrTx, JobRow } from "./service.js";
 
@@ -24,20 +24,38 @@ export function visibleJobs(user: JobUser): SQL | undefined {
  * What a job is about, to tell it from others of its type: its layer's title, its
  * file's name, or the font or icon set it builds, which everyone sees. Someone who sees a job because they started it may have
  * lost its layer since, so a title needs the right to manage the layer, and a
- * file's name their own upload.
+ * file's name their own upload. A layer that isn't made yet (D-253) has the title its
+ * maker gave it.
  */
 export function subjectSql(user: JobUser): SQL<string | null> {
   const all = user === "system" || user.isAdmin;
   const layer = all ? sql`true` : managesLayerSql(schema.jobs.layerId, user.id);
   const file = all ? sql`true` : sql`su.uploaded_by = ${user.id}::uuid`;
+  const mine = all ? sql`true` : sql`${outer(schema.jobs.createdBy)} = ${user.id}::uuid`;
   return sql<string | null>`coalesce(
     (select sl.title from ${schema.layers} sl where sl.id = ${outer(schema.jobs.layerId)} and ${layer}),
     (select su.filename from ${schema.uploads} su where su.id = ${outer(schema.jobs.uploadId)} and ${file}),
+    (select ${outer(schema.jobs.payload)}->>'title'
+      where ${outer(schema.jobs.type)} = 'recipe_run' and ${outer(schema.jobs.layerId)} is null
+        and ${mine}),
     (select coalesce(sf.name, sf.filename) from ${schema.fonts} sf
       where ${outer(schema.jobs.type)} = 'glyph_build' and sf.id::text = ${outer(schema.jobs.payload)}->>'font_id'),
     (select ss.name from ${schema.spriteSets} ss
       where ${outer(schema.jobs.type)} = 'sprite_build' and ss.id::text = ${outer(schema.jobs.payload)}->>'sprite_set_id')
   )`;
+}
+
+/**
+ * Whether the person may see how many features a recipe's steps left (D-253): as in the
+ * recipe itself, those who can open its source. Once that is deleted, whose rights it used.
+ */
+export function seesCountsSql(user: JobUser): SQL<boolean> {
+  if (user === "system" || user.isAdmin) return sql<boolean>`true`;
+  const source = sql`${outer(schema.jobs.payload)}->'recipe'->>'source'`;
+  return sql<boolean>`(${outer(schema.jobs.type)} = 'recipe_run' and coalesce(
+    (select ${mayReadLayerSql(sql`cl.id`, user.id)} from ${schema.layers} cl
+      where cl.id::text = lower(${source})),
+    ${outer(schema.jobs.payload)}->>'owner_id' = ${user.id}, false))`;
 }
 
 /** The layer a job reads, builds or empties; null for one that makes new layers, or has none. */
@@ -65,7 +83,7 @@ export async function assertMayRetry(
   }
   const own = job.createdBy === user.id;
   const rights = await uploadRights(tx, user);
-  if (own && ["vector_ingest", "raster_build", "layer_create"].includes(job.type)) {
+  if (own && ["vector_ingest", "raster_build", "layer_create", "recipe_run"].includes(job.type)) {
     // The team the worker will give the layers to.
     const teamId = (job.payload as { team_id?: unknown } | null)?.team_id;
     await assertUploadTeam(tx, rights, typeof teamId === "string" ? teamId : null);

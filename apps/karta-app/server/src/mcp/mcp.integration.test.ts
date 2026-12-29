@@ -192,7 +192,7 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
     it("serves clients of the versions before, too", async () => {
       const client = await connect(key, { legacy: true });
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(14);
+      expect(tools).toHaveLength(15);
       expect((await use(client, "list_layers")).layers).toMatchObject([{ id: layerId }]);
     });
 
@@ -206,6 +206,7 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
         "save_map",
         "upload_file",
         "finish_upload",
+        "make_layer",
       ]);
       // All tools go into the context of every conversation.
       expect(JSON.stringify(tools).length).toBeLessThan(20_000);
@@ -385,6 +386,83 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
     expect((await use(client, "finish_upload", { uploadId })).jobs).toHaveLength(1);
   });
 
+  describe("a layer from other layers (D-253)", () => {
+    const WEST = { tool: "filter", where: { attr: "region", op: "eq", value: "West" } };
+    const recipe = (source: string, ...steps: object[]) => ({ version: 1, source, steps });
+
+    it("is checked, asked for and followed until it is there", async () => {
+      const client = await connect(key);
+      const good = recipe(layerId, WEST);
+      const checked = await use(client, "make_layer", { recipe: good, checkOnly: true });
+      expect(checked).toMatchObject({ problems: [], sources: [{ id: layerId }] });
+      expect(checked.steps).toHaveLength(2);
+
+      const count = async () =>
+        (await sql("select count(*)::int as n from karta.jobs where type = 'recipe_run'"))[0].n;
+      expect(await count()).toBe(0);
+      const started = await use(client, "make_layer", { title: "In the west", recipe: good });
+      expect(started).toMatchObject({ status: "queued", next: expect.stringContaining("jobId") });
+      expect(await count()).toBe(1);
+      const { jobId } = started;
+      const [job] = await sql("select payload, created_by from karta.jobs where id = $1", [jobId]);
+      expect(job).toMatchObject({
+        created_by: publisher.id,
+        // The only team it can be for, and following is what one gets without asking.
+        payload: { title: "In the west", team_id: team.id, follow: true, recipe: good },
+      });
+      expect(await use(client, "make_layer", { jobId })).toMatchObject({
+        status: "queued",
+        layers: [],
+      });
+
+      // The worker's part.
+      const { id: made } = await addUploadLayer(testDb);
+      await givePermission(testDb, team.id, made, ["read", "export", "manage"]);
+      await sql(
+        "update karta.jobs set status = 'succeeded', layer_id = $2, result = $3 where id = $1",
+        [jobId, made, JSON.stringify({ layer_ids: [made] })],
+      );
+      expect(await use(client, "make_layer", { jobId })).toMatchObject({
+        status: "succeeded",
+        layers: [{ id: made }],
+      });
+      const log = await sql(
+        "select key_name, details from karta.audit_events where action = 'recipe.create'",
+      );
+      expect(log).toMatchObject([{ key_name: "Agent", details: { via: "mcp", jobId } }]);
+      await sql("delete from karta.layers where id = $1", [made]);
+    });
+
+    it("says what is wrong with a recipe, and makes nothing", async () => {
+      const client = await connect(key);
+      const wrong = recipe(layerId, { tool: "buffer", distance: 0 });
+      expect(await use(client, "make_layer", { title: "Wrong", recipe: wrong })).toMatchObject({
+        error: "invalid_recipe",
+        problems: [{ step: 1, path: "distance" }],
+        next: expect.stringContaining("checkOnly"),
+      });
+      expect(await use(client, "make_layer", { recipe: wrong, jobId: randomUUID() })).toMatchObject(
+        { error: "invalid_body" },
+      );
+      expect(await use(client, "make_layer", { jobId: randomUUID() })).toMatchObject({
+        error: "job_not_found",
+      });
+    });
+
+    it("doesn't tell a source that is hidden from one that isn't there", async () => {
+      const client = await connect(key);
+      const answers = async (id: string) => {
+        const all = [
+          await use(client, "make_layer", { recipe: recipe(id), checkOnly: true }),
+          await use(client, "make_layer", { title: "x", recipe: recipe(id) }),
+        ];
+        expect(all[1].error).toBe("invalid_recipe");
+        return JSON.stringify(all).replaceAll(id, "<id>");
+      };
+      expect(await answers(hidden)).toBe(await answers(randomUUID()));
+    });
+  });
+
   describe("what no tool does", () => {
     it("changes a public map or a style it shows, but copies it", async () => {
       const client = await connect(key);
@@ -462,6 +540,7 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
         ["create_map", { title: "x" }],
         ["save_style", { layerId, name: "x", spec: DOTS }],
         ["upload_file", { filename: "a.gpkg", size: 1 }],
+        ["make_layer", { title: "x", recipe: { version: 1, source: layerId, steps: [] } }],
       ] as const) {
         expect(await use(client, name, input), name).toMatchObject({
           error: "key_read_only",

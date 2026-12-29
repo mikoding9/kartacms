@@ -10,6 +10,7 @@ export type * from "./generated/layer_create.ts";
 export type * from "./generated/layer_fields.ts";
 export type * from "./generated/noop.ts";
 export type * from "./generated/raster_build.ts";
+export type * from "./generated/recipe_run.ts";
 export type * from "./generated/row_rule.ts";
 export type * from "./generated/sprite_build.ts";
 export type * from "./generated/tile_cache_purge.ts";

@@ -28,7 +28,8 @@ for none) and records its own job row of type ``cleanup`` with no layer.
    period and no layer points at it. Only tables in the data schema are
    dropped (``DROP TABLE IF EXISTS``, quoted identifiers), then the row is
    deleted, in one short transaction per table. Rows naming another schema
-   are left alone.
+   are left alone, and so is a table that somebody still reads. The old tables of a
+   layer made by a recipe go after ten minutes (D-253): every run leaves one.
 6. **Orphaned thumbnails** (D-123): objects named ``thumbnails/<id>`` that
    no ``thumbnail_id`` of ``karta.layers``, ``karta.maps`` or
    ``karta.basemaps`` points at, once their last-modified time is older than the grace period. A new
@@ -101,13 +102,13 @@ from typing import Any
 import psycopg
 from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
-from psycopg import sql
 
 from karta_worker import messages
 from karta_worker.attachment_imports import DROP_ZIP_SQL
 from karta_worker.attachments import BELONGS_SQL
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
+from karta_worker.layer_data import RETIRED_SQL, drop_retired
 from karta_worker.schedule import crons_from_env
 from karta_worker.storage import Storage
 from karta_worker.tasks import attachment_import, tile_cache_purge
@@ -375,25 +376,6 @@ ZIPS_SQL = f"SELECT u.id FROM karta.uploads u WHERE {_ZIP_UNUSED} ORDER BY u.cre
 LOCK_ZIP_SQL = f"""
 SELECT u.id, u.storage_key, u.status::text AS status FROM karta.uploads u
 WHERE u.id = %(id)s AND {_ZIP_UNUSED} FOR UPDATE SKIP LOCKED
-"""  # noqa: S608 (fixed text, no input)
-# Retired tables (D-117): past the grace period, in the data schema, unused.
-_TABLE_UNUSED = """
-NOT EXISTS (
-  SELECT 1 FROM karta.layers l
-  WHERE l.source_schema = r.schema_name AND l.source_table = r.table_name
-)
-"""
-RETIRED_SQL = f"""
-SELECT r.schema_name, r.table_name FROM karta.retired_tables r
-WHERE r.retired_at <= now() - make_interval(secs => %(grace)s)
-  AND r.schema_name = %(schema)s
-  AND {_TABLE_UNUSED}
-  AND (%(layers)s::uuid[] IS NULL OR r.layer_id = ANY(%(layers)s::uuid[]))
-ORDER BY r.retired_at
-"""  # noqa: S608 (fixed text, no input)
-DELETE_RETIRED_SQL = f"""
-DELETE FROM karta.retired_tables r
-WHERE r.schema_name = %s AND r.table_name = %s AND {_TABLE_UNUSED}
 """  # noqa: S608 (fixed text, no input)
 
 
@@ -1074,26 +1056,16 @@ def _drop_retired_tables(
     """Step 5: tables a re-ingest replaced (D-117). False when stopped."""
     if layers == []:
         return True
-    schema = db.data_schema
     with db.connect() as conn:
         rows = conn.execute(
-            RETIRED_SQL, {"grace": grace.total_seconds(), "schema": schema, "layers": layers}
+            RETIRED_SQL,
+            {"grace": grace.total_seconds(), "schema": db.data_schema, "layers": layers},
         ).fetchall()
     for row in rows:
         if not keep_going():
             return False
-        name = str(row["table_name"])
-        # The row goes only if no layer points at the table (checked again here),
-        # and the table with it, in one transaction.
-        with db.transaction() as conn:
-            deleted = conn.execute(DELETE_RETIRED_SQL, (schema, name)).rowcount
-            if deleted:
-                conn.execute(
-                    sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(schema, name))
-                )
-        if deleted:
+        if drop_retired(db, str(row["table_name"])):
             counts["dropped_tables"] += 1
-            log.info("cleanup: dropped retired table %s.%s", schema, name)
     return True
 
 

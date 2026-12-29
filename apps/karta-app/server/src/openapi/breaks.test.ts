@@ -75,6 +75,15 @@ describe("operations", () => {
     expect(between(stable, internal)).toEqual(["is internal now"]);
   });
 
+  it("are left out while experimental, and never become that again (D-254)", () => {
+    const experimental = { "x-stability-level": "experimental" };
+    const was = { responses: { 200: json(object({ a: text })) } };
+    expect(between({ ...was, ...experimental }, { responses: {}, ...experimental })).toEqual([]);
+    expect(findBreaks(doc(experimental), none)).toEqual([]);
+    expect(between(experimental, stable)).toEqual([]);
+    expect(between(stable, experimental)).toEqual(["is experimental now"]);
+  });
+
   it("know the mark of v0.8.1, `x-internal-use`", () => {
     const old = { "x-internal-use": true };
     expect(findBreaks(doc(old), none)).toEqual([]);
