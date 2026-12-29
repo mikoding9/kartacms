@@ -20,11 +20,9 @@ import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { DbOrTx } from "../jobs/service.js";
 import { readsLayerSql } from "../permissions/managed.js";
-import type { Stopped } from "./made.js";
+import { MAX_DEPTH, type Stopped } from "./made.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** So many recipes one on the other. */
-const MAX_DEPTH = 10;
 
 /** Whose rights count. */
 export interface RecipeUser {

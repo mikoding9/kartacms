@@ -1799,7 +1799,7 @@ export const layerDocs: RouteDoc[] = [
             }),
           madeLayers: z.array(LayerRefSchema).meta({
             description:
-              "With a row rule: the layers made from this one (D-253). They still hold every row, with permissions of their own, and are no longer made again. Empty without a rule, and without such layers.",
+              "With a row rule: the layers made from this one, and from those in turn (D-253). They still hold every row, with permissions of their own. Those made from it directly are no longer made again. Empty without a rule, and without such layers.",
           }),
         }),
       },

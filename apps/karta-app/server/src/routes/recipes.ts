@@ -184,7 +184,7 @@ const RecipeSchema = named(
   z.strictObject({
     recipe: RecipeJson.meta({
       description:
-        "The recipe, as `POST /recipes` takes it. A layer that the caller can't open has a made-up id here, the same as in `sources`, and what the recipe says of its fields is left out or replaced by the new names; of such a source, a filter has no conditions. Such a recipe can't be saved again.",
+        "The recipe, as `POST /recipes` takes it. A layer that the caller can't open has a made-up id here, the same as in `sources`, and what the recipe says of its fields is left out or replaced by the new names; a filter on them has no conditions. Such a recipe can't be saved again.",
     }),
     sources: z.array(
       z.strictObject({
@@ -263,6 +263,12 @@ const oneAtATime: ErrorDoc = {
   status: 409,
   code: "too_many_loads",
   when: "The caller has as many unfinished loads as they may (D-223). With a storage limit, one layer at a time is made for a person.",
+};
+
+const tooOften: ErrorDoc = {
+  status: 409,
+  code: "made_too_often",
+  when: "The layer was made again three times in the last ten minutes. Try again some minutes later.",
 };
 
 export const recipeDocs: RouteDoc[] = [
@@ -358,6 +364,7 @@ export const recipeDocs: RouteDoc[] = [
       layerNotFound,
       recipeNotFound,
       running,
+      tooOften,
       noRoom,
       oneAtATime,
       invalidRecipe,
@@ -385,6 +392,7 @@ export const recipeDocs: RouteDoc[] = [
       layerNotFound,
       recipeNotFound,
       running,
+      tooOften,
       noRoom,
       oneAtATime,
       invalidRecipe,
@@ -412,7 +420,7 @@ export const recipeDocs: RouteDoc[] = [
     tag: "Recipes",
     summary: "List the layers made from a layer",
     description:
-      "Those that the caller can open, by title. When the layer is deleted, or gets a row rule, they keep their data but aren't made again.",
+      "Those made from it directly and those made from them in turn, as far as the caller can open them, by title: all that may hold its features. When the layer is deleted, or gets a row rule, they keep their data, and those made from it directly aren't made again.",
     auth: "user",
     stability: "experimental",
     params: LAYER_ID,

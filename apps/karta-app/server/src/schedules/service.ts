@@ -321,6 +321,12 @@ export function createScheduleService(
           const settled = row?.lastStatus === "failed" && (changed || isStopped(row));
           // Sent to Hatchet, which finds it gone when its turn comes.
           const waited = row !== undefined && row.runId !== null;
+          // Another time or a pause takes nothing back from who asked for a run of a made
+          // layer (D-253). One that a changed source asked for is held by a pause.
+          const asked =
+            made && row && (row.runByHand || enabled)
+              ? (row.runRequestedAt ?? (waited ? new Date() : null))
+              : null;
           const values = {
             ...timing,
             url: wanted?.url ?? null,
@@ -341,8 +347,8 @@ export function createScheduleService(
             runAttempt: null,
             hatchetRunId: null,
             runSeenAt: null,
-            runRequestedAt: null,
-            runByHand: false,
+            runRequestedAt: asked,
+            runByHand: asked !== null && row?.runByHand === true,
           };
           const [saved] = await tx
             .insert(schema.layerSchedules)
