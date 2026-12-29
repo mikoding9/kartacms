@@ -181,7 +181,7 @@ describe.skipIf(!adminUrl)("a temporary first password (integration, D-259)", ()
     expect(same.status).toBe(400);
     expect(await same.json()).toMatchObject({
       code: "PASSWORD_UNCHANGED",
-      message: "This is the password you were given. Choose another, which only you know.",
+      message: "This is the password you were given. Choose another that only you know.",
     });
     const wrong = await changePassword(cookie, "not the password at all", OWN);
     expect(wrong.status).toBe(400);
@@ -230,7 +230,7 @@ describe.skipIf(!adminUrl)("a temporary first password (integration, D-259)", ()
     expect(same.status).toBe(400);
     expect(await same.json()).toEqual({
       error: "password_unchanged",
-      message: "This is the password you were given. Choose another, which only you know.",
+      message: "This is the password you were given. Choose another that only you know.",
     });
     expect(await marked()).toBe(true);
     // The link was not used up by the refusal.

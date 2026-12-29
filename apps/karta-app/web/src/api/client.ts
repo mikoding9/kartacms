@@ -34,7 +34,11 @@ export function statusMessage(status: number): string {
 /** For an answer that came without its data, below a title that says what is missing. */
 export const NO_DATA = "The server's answer could not be read. Reload the page.";
 
-type UnauthorizedListener = () => void;
+/** `path`: the call that was answered 401. */
+type UnauthorizedListener = (path: string) => void;
+
+/** With a session that is gone, this answers 401 as any other call does (D-259). */
+export const CHANGE_PASSWORD_PATH = "/api/auth/change-password";
 const unauthorizedListeners = new Set<UnauthorizedListener>();
 
 /** Called whenever /api answers 401 (the session ended). Returns an unsubscribe function. */
@@ -102,9 +106,13 @@ export async function api<T>(path: string, request: ApiRequest = {}): Promise<T>
           : `http_${response.status}`;
     const message =
       typeof body.message === "string" ? body.message : statusMessage(response.status);
-    // Sign-in failures are 401 too, but they are not a lost session.
-    if (response.status === 401 && !path.startsWith("/api/auth/")) {
-      for (const listener of unauthorizedListeners) listener();
+    // Sign-in failures are 401 too, but they are not a lost session. Changing a
+    // password needs one: another browser may have changed it meanwhile.
+    if (
+      response.status === 401 &&
+      (!path.startsWith("/api/auth/") || path === CHANGE_PASSWORD_PATH)
+    ) {
+      for (const listener of unauthorizedListeners) listener(path);
     }
     const details =
       typeof data === "object" && data !== null && !Array.isArray(data)

@@ -86,6 +86,17 @@ describe("LoginPage", () => {
     expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
   });
 
+  it("says why someone was signed out by a changed password, and takes them where they were (D-259)", async () => {
+    mockSignIn({ status: 200, body: {} });
+    const { current } = renderAt("/login?next=%2Flayers&notice=password-changed", app);
+    expect(
+      await screen.findByText("You were signed out. Sign in again with your new password."),
+    ).toBeInTheDocument();
+    await signIn();
+    expect(await screen.findByText(/^Landed/)).toBeInTheDocument();
+    expect(current()).toBe("/layers");
+  });
+
   it("redirects away when already signed in", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
     const { current } = renderAt("/login?next=%2Flayers", app);

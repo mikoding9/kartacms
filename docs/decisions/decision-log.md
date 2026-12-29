@@ -2873,6 +2873,8 @@ Reason: an original was kept so that the data could be loaded again or downloade
 - **The mark goes when they choose a password:** with `POST /api/auth/change-password`, or through a reset or invite link. Both refuse the temporary password as the new one (`password_unchanged`). The mark is lifted in the transaction that stores the password.
 - **Sign-in with a provider doesn't lift it** ([D-137](#d-137), [D-194](#d-194)). The mark is about the password, and the temporary one would go on working beside the provider. Someone who came in through the provider and wasn't told the password asks for a reset link ("Forgot password?" when email is on).
 - **The panel** shows one page in place of all others, at the address the person asked for: the password they were given, the new one twice, and **Sign out**. Once the password is theirs, the page they asked for takes its place.
+- **A session that ended elsewhere:** changing the password signs every other browser out. One that still shows the page, or the Account form, is sent to sign in when it tries, and told to use the new password.
+- **What is public stays open to a marked person,** as to anyone: a public map's page and the public catalogue. The viewer of a private map gets `403` for its tile token until the password is chosen. Seen in the browser check, and meant so.
 - **Only the first admin can get the mark for now.** Admins have no button to put it on someone else: an invitation already lets a person set their own password ([D-082](#d-082)).
 
 **What it doesn't solve:**
