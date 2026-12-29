@@ -338,9 +338,12 @@ def test_a_client_that_goes_away_while_sending(tool: Tool) -> None:
     head = f"PUT {run}/inputs/areas HTTP/1.1\r\nContent-Length: 100000\r\n\r\n".encode()
     with socket.create_connection(("127.0.0.1", tool.port)) as connection:
         connection.sendall(head + tool.areas[:5000])
+        # The folder is empty before the file arrives, too.
+        wait_for(lambda: list(tool.files()[0].iterdir()))
     wait_for(lambda: not list(tool.files()[0].iterdir()))
     assert tool.ask("POST", f"{run}/start")[0] == 409
-    assert tool.ask("PUT", f"{run}/inputs/areas", tool.areas)[0] == 204
+    # The file goes a moment before the input is free again.
+    wait_for(lambda: tool.ask("PUT", f"{run}/inputs/areas", tool.areas)[0] == 204)
     assert tool.ask("POST", f"{run}/start")[0] == 202
 
 
