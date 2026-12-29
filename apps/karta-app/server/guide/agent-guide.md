@@ -409,6 +409,9 @@ A panel has a `place`: `dock-left`, `dock-right`, `dock-top` or `dock-bottom` be
 | `scale`, `divider` | | `unit`; `line`, `space` |
 
 - **`form` of a chart:** `bars`, `pie`, `ring` and `stack` for values, `histogram` for a number, `line` for dates. A number can't be charted in classes of your own: use a `histogram`. **Of a filter:** `values`, `range`, `dates` or `switch`.
+- **More of a chart:** `color` is for all of it, `colors` for its values: `[{"value": "Deep", "color": "#1d3f8f"}]`. `sort` is `size` or `value`, `steps` 5 to 30 for a histogram, `every` is `day`, `week`, `month` or `year` for a line, and `by` a field with a line for each value. `"clicks": false` stops a click on a part from filtering the map.
+- **A filter** changes the map, and the numbers and charts of the same layer. `range` and `dates` are two fields, from and to. `also` filters other layers too: `[{"layer": "…", "field": "…"}]`.
+- **Choices:** `variant` is `filled`, `outline` or `link`; `direction` `column` or `row`; `align` `start`, `center` or `end`; `size` `s`, `m`, `l` or `xl`; `unit` `metric` or `imperial`. `line`, `wide`, `folded`, `legend` and `switches` are true or false, `space` is in pixels.
 - **`action` of a button:** `{"type": "view", "view": "fiji"}` goes to one of the design's `views`, `{"type": "fit"}` back to the opening view, `{"type": "link", "href": "https://…"}` to a page.
 - **`rows`** is `view`, what is on the screen, or `all`. A finding in words needs `all`, or it seems wrong when the map moves.
 - **`search`** finds features by the text fields that the layer's manager made searchable, and no places of the basemap. Without such a field it has nothing to find.

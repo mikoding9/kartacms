@@ -239,6 +239,7 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
         fields: ["name"],
         filter: "region = 'East'",
       });
+      expect(rows.matching).toBe(1);
       expect(rows.rows).toMatchObject([{ geometryType: "Point", properties: { name: "B" } }]);
       expect(Object.keys(rows.rows[0].properties)).toEqual(["name"]);
 
