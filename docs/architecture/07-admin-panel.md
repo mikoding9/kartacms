@@ -23,9 +23,11 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
 - **Add layer**: from a PostGIS table, an upload, a remote source, **From other layers** (D-253), or **Start empty**; a publisher gets the upload, From other layers and Start empty (D-169, D-179). An upload asks for a **Team**, which reads, exports and edits the new layers and whose publishers manage them: a publisher picks one of theirs (already chosen when there is one), an admin any team or none. A publisher in no team is told to ask an admin. The PostGIS list shows only the tables kartaCMS's database roles can read, and when it finds none it says that the database owner must grant access (D-047).
   - **Start empty** (D-179) asks for a title, the team, points, lines or areas, and the fields with their types. It follows the job in place, then opens the layer's Data tab with the first feature ready to draw (`?draw=1`).
 - **From other layers** (D-253, `src/recipes/`, loaded on demand) is one page from top to bottom: **Start with** a layer, the **Steps**, **What you get** (the kind of shape and the fields after the last step), and **The new layer** with title, team and **Make it again when a source changes**. A step is a card with a short form; it can be moved, removed, or put between two others. Problems show at the step they belong to.
+  - What a step can do is a list with one line for each. It shows only what fits what is there: after a raster, only what a raster can go through. Installed custom tools come last, marked **Experimental** (D-255), and their forms are made from their manifests. Without tools, nothing here mentions them.
+  - **Open a file** (D-257) opens a saved recipe, after a layer was chosen for each of its own.
 - **Layer detail**: metadata; data table; styles and style editor, with a live preview over the default basemap; publishing (mode, builds, cache and its maximum age); permissions (per team: none, whole layer, or a row rule built in a form and shown in plain words, with a preview "View as a team"); exports. Under the title it names the teams that manage it: all of them for admins, only their own for others.
   - Whoever manages the layer (an admin, or a publisher in a team with "Can manage", D-169) changes everything here except Permissions, which only admins see, and where a remote layer's tiles come from. Actions a person can't do are hidden, and one line says why the layer is read-only.
-  - **Made from** (D-253), on a layer made from others: whether it is up to date, its source layers and which of them changed since, and its steps with how many features each left. **Run now**, **Edit recipe**, **Set times…**, **Pause** or **Go on by itself**, and **Keep as it is…**. When the recipe has stopped, it says why. A layer that others are made from lists them under **Layers made from this one**, and its Delete dialog names them.
+  - **Made from** (D-253), on a layer made from others: whether it is up to date, its source layers and which of them changed since, and its steps with how many features each left. **Run now**, **Edit recipe**, **Set times…**, **Pause** or **Go on by itself**, **Save as a file…** (D-257), and **Keep as it is…**. For a step with a custom tool, a folded part has its version, what it was given and what it reported (D-255). When the recipe has stopped, it says why. A layer that others are made from lists them under **Layers made from this one**, and its Delete dialog names them.
   - Saving a row rule on a layer that others are made from asks first (D-253). It names them, and says that they keep every row.
   - **Visibility** can be changed by admins, and by a publisher when the managing team "Can make public" (D-170); others read what it is.
   - **Delete** is offered to a publisher only for a layer made from an upload. It is refused while someone else's map uses the layer, saying how many, or while a team has a row rule on it.
@@ -73,10 +75,10 @@ Publishers also see Jobs, Files › Uploads and Add layer, change the layers the
 ## Settings (admins only)
 
 - **Instance**: public addresses, storage, default basemap.
+- **Tools** (`/settings/tools`, D-255): the installed custom tools, to read only: title, description, name, version, image and state (**Ready**, **No answer**, **Can't be used**), with a link to the guide. Without tools, one sentence says so.
 - **About**: version, licence.
 
 The map editor and the layer detail are where most of the work, and most of the frontend effort, will be.
-
 ## Built so far (Milestone 1)
 
 The SPA is `apps/karta-app/web`. Milestone 1 has Login, the Maps home screen (empty until maps exist), the Layers list, Add layer from a PostGIS table, and the Layer detail without styles, publishing, permissions or exports. The sidebar shows only the screens that exist.
