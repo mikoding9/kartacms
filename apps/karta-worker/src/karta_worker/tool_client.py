@@ -1,4 +1,4 @@
-"""Asks custom tools for their work (D-255, experimental).
+"""Asks custom tools for their work (D-260, experimental).
 
 A tool is a small HTTP service that the operator runs beside the worker, named in
 ``KARTA_TOOLS``. The protocol is in ``packages/schemas/tools/README.md``. A tool isn't

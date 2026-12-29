@@ -13,7 +13,7 @@ CREATE TABLE "karta"."tools" (
 ALTER TABLE "karta"."recipes" DROP CONSTRAINT "recipes_stopped";--> statement-breakpoint
 ALTER TABLE "karta"."recipes" ADD COLUMN "last_run" jsonb;--> statement-breakpoint
 ALTER TABLE "karta"."recipes" ADD CONSTRAINT "recipes_stopped" CHECK ("karta"."recipes"."stopped" in ('row_rule', 'source_gone', 'no_access', 'tool_gone', 'tool_changed'));--> statement-breakpoint
--- Hand-written: the worker writes down which custom tools there are (D-255). Only where the
+-- Hand-written: the worker writes down which custom tools there are (D-260). Only where the
 -- role exists (D-050).
 DO $$
 BEGIN

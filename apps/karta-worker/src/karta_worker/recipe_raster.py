@@ -1,4 +1,4 @@
-"""The raster side of a recipe (D-256): slope, contours and numbers over areas, with GDAL.
+"""The raster side of a recipe (D-261): slope, contours and numbers over areas, with GDAL.
 
 **The original upload is read**, with the band and the nodata value of the layer's settings,
 never the tiles made from it: those are Web Mercator, where a metre at 60 degrees north is

@@ -2797,8 +2797,8 @@ Reason: "schools within 2 km of a flood zone" is a layer that people make in a d
 
 Reason: a new part of the API is better after somebody has used it. With only `stable` and `internal`, we had to promise it before that, or hide it from the people who could tell us.
 
-<a id="d-255"></a>
-**D-255. An operator can add custom tools: small HTTP services beside the worker, each a step of a recipe. Experimental. Extends [D-253](#d-253).**
+<a id="d-260"></a>
+**D-260. An operator can add custom tools: small HTTP services beside the worker, each a step of a recipe. Experimental. Extends [D-253](#d-253).**
 
 - **What a tool is:** a container that says in a manifest which layers and settings it takes and which fields it adds, and answers a few requests ([`packages/schemas/tools`](../../packages/schemas/tools/README.md)). The panel makes the step's form from the manifest. `tools/karta_tool.py` does the protocol for a tool in Python.
 - **A step, and nothing beside recipes.** So rights, sources, following, times and the swap of the table are those of D-253. The first input is the features so far. Each other layer that it gets is a source like any other, with the same questions asked of it.
@@ -2822,8 +2822,8 @@ Reason: a new part of the API is better after somebody has used it. With only `s
 
 Reason: each field of work has calculations of its own, and Karta can't have them all. One service for each tool costs a little memory all the time, and keeps other people's code away from Karta's keys.
 
-<a id="d-256"></a>
-**D-256. A recipe can start from a raster, and take numbers from one. Extends [D-253](#d-253).**
+<a id="d-261"></a>
+**D-261. A recipe can start from a raster, and take numbers from one. Extends [D-253](#d-253).**
 
 - **Three steps:** `slope`, `contours` (lines, or areas between values) and `zonal` (average, lowest, highest or sum of the cells in each area). A recipe still ends in points, lines or areas: a raster becomes a layer only through `contours`.
 - **The original file is read,** with the band and the nodata value of the layer's settings, never the tiles made from it. Those are in Web Mercator, where a metre at 60 degrees north is two on the map, so a slope would come out about half as steep. A raster whose file is gone is refused.
@@ -2837,8 +2837,8 @@ Reason: each field of work has calculations of its own, and Karta can't have the
 
 Reason: where the ground is flat enough is among the first questions of siting, and the answer is in a raster.
 
-<a id="d-257"></a>
-**D-257. A recipe can be saved as a file and opened in another Karta. Extends [D-253](#d-253).**
+<a id="d-262"></a>
+**D-262. A recipe can be saved as a file and opened in another Karta. Extends [D-253](#d-253).**
 
 - **What is in it:** the recipe with names in place of the layers' ids, and for each layer its title, its kind and the fields that the recipe names; also the names and versions of its custom tools ([`recipe_file.schema.json`](../../packages/schemas/recipes/recipe_file.schema.json)). No data. But titles, field names and the values of conditions are in it, and the dialog says so.
 - **Who can save one:** whoever manages the made layer and may export every layer it is made from.

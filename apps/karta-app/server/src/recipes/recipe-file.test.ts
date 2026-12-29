@@ -1,4 +1,4 @@
-/** Recipes as files (D-257). Only the panel uses them; the tests are beside those of the check. */
+/** Recipes as files (D-262). Only the panel uses them; the tests are beside those of the check. */
 import { readFileSync } from "node:fs";
 import type { Recipe, RecipeShape } from "@karta/job-types/recipe";
 import {

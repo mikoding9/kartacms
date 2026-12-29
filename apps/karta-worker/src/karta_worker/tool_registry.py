@@ -1,4 +1,4 @@
-"""Which custom tools there are, in ``karta.tools`` (D-255, experimental).
+"""Which custom tools there are, in ``karta.tools`` (D-260, experimental).
 
 The worker asks the tools of ``KARTA_TOOLS`` for their manifests at its start and every
 five minutes, and writes down what it found. karta-app reads that and never calls a tool.

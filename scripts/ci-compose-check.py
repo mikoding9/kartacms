@@ -10,7 +10,7 @@ Usage: docker compose config --format json | python3 -I scripts/ci-compose-check
 - Nobody can make an account in Hatchet by themselves (D-223).
 - PostgreSQL is not the first process of its container (D-223).
 - scripts/restore.sh refuses to run beside each of kartaCMS's own services.
-- A custom tool (D-255) runs with the fewest rights, gets no secret, and is only in a network
+- A custom tool (D-260) runs with the fewest rights, gets no secret, and is only in a network
   of its own, without a way out.
 - With `bundle`: no service builds an image (the deploy bundle only pulls).
 """

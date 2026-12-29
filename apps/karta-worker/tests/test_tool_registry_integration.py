@@ -1,4 +1,4 @@
-"""What the worker writes in karta.tools (D-255). PostgreSQL only."""
+"""What the worker writes in karta.tools (D-260). PostgreSQL only."""
 
 from __future__ import annotations
 

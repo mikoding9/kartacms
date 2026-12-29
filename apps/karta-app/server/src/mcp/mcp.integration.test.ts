@@ -449,7 +449,7 @@ describe.skipIf(!adminUrl)("the MCP server (integration)", () => {
       });
     });
 
-    it("can use the custom tools that are listed (D-255)", async () => {
+    it("can use the custom tools that are listed (D-260)", async () => {
       const client = await connect(key);
       expect(await use(client, "list_custom_tools")).toEqual({ tools: [] });
       await sql(

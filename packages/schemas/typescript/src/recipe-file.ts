@@ -1,5 +1,5 @@
 /**
- * A recipe as a file (D-257): recipes/recipe_file.schema.json. In it the layers have names in
+ * A recipe as a file (D-262): recipes/recipe_file.schema.json. In it the layers have names in
  * place of their ids, so that it can be opened in another Karta, where somebody chooses a
  * layer for each. Pure: the panel writes and reads them, and the server never sees one.
  */

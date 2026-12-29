@@ -83,7 +83,7 @@ def test_the_shared_cases(case: dict[str, Any]) -> None:
         assert message.startswith(f"Step {step} ({case['recipe']['steps'][step - 1]['tool']}): ")
 
 
-# --- Rasters and custom tools (D-255, D-256) ---
+# --- Rasters and custom tools (D-260, D-261) ---
 
 MORE = json.loads(FIXTURES.with_name("raster_and_tools.json").read_text(encoding="utf-8"))
 

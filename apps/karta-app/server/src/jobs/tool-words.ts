@@ -1,5 +1,5 @@
 /**
- * What a custom tool says when it fails (D-255). The worker ends a recipe_run's error with
+ * What a custom tool says when it fails (D-260). The worker ends a recipe_run's error with
  * it, after SAYS. It may tell anything of any layer that the tool read, so only those who
  * can open all layers of that run get it. The schedule of the made layer keeps a copy.
  */

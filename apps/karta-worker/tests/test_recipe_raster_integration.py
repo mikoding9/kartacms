@@ -1,4 +1,4 @@
-"""The raster steps and the custom step of a recipe (D-255, D-256), against GDAL, PostgreSQL
+"""The raster steps and the custom step of a recipe (D-260, D-261), against GDAL, PostgreSQL
 and RustFS: in the worker's image, as test_raster_integration.py.
 
 They also hold what GDAL may still change in its ``gdal raster`` commands.

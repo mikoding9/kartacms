@@ -1,5 +1,5 @@
 /**
- * Rasters and custom tools as sources and steps of recipes (D-255, D-256) over PostgreSQL:
+ * Rasters and custom tools as sources and steps of recipes (D-260, D-261) over PostgreSQL:
  * who may use which layer, what the server says of it, and when a recipe stops. The rest of
  * recipes is in recipes.integration.test.ts. The worker's part is played with SQL.
  */

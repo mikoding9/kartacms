@@ -10,7 +10,7 @@ const show = (tools: unknown[]) => {
   renderAt("/settings/tools", <ToolsPage />);
 };
 
-describe("the installed tools (D-255)", () => {
+describe("the installed tools (D-260)", () => {
   it("lists them with their state, and why one can't be used", async () => {
     show([
       installed(),

@@ -1,4 +1,4 @@
-/** Settings › Tools (/settings/tools, admins, D-255): the custom tools that are installed, to read only. */
+/** Settings › Tools (/settings/tools, admins, D-260): the custom tools that are installed, to read only. */
 import useSWR from "swr";
 import type { ApiError } from "../api/client.ts";
 import { docsUrl } from "../brand/docs.ts";

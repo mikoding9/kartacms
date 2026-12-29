@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "recipe_file.schema.json",
   "title": "RecipeFile",
-  "description": "A recipe as a file (D-257), at most 1 MB, to open in this Karta or in another one. Each layer has a name in place of its id, and somebody chooses a layer for each. Titles, names of fields and the values of conditions are in it. The reader (typescript/src/recipe-file.ts) also checks the recipe against the layers that the file describes.",
+  "description": "A recipe as a file (D-262), at most 1 MB, to open in this Karta or in another one. Each layer has a name in place of its id, and somebody chooses a layer for each. Titles, names of fields and the values of conditions are in it. The reader (typescript/src/recipe-file.ts) also checks the recipe against the layers that the file describes.",
   "type": "object",
   "properties": {
     "format": { "const": "karta-recipe" },

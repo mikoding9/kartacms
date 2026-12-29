@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "recipe.schema.json",
   "title": "Recipe",
-  "description": "How a layer is made from other layers (D-253, D-255): a source and steps, each on the result of the one before. The source may be a raster if the steps turn it into features. Names of layers are ids, names of fields are checked against the layers; nothing in it is SQL.",
+  "description": "How a layer is made from other layers (D-253, D-260): a source and steps, each on the result of the one before. The source may be a raster if the steps turn it into features. Names of layers are ids, names of fields are checked against the layers; nothing in it is SQL.",
   "type": "object",
   "properties": {
     "version": {

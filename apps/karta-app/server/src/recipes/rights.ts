@@ -1,6 +1,6 @@
 /**
  * What a person may make a layer from (D-253). A source is a vector layer from an upload or
- * a registered table, or a raster of values whose file is still there (D-256), without a row
+ * a registered table, or a raster of values whose file is still there (D-261), without a row
  * rule for any team, that the person reads and exports whole. The same question is asked when a recipe is checked, when it is saved, and before
  * each run, then with the rights its owner has at that moment.
  *

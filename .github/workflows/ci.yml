@@ -210,7 +210,7 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest
 
-  # D-255: the first custom tool, in the image that a release publishes. The tests of
+  # D-260: the first custom tool, in the image that a release publishes. The tests of
   # karta_tool.py run with the others, in the job above; jsonschema is only for one of them.
   tools:
     name: Custom tools (GDAL, inside the tool's image)

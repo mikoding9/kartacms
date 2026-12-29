@@ -1477,7 +1477,7 @@ export interface RecipeLastRun {
   }[];
 }
 /**
- * The custom tools of this Karta, as the worker found them (D-255, experimental). Only the
+ * The custom tools of this Karta, as the worker found them (D-260, experimental). Only the
  * operator installs one, with KARTA_TOOLS; karta-app reads this and never calls a tool.
  */
 export const tools = karta.table(
@@ -1517,7 +1517,7 @@ export const recipes = karta.table(
     stopped: text("stopped").$type<
       "row_rule" | "source_gone" | "no_access" | "tool_gone" | "tool_changed"
     >(),
-    // Which custom tools the last run used, and what they reported (D-255); null without one.
+    // Which custom tools the last run used, and what they reported (D-260); null without one.
     lastRun: jsonb("last_run").$type<RecipeLastRun>(),
     ...timestamps,
   },

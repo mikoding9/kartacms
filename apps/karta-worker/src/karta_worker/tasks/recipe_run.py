@@ -7,7 +7,7 @@
 3. Run the steps, each into an unlogged table of its own in the data schema; the one
    before is dropped as soon as it was read. Each is made empty first and watched while it
    is filled, so that one that grows too large is stopped on the way (``_run``).
-   Where a raster or a custom tool takes part (D-255, D-256), the work goes through files in
+   Where a raster or a custom tool takes part (D-260, D-261), the work goes through files in
    the run's temporary directory: GDAL's tools or the custom one write a file, and that is
    loaded into the step's table, under the same limits.
 4. Write the result into a logged table, then its key, index and statistics.
@@ -655,7 +655,7 @@ class _RecipeRun(TableRun):
         most = sql.Literal(self.deps.max_features + 1)
         return self._table(conn, sql.SQL("{} LIMIT {}").format(statement, most), own=True)
 
-    # --- Steps through files (D-255, D-256) ---
+    # --- Steps through files (D-260, D-261) ---
 
     def _gdal(
         self,
@@ -842,7 +842,7 @@ class _RecipeRun(TableRun):
         self._drop_table(name)
         return after
 
-    # --- Custom tools (D-255) ---
+    # --- Custom tools (D-260) ---
 
     def _custom_tools(self, recipe: Recipe) -> dict[str, Tool]:
         """The tools of the recipe with the manifests they have now, by name."""

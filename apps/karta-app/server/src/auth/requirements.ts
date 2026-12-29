@@ -93,7 +93,7 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   // service's to say.
   ["POST", "/recipes/check", publisher, "read"],
   ["POST", "/recipes", publisher, "write"],
-  // The custom tools a recipe can use (D-255). The same for everyone who may make layers.
+  // The custom tools a recipe can use (D-260). The same for everyone who may make layers.
   ["GET", "/tools", publisher, "read"],
   ["GET", "/layers/:id/recipe", manage, "read"],
   ["PUT", "/layers/:id/recipe", manage, "write"],

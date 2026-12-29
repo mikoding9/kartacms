@@ -4,7 +4,7 @@
 First the checks of a file somebody gave us: its driver, its layers, their coordinate
 systems. Then the files on the worker's disk between two steps of a recipe: a working table
 as a GeoPackage, for a tool of GDAL's or a custom one, and a GeoPackage as a table again. A
-custom tool's result is as untrusted as an upload (D-255): only the GeoPackage driver opens
+custom tool's result is as untrusted as an upload (D-260): only the GeoPackage driver opens
 it, and it can make GDAL reach nothing else.
 """
 

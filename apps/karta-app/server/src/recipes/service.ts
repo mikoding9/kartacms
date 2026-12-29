@@ -99,7 +99,7 @@ export interface RecipeService {
   remove(layerId: string, user: Manager): Promise<void>;
   /** The layers made from this one, and from those in turn, that the person can open. */
   madeFrom(layerId: string, user: CurrentUser): Promise<MadeLayer[]>;
-  /** The custom tools that are installed, by name (D-255). */
+  /** The custom tools that are installed, by name (D-260). */
   tools(): Promise<ToolJson[]>;
 }
 

@@ -1,4 +1,4 @@
-"""The first custom tool from end to end, through the worker's client (D-255). It needs GDAL's
+"""The first custom tool from end to end, through the worker's client (D-260). It needs GDAL's
 Python, which the worker's image has. Its own tests are in tools/available-land/tests."""
 
 from __future__ import annotations

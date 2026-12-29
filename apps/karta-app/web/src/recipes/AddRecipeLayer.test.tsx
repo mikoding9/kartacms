@@ -259,7 +259,7 @@ const created: StubRoutes = {
   [`GET /api/jobs/${JOB}`]: { body: { job: job() } },
 };
 
-describe("a raster in a recipe (D-256)", () => {
+describe("a raster in a recipe (D-261)", () => {
   it("makes areas by steepness, and offers only the steps that fit", async () => {
     const { calls } = setup(created, EVERYTHING);
     await userEvent.click(await box("Layer"));
@@ -320,7 +320,7 @@ describe("a raster in a recipe (D-256)", () => {
   });
 });
 
-describe("an installed tool in a recipe (D-255)", () => {
+describe("an installed tool in a recipe (D-260)", () => {
   it("isn't mentioned where none is installed", async () => {
     setup({}, EVERYTHING);
     await chooseOption(await box("Layer"), "Districts");
@@ -388,7 +388,7 @@ describe("an installed tool in a recipe (D-255)", () => {
   });
 });
 
-describe("a field setting with a default (D-255)", () => {
+describe("a field setting with a default (D-260)", () => {
   const LABEL = "Field that names an excluded area";
   const withDefault = (field: string): StubRoutes => {
     const { params } = LAND_TOOL;
@@ -431,7 +431,7 @@ describe("a field setting with a default (D-255)", () => {
   });
 });
 
-describe("a recipe from a file (D-257)", () => {
+describe("a recipe from a file (D-262)", () => {
   const FILE = {
     format: "karta-recipe",
     version: 1,

@@ -11,7 +11,7 @@ one per field, ``c1``, ``c2``…, so that no name a person chose meets one of ou
 come back in :func:`result_sql`. Rule 14: every name is a ``sql.Identifier``, every value a
 ``sql.Literal`` with a fixed cast, and nothing in a recipe becomes SQL text.
 
-A raster has no working table (D-256): its steps, ``slope`` and ``contours``, and what
+A raster has no working table (D-261): its steps, ``slope`` and ``contours``, and what
 ``zonal`` and ``custom`` do with one, are GDAL's or a tool's work
 (:mod:`karta_worker.recipe_raster`, ``tasks/recipe_run.py``). They meet here again as a table
 of what came out, which :func:`loaded_sql` and :func:`zonal_sql` read.

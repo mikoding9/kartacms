@@ -1,5 +1,5 @@
 /**
- * The check of a custom tool's manifest (D-255): tools/tool_manifest.schema.json, then the
+ * The check of a custom tool's manifest (D-260): tools/tool_manifest.schema.json, then the
  * numbered rules of README.md there. A module of its own, since the panel doesn't need it.
  */
 import { isRecord, utf8Length } from "./json.ts";

@@ -136,7 +136,7 @@ export function hideLayers(recipe: Recipe, hidden: ReadonlyMap<string, string>):
 }
 
 /**
- * What the custom tools of the last run said (D-255), as the same reader sees it. A tool may
+ * What the custom tools of the last run said (D-260), as the same reader sees it. A tool may
  * say anything of any layer, so its values and sentences are left out unless `seesWords`:
  * the reader can open all layers, none has a row rule, and none is gone, as for its errors
  * (jobs/tool-words.ts).

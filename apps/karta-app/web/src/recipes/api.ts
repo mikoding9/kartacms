@@ -19,7 +19,7 @@ export interface RecipeCheck {
 /** Why a made layer isn't made again by itself. */
 export type RecipeStopped = "row_rule" | "source_gone" | "no_access" | "tool_gone" | "tool_changed";
 
-/** GET /api/tools: the custom tools of this Karta (D-255, experimental). */
+/** GET /api/tools: the custom tools of this Karta (D-260, experimental). */
 export interface InstalledTool {
   name: string;
   /** With the version, null until the tool has answered once. */

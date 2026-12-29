@@ -1,4 +1,4 @@
-/** The checks of a custom tool's manifest and parameters (D-255), with the shared fixtures. */
+/** The checks of a custom tool's manifest and parameters (D-260), with the shared fixtures. */
 import { readFileSync } from "node:fs";
 import { checkParams, type ToolManifest } from "@karta/job-types/tool";
 import { manifestProblems } from "@karta/job-types/tool-manifest";

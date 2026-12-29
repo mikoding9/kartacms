@@ -1,5 +1,5 @@
 /**
- * The form of an installed tool's step (D-255), made from its manifest. All of the tool's
+ * The form of an installed tool's step (D-260), made from its manifest. All of the tool's
  * own text is shown as text only.
  */
 import { geometryFamily, toolTakesField } from "@karta/job-types/recipe";

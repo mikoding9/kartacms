@@ -1,5 +1,5 @@
 /**
- * The settings of an installed tool (D-255) as somebody fills them in. A value is kept as
+ * The settings of an installed tool (D-260) as somebody fills them in. A value is kept as
  * it is sent; a list of numbers or texts is kept as the text it is typed as.
  */
 import { fieldParam, type ToolManifest, type ToolParam } from "@karta/job-types/tool";
