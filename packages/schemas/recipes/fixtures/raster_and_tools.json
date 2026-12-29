@@ -82,6 +82,24 @@
           "type": "text"
         }
       ]
+    },
+    "twins": {
+      "kind": "vector",
+      "geometry_type": "Polygon",
+      "attributes": [
+        {
+          "name": "code",
+          "type": "text"
+        },
+        {
+          "name": "Name",
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        }
+      ]
     }
   },
   "tools": {
@@ -1770,6 +1788,119 @@
         ]
       },
       "refused": 1
+    },
+    {
+      "name": "names that differ in capitals only, for a tool",
+      "recipe": {
+        "version": 1,
+        "source": "$twins",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "code"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "names that differ in capitals only, in a tool's other layer",
+      "recipe": {
+        "version": 1,
+        "source": "$regions",
+        "steps": [
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover",
+              "excluded": "$twins"
+            },
+            "params": {
+              "region_field": "iso"
+            }
+          }
+        ]
+      },
+      "refused": 1
+    },
+    {
+      "name": "names that differ in capitals only, gone before the tool",
+      "recipe": {
+        "version": 1,
+        "source": "$twins",
+        "steps": [
+          {
+            "tool": "dissolve",
+            "by": ["code"],
+            "stats": []
+          },
+          {
+            "tool": "custom",
+            "name": "land",
+            "inputs": {
+              "landcover": "$landcover"
+            },
+            "params": {
+              "region_field": "code"
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "code",
+              "type": "text"
+            },
+            {
+              "name": "Name",
+              "type": "text"
+            },
+            {
+              "name": "name",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "code",
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "kind": "vector",
+          "geometryFamily": "polygon",
+          "fields": [
+            {
+              "name": "code",
+              "type": "text"
+            },
+            {
+              "name": "mw_max",
+              "type": "double precision"
+            },
+            {
+              "name": "cells",
+              "type": "bigint"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

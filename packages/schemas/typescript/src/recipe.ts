@@ -405,7 +405,21 @@ export function checkRecipe(
         fail(path, `The tool needs ${FAMILY_WORDS[family]} here.`);
       }
     };
-    if (known) fits(before, first?.geometry, "");
+    // A GeoPackage, which the tool reads, can't hold both.
+    const twins = ({ fields }: RecipeShape, path: string) => {
+      const names = fields.map((field) => field.name.toLowerCase());
+      const twin = fields.find((_, i) => names.indexOf(names[i] ?? "") !== i);
+      if (twin) {
+        fail(
+          path,
+          `Two fields here have the same name but for capitals: “${twin.name}”. A tool can't tell them apart.`,
+        );
+      }
+    };
+    if (known) {
+      fits(before, first?.geometry, "");
+      twins(before, "");
+    }
     for (const input of others) {
       const path = `inputs.${input.name}`;
       const layer = given.get(input.name);
@@ -419,7 +433,10 @@ export function checkRecipe(
             ? "Choose a raster layer."
             : "Choose a layer with points, lines or areas.",
         );
-      } else if (layer) fits(layer, input.geometry, path);
+      } else if (layer) {
+        fits(layer, input.geometry, path);
+        twins(layer, path);
+      }
     }
     for (const key of Object.keys(inputs)) {
       if (!others.some((input) => input.name === key)) {
