@@ -11,6 +11,11 @@ one per field, ``c1``, ``c2``…, so that no name a person chose meets one of ou
 come back in :func:`result_sql`. Rule 14: every name is a ``sql.Identifier``, every value a
 ``sql.Literal`` with a fixed cast, and nothing in a recipe becomes SQL text.
 
+A raster has no working table (D-256): its steps, ``slope`` and ``contours``, and what
+``zonal`` and ``custom`` do with one, are GDAL's or a tool's work
+(:mod:`karta_worker.recipe_raster`, ``tasks/recipe_run.py``). They meet here again as a table
+of what came out, which :func:`loaded_sql` and :func:`zonal_sql` read.
+
 Results are the same for the same data: sums go through ``numeric``, unions are in a fixed
 order, and a choice between features ends with the lowest feature id.
 """
@@ -20,8 +25,8 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
-from itertools import count
+from dataclasses import dataclass, field, replace
+from itertools import count, pairwise
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -33,24 +38,35 @@ from karta_worker.grants import FID_COLUMN
 from karta_worker.rules import RuleError, RuleLayer, attribute_kind, compile_rule
 
 __all__ = [
+    "BAND",
     "GEOMETRY_COLUMN",
     "MAX_LAYERS",
     "Carried",
     "Plan",
+    "RasterLayer",
     "Recipe",
     "RecipeError",
     "Source",
     "Stage",
+    "all_fields",
+    "file_fields",
+    "file_sql",
     "geometry_family",
     "is_near",
     "large_sql",
+    "loaded_sql",
     "mask_sql",
     "near_sql",
     "plan",
     "read_recipe",
     "read_sql",
     "result_sql",
+    "step_layers",
     "step_sql",
+    "tool_type",
+    "wrong_shapes_sql",
+    "zonal_sql",
+    "zones_sql",
 ]
 
 GEOMETRY_COLUMN = "geom"
@@ -60,6 +76,13 @@ MAX_LAYERS = 10
 # made layer sees the job, and may not see that layer.
 LACKS = "A field that this step uses is not there."
 OTHER_LACKS = "The other layer no longer has a field that this step uses."
+NEEDS_SHAPES = "This step needs points, lines or areas. Add contours before it."
+NEEDS_RASTER = "This step works on a raster, and there are points, lines or areas here."
+SHAPE_LAYER = "This step needs a layer with points, lines or areas, not a raster."
+CLASSES = "The numbers of this raster are classes, such as kinds of land cover, not measurements."
+ENDS_IN_RASTER = (
+    "A layer can't be made from a raster as it is. Add contours as the last raster step."
+)
 RULE_MISFIT = "The condition doesn't fit the fields. Open the recipe to see why."
 
 log = logging.getLogger(__name__)
@@ -153,8 +176,55 @@ class DissolveStep(_Model):
     stats: Annotated[list[Stat], Field(max_length=20)] = []
 
 
+class SlopeStep(_Model):
+    tool: Literal["slope"]
+    unit: Literal["degree", "percent"]
+
+
+Level = Annotated[float, Field(allow_inf_nan=False)]
+
+
+class ContoursStep(_Model):
+    tool: Literal["contours"]
+    interval: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
+    levels: Annotated[list[Level], Field(min_length=1, max_length=200)] | None = None
+    as_: Literal["lines", "areas"] = Field(alias="as")
+
+
+class RasterStat(_Model):
+    op: Literal["mean", "min", "max", "sum"]
+    as_: Name = Field(alias="as")
+
+
+class ZonalStep(_Model):
+    tool: Literal["zonal"]
+    layer: Annotated[UUID, Field(strict=False)]
+    measure: Literal["value", "slope_degree", "slope_percent"]
+    stats: Annotated[list[RasterStat], Field(min_length=1, max_length=20)]
+
+
+InputName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,62}$")]
+
+
+class CustomStep(_Model):
+    tool: Literal["custom"]
+    name: Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,62}$")]
+    inputs: Annotated[dict[InputName, Annotated[UUID, Field(strict=False)]], Field(max_length=9)]
+    params: Annotated[dict[str, Any], Field(max_length=50)]
+
+
 Step = Annotated[
-    FilterStep | BufferStep | ClipStep | EraseStep | SelectStep | JoinStep | DissolveStep,
+    FilterStep
+    | BufferStep
+    | ClipStep
+    | EraseStep
+    | SelectStep
+    | JoinStep
+    | DissolveStep
+    | SlopeStep
+    | ContoursStep
+    | ZonalStep
+    | CustomStep,
     Field(discriminator="tool"),
 ]
 
@@ -166,8 +236,15 @@ class Recipe(_Model):
 
     def layers(self) -> list[str]:
         """The layers it reads, each once: the source first."""
-        others = (str(s.layer) for s in self.steps if isinstance(s, _Other))
+        others = (layer for step in self.steps for layer in step_layers(step))
         return list(dict.fromkeys([str(self.source), *others]))
+
+
+def step_layers(step: Any) -> list[str]:
+    """The layers that a step reads beside the result so far."""
+    if isinstance(step, CustomStep):
+        return [str(layer) for layer in step.inputs.values()]
+    return [str(step.layer)] if isinstance(step, _Other | ZonalStep) else []
 
 
 def read_recipe(value: Any) -> Recipe:
@@ -207,6 +284,20 @@ class Source:
 
 
 @dataclass(frozen=True, slots=True)
+class RasterLayer:
+    """A raster layer that a recipe reads: its original file, never the tiles made from it."""
+
+    id: str
+    storage_key: str
+    filename: str
+    size: int
+    band: int = 1
+    nodata: float | None = None
+    """What the layer's settings say instead of the file."""
+    categorical: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class Carried:
     """A field on its way through the steps."""
 
@@ -238,7 +329,7 @@ def geometry_family(geometry_type: str) -> str:
 def _fields(source: Source) -> list[tuple[str, str]]:
     """The fields it hands on: not one with the name of the made layer's geometry, as
     ``sourceShape`` in recipe.ts."""
-    return [f for f in _all_fields(source) if f[0] != GEOMETRY_COLUMN]
+    return [f for f in all_fields(source) if f[0] != GEOMETRY_COLUMN]
 
 
 def _type_sql(pg_type: str) -> sql.Composable:
@@ -255,16 +346,23 @@ def _type_sql(pg_type: str) -> sql.Composable:
 class Stage:
     """What there is after the source or after a step."""
 
-    family: str
+    family: str | None
+    """None for a raster."""
     fields: tuple[Carried, ...]
     step: Any = None
     """The step that made it; None for the source."""
-    source: Source | None = None
+    source: Source | RasterLayer | None = None
     """The layer that is read for it."""
     uses: tuple[Carried, ...] = ()
     """Fields of the other layer that a join reads, by their columns in its working table."""
     made: tuple[tuple[str, sql.Composable], ...] = ()
     """The columns a step adds, each with its expression."""
+    inputs: Mapping[str, Source | RasterLayer] = field(default_factory=dict)
+    """The layers of a custom tool, by the input's name."""
+    params: Mapping[str, Any] = field(default_factory=dict)
+    """What a custom tool gets, its defaults among them."""
+    new: Mapping[str, str] = field(default_factory=dict)
+    """The fields a custom tool adds, name to its own word for the type."""
 
     @property
     def tool(self) -> str:
@@ -279,29 +377,188 @@ class Plan:
 
     @property
     def family(self) -> str:
-        return self.stages[-1].family
+        return self.stages[-1].family  # type: ignore[return-value] (plan ends in shapes)
 
 
-def plan(recipe: Recipe, sources: Mapping[str, Source]) -> Plan:
-    """The recipe checked against its layers. ``sources`` has every one of them, by id."""
+class _ToolChanged(FieldError):
+    """The step was right for the tool as it was."""
+
+
+def plan(
+    recipe: Recipe,
+    sources: Mapping[str, Source | RasterLayer],
+    manifests: Mapping[str, dict[str, Any]] | None = None,
+) -> Plan:
+    """The recipe checked against its layers. ``sources`` has every one of them, by id;
+    ``manifests`` those of the custom tools it uses, by name."""
     source = sources[str(recipe.source)]
     columns = (f"c{n}" for n in count(1))
-    fields = tuple(Carried(n, t, next(columns)) for n, t in _fields(source))
-    stage = Stage(geometry_family(source.geometry_type), fields, source=source)
+    if isinstance(source, RasterLayer):
+        stage = Stage(None, (), source=source)
+    else:
+        fields = tuple(Carried(n, t, next(columns)) for n, t in _fields(source))
+        stage = Stage(geometry_family(source.geometry_type), fields, source=source)
     stages = [stage]
     for number, step in enumerate(recipe.steps, 1):
-        other = sources[str(step.layer)] if isinstance(step, _Other) else None
         try:
-            stage = _next_stage(stage, step, other, columns)
+            if isinstance(step, SlopeStep | ContoursStep):
+                stage = _raster_stage(stage, step, columns)
+            elif stage.family is None:
+                raise FieldError(NEEDS_SHAPES)
+            elif isinstance(step, ZonalStep):
+                stage = _zonal_stage(stage, step, sources[str(step.layer)], columns)
+            elif isinstance(step, CustomStep):
+                inputs = {name: sources[str(i)] for name, i in step.inputs.items()}
+                stage = _custom_stage(stage, step, inputs, (manifests or {})[step.name], columns)
+            else:
+                other = sources[str(step.layer)] if isinstance(step, _Other) else None
+                if isinstance(other, RasterLayer):
+                    raise FieldError(SHAPE_LAYER)
+                stage = _next_stage(stage, step, other, columns)
         except RuleError as e:
             # Its message names a field, and the job is read by people who may not open the
             # layer that has it. The check in the panel says which one.
             log.warning("recipe step %d (%s): %s", number, step.tool, e)
             raise RecipeError(RULE_MISFIT, step=number, tool=step.tool) from e
         except FieldError as e:
-            raise RecipeError(str(e), step=number, tool=step.tool) from e
+            stopped = "tool_changed" if isinstance(e, _ToolChanged) else None
+            raise RecipeError(str(e), step=number, tool=step.tool, stopped=stopped) from e
         stages.append(stage)
+    if stage.family is None:
+        last = {"step": len(recipe.steps), "tool": stage.tool} if recipe.steps else {}
+        raise RecipeError(ENDS_IN_RASTER, **last)
     return Plan(recipe, tuple(stages))
+
+
+def _raster_stage(before: Stage, step: SlopeStep | ContoursStep, columns: Any) -> Stage:
+    if before.family is not None:
+        raise FieldError(NEEDS_RASTER)
+    if before.step is None and before.source.categorical:
+        raise FieldError(CLASSES)
+    if isinstance(step, SlopeStep):
+        if before.step is not None:
+            raise FieldError("The steepness was worked out already.")
+        return Stage(None, (), step)
+    if (step.interval is None) == (step.levels is None):
+        raise FieldError("Give either the distance between two levels, or the levels.")
+    if step.levels is not None and any(a >= b for a, b in pairwise(step.levels)):
+        raise FieldError("Each level must be larger than the one before.")
+    names = ("level",) if step.as_ == "lines" else ("level_min", "level_max")
+    fields = tuple(Carried(n, "double precision", next(columns)) for n in names)
+    return Stage("line" if step.as_ == "lines" else "polygon", fields, step)
+
+
+def _zonal_stage(
+    before: Stage, step: ZonalStep, other: Source | RasterLayer, columns: Any
+) -> Stage:
+    if before.family != "polygon":
+        raise FieldError("This step needs areas, not points, lines or shapes of several kinds.")
+    if not isinstance(other, RasterLayer):
+        raise FieldError("Choose a raster layer for this step.")
+    if other.categorical:
+        raise FieldError(CLASSES)
+    new: list[Carried] = []
+    for stat in step.stats:
+        _check_new(stat.as_, [f.name for f in (*before.fields, *new)])
+        new.append(Carried(stat.as_, "double precision", next(columns)))
+    return Stage(before.family, (*before.fields, *new), step, other)
+
+
+# --- Custom tools ---
+
+TOOL_TYPES = {
+    "text": "text",
+    "integer": "bigint",
+    "number": "double precision",
+    "boolean": "boolean",
+    "date": "date",
+    "timestamp": "timestamp with time zone",
+}
+"""A tool's word for a type (tool_manifest.schema.json) -> the type of the field it makes."""
+_WHOLE = frozenset({"smallint", "integer", "bigint"})
+
+
+def tool_type(pg_type: str) -> str | None:
+    """A tool's word for the type of a field. None for one that it gets as text, but which
+    fits no setting that asks for a type: a uuid, JSON, a list."""
+    kind = attribute_kind(pg_type)
+    if kind == "number":
+        return "integer" if pg_type in _WHOLE else "number"
+    return {"timestamptz": "timestamp"}.get(kind, kind) if kind not in ("uuid", "other") else None
+
+
+def _custom_stage(
+    before: Stage,
+    step: CustomStep,
+    layers: Mapping[str, Source | RasterLayer],
+    manifest: Mapping[str, Any],
+    columns: Any,
+) -> Stage:
+    # Here, so that a worker without tools never loads the client.
+    from karta_worker.tool_client import ToolError, check_params
+
+    declared = {str(i["name"]): i for i in manifest["inputs"]}
+    first, *_ = declared
+    if first in layers or any(name not in declared for name in layers):
+        raise _ToolChanged("The tool has no such input any more. Open the recipe to see why.")
+    for name, wanted in declared.items():
+        if name != first and name not in layers:
+            if wanted.get("required", True):
+                raise _ToolChanged("The tool needs a layer that isn't chosen here.")
+            continue
+        layer = layers.get(name)
+        if isinstance(layer, RasterLayer) != (wanted["kind"] == "raster"):
+            raise _ToolChanged("The tool needs another kind of layer here.")
+        if "geometry" in wanted:
+            family = before.family if layer is None else geometry_family(layer.geometry_type)
+            if family != wanted["geometry"]:
+                words = {"point": "points", "line": "lines", "polygon": "areas"}
+                raise _ToolChanged(f"The tool needs {words[wanted['geometry']]} here.")
+    try:
+        params = check_params(dict(manifest), step.params)
+    except ToolError as e:
+        raise (_ToolChanged if e.stopped == "tool_changed" else FieldError)(str(e)) from e
+
+    for name, schema in manifest["params"]["properties"].items():
+        wanted = (schema.get("items") or schema).get("x-karta-field")
+        if wanted is None or name not in params:
+            continue
+        source = wanted["input"]
+        if source != first and source not in layers:
+            if name in step.params:
+                raise _ToolChanged("A setting names a field of a layer that isn't chosen here.")
+            del params[name]  # the default for a layer that isn't there
+            continue
+        fields = {f.name: f.type for f in before.fields}
+        if source != first:
+            fields = dict(all_fields(layers[source]))
+        for value in params[name] if schema["type"] == "array" else [params[name]]:
+            if value not in fields:
+                raise FieldError(LACKS if source == first else OTHER_LACKS)
+            kind = tool_type(fields[value])
+            types = wanted.get("types")
+            if types and kind not in types and not (kind == "integer" and "number" in types):
+                raise FieldError("A field that the tool uses has the wrong type for it.")
+
+    output = manifest["output"]
+    keeps = output.get("keepsFieldsOf")
+    kept: tuple[Carried, ...] = ()
+    if keeps == first:
+        kept = before.fields
+    elif keeps in layers:
+        kept = tuple(Carried(n, t, next(columns)) for n, t in _fields(layers[keeps]))
+    made: list[Carried] = []
+    for item in output["fields"]:
+        _check_new(item["name"], [f.name for f in (*kept, *made)])
+        made.append(Carried(item["name"], TOOL_TYPES[item["type"]], next(columns)))
+    return Stage(
+        output["geometry"],
+        (*kept, *made),
+        step,
+        inputs=layers,
+        params=params,
+        new={item["name"]: item["type"] for item in output["fields"]},
+    )
 
 
 def _next_stage(before: Stage, step: Any, other: Source | None, columns: Any) -> Stage:
@@ -322,7 +579,7 @@ def _next_stage(before: Stage, step: Any, other: Source | None, columns: Any) ->
         case JoinStep():
             if not (step.take or step.stats):
                 raise FieldError("Add at least one field.")
-            uses = [Carried(n, t, f"o{i}") for i, (n, t) in enumerate(_all_fields(other), 1)]
+            uses = [Carried(n, t, f"o{i}") for i, (n, t) in enumerate(all_fields(other), 1)]
             by_name = {f.name: f for f in uses}
             taken = [f.name for f in fields]
             made: list[tuple[str, sql.Composable]] = []
@@ -369,7 +626,7 @@ def _next_stage(before: Stage, step: Any, other: Source | None, columns: Any) ->
     return replace(before, step=step, source=other, uses=(), made=())
 
 
-def _all_fields(source: Source) -> list[tuple[str, str]]:
+def all_fields(source: Source) -> list[tuple[str, str]]:
     """(name, type in a result) of what a recipe may name. ``karta_fid`` is Karta's own
     number, never a field; a registered table's key is one."""
     return [
@@ -471,17 +728,12 @@ def read_sql(stage: Stage, limit: int) -> sql.Composable:
     Rows without a geometry are left out, invalid shapes repaired after they are in WGS84.
     """
     source = stage.source
-    fields = stage.fields if stage.step is None else stage.uses
+    fields = stage.uses if isinstance(stage.step, _Other) else stage.fields
     geom = _col("t", source.geometry_column)
     if re.search("curve|surface|geometry", source.geometry_type, re.I):
         geom = sql.SQL("ST_CurveToLine({})").format(geom)
     if source.srid != 4326:
         geom = sql.SQL("ST_Transform({}, 4326)").format(geom)
-    # "structure" keeps an area whose parts overlap; the default would make holes of them.
-    repaired = sql.SQL("ST_MakeValid(r.geom, 'method=structure keepcollapsed=false')")
-    dimension = FAMILY_DIMENSION.get(geometry_family(source.geometry_type))
-    if dimension is not None:
-        repaired = sql.SQL("ST_CollectionExtract({}, {})").format(repaired, sql.Literal(dimension))
     key = _col("t", source.key)
     number = "{}::bigint" if source.numbered else "row_number() OVER (ORDER BY {})"
     columns = [
@@ -493,8 +745,34 @@ def read_sql(stage: Stage, limit: int) -> sql.Composable:
         for f in fields
     ]
     conditions = [sql.SQL("NOT ST_IsEmpty(g.geom)")]
-    if stage.step is not None and stage.step.where is not None:
+    if isinstance(stage.step, _Other) and stage.step.where is not None:
         conditions.append(_where(stage.step, source))
+    return _read(
+        fid=sql.SQL(number).format(key),
+        columns=columns,
+        table=sql.Identifier(source.schema, source.table),
+        geom=geom,
+        family=geometry_family(source.geometry_type),
+        conditions=conditions,
+        limit=limit,
+    )
+
+
+def _read(
+    *,
+    fid: sql.Composable,
+    columns: Iterable[sql.Composable],
+    table: sql.Identifier,
+    geom: sql.Composable,
+    family: str,
+    conditions: Iterable[sql.Composable],
+    limit: int,
+) -> sql.Composable:
+    # "structure" keeps an area whose parts overlap; the default would make holes of them.
+    repaired = sql.SQL("ST_MakeValid(r.geom, 'method=structure keepcollapsed=false')")
+    dimension = FAMILY_DIMENSION.get(family)
+    if dimension is not None:
+        repaired = sql.SQL("ST_CollectionExtract({}, {})").format(repaired, sql.Literal(dimension))
     # OFFSET 0 keeps the planner from computing a shape again wherever it is used.
     return sql.SQL(
         "SELECT {fid} AS fid, g.geom, NOT v.valid AS repaired{columns} FROM {table} t "
@@ -503,13 +781,157 @@ def read_sql(stage: Stage, limit: int) -> sql.Composable:
         "CROSS JOIN LATERAL (SELECT CASE WHEN v.valid THEN r.geom ELSE {repaired} END AS geom "
         "OFFSET 0) g WHERE {where} LIMIT {limit}"
     ).format(
-        fid=sql.SQL(number).format(key),
+        fid=fid,
         columns=sql.Composed([sql.SQL(", ") + c for c in columns]),
-        table=sql.Identifier(source.schema, source.table),
+        table=table,
         geom=geom,
         repaired=repaired,
         where=sql.SQL(" AND ").join(conditions),
         limit=sql.Literal(limit),
+    )
+
+
+# --- Between a table and a file ---
+
+
+BAND = "band"
+"""The field with the number of an area's band: 1 below the first level, 2 from there on."""
+
+
+def loaded_sql(
+    stage: Stage, table: sql.Identifier, limit: int, levels: Sequence[float] | None = None
+) -> sql.Composable:
+    """What ``contours`` or a custom tool made, from the table its file was loaded into: there
+    the fields have the names of their columns here already. ``levels``: for contours as
+    areas, whose file has the number of the band only."""
+    values = {f.column: _loaded(f, f.name not in stage.new) for f in stage.fields}
+    if levels is not None:
+        # Outside an array there is null: no limit.
+        limits = sql.SQL("(ARRAY[{}]::double precision[])").format(_list(map(_number, levels)))
+        low, high = (f.column for f in stage.fields)
+        band = _col("t", BAND)
+        values = {
+            low: sql.SQL("{}[{}::integer - 1]").format(limits, band),
+            high: sql.SQL("{}[{}::integer]").format(limits, band),
+        }
+    return _read(
+        fid=_col("t", FID_COLUMN),
+        columns=[sql.SQL("{} AS {}").format(v, sql.Identifier(c)) for c, v in values.items()],
+        table=table,
+        geom=sql.SQL("ST_CurveToLine(t.geom)"),
+        family=str(stage.family),
+        conditions=[sql.SQL("NOT ST_IsEmpty(g.geom)")],
+        limit=limit,
+    )
+
+
+# As format_type writes a type: maybe a schema, a name, a length, and [] for a list.
+_ANY_TYPE = re.compile(
+    r'((?:[a-z_][a-z0-9_]*|"[^"]+")\.)?([a-z_][a-z0-9_ ]*|"[^"]+")(\(\d+(,-?\d+)?\))?[a-z ]*(\[\])?'
+)
+
+
+def _loaded(field: Carried, kept: bool) -> sql.Composable:
+    """A field out of a file, in the type it has in the recipe."""
+    column = _col("t", field.column)
+    if not kept:
+        return sql.SQL("{}::{}").format(column, _type_sql(field.type))
+    if not _ANY_TYPE.fullmatch(field.type):
+        raise RecipeError("A tool can't hand on a field of this type.")  # pragma: no cover
+    if attribute_kind(field.type) == "timestamp":
+        column = sql.SQL("({} AT TIME ZONE 'UTC')").format(column)
+    return sql.SQL("{}::{}").format(column, sql.SQL(field.type))  # type: ignore[arg-type]
+
+
+def file_fields(stage: Stage) -> dict[str, str]:
+    """The fields that the file of a stage must have, name to a tool's word for the type."""
+    if isinstance(stage.step, ContoursStep):
+        areas = stage.step.as_ == "areas"
+        return {BAND: "number"} if areas else {f.name: "number" for f in stage.fields}
+    return {f.name: stage.new.get(f.name) or tool_type(f.type) or "text" for f in stage.fields}
+
+
+def file_sql(
+    table: sql.Identifier, fields: Sequence[Carried], names: Sequence[str]
+) -> sql.Composable:
+    """A working table for a tool: its fields by their own names, in types a file can hold.
+    ``names`` are those of the number and the shape."""
+    taken: list[str] = list(names)
+    columns: list[sql.Composable] = []
+    for item in fields:
+        if name_taken(item.name, taken):
+            raise RecipeError(
+                "A layer has two fields whose names differ only in capital letters, or one with "
+                "a name of Karta's own. A tool can't read that."
+            )
+        taken.append(item.name)
+        kind, column = tool_type(item.type), _col("f", item.column)
+        if attribute_kind(item.type) == "timestamp":
+            column = sql.SQL("({} AT TIME ZONE 'UTC')").format(column)
+        columns.append(
+            sql.SQL(", {}::{} AS {}").format(
+                column,
+                sql.SQL(TOOL_TYPES[kind or "text"]),  # type: ignore[arg-type]
+                sql.Identifier(item.name),
+            )
+        )
+    return sql.SQL("SELECT f.fid AS {}, f.geom AS {}{} FROM {} f ORDER BY f.fid").format(
+        *(sql.Identifier(name) for name in names), sql.Composed(columns), table
+    )
+
+
+def wrong_shapes_sql(stage: Stage, table: sql.Identifier) -> sql.Composable:
+    """Whether a loaded table has a shape of another family, or one off the map."""
+    family = {"point": "POINT", "line": "LINESTRING", "polygon": "POLYGON"}[str(stage.family)]
+    return sql.SQL(
+        "SELECT coalesce(bool_or(GeometryType(ST_CurveToLine(t.geom)) NOT IN ({one}, {many})), "
+        "false) AS family, coalesce(bool_or(NOT ST_Force2D(t.geom) @ "
+        "ST_MakeEnvelope(-181, -90.001, 181, 90.001, 4326)), false) AS place "
+        "FROM {table} t WHERE NOT ST_IsEmpty(t.geom)"
+    ).format(one=sql.Literal(family), many=sql.Literal(f"MULTI{family}"), table=table)
+
+
+ZONE_STEP = 0.05
+"""Degrees. As for buffers: a longer edge is straight on the map, not in the raster's system."""
+
+
+def zones_sql(
+    table: sql.Identifier,
+    bounds: Sequence[float],
+    without: sql.Identifier | None = None,
+) -> sql.Composable:
+    """The areas near a raster, cut at ``bounds``: far from it, its coordinate system may not
+    work. ``without``: only the areas that this table of numbers has none for."""
+    return sql.SQL(
+        "SELECT z.fid AS zone, z.geom FROM (SELECT f.fid, ST_CollectionExtract(ST_ClipByBox2D("
+        "ST_Segmentize(f.geom, {}), b.geom), 3) AS geom FROM {} f, "
+        "(SELECT ST_MakeEnvelope({}, 4326) AS geom) b WHERE f.geom && b.geom{}) z "
+        "WHERE NOT ST_IsEmpty(z.geom) ORDER BY z.fid"
+    ).format(
+        _number(ZONE_STEP),
+        table,
+        _list(_number(b) for b in bounds),
+        sql.SQL("")
+        if without is None
+        else sql.SQL(" AND NOT EXISTS (SELECT 1 FROM {} s WHERE s.fid = f.fid)").format(without),
+    )
+
+
+def zonal_sql(before: Stage, stage: Stage, table: sql.Identifier, stats: sql.Identifier) -> Any:
+    """Every area with its numbers; null where there are none."""
+    new = [f for f in stage.fields if f not in before.fields]
+    return sql.SQL("SELECT f.fid, f.geom{}{} FROM {} f LEFT JOIN {} s USING (fid)").format(
+        _carry("f", before.fields),
+        sql.Composed(
+            [
+                sql.SQL(", s.{} AS {}").format(
+                    sql.Identifier(f"s_{stat.op}"), sql.Identifier(f.column)
+                )
+                for stat, f in zip(stage.step.stats, new, strict=True)
+            ]
+        ),
+        table,
+        stats,
     )
 
 

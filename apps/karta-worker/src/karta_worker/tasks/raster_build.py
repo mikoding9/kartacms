@@ -142,6 +142,35 @@ class Source:
     size: int
 
 
+def open_upload(storage: Storage, key: str, filename: str, size: int) -> Source:
+    """What GDAL opens for an uploaded raster, alone or in a zip, and with which driver."""
+    remote = storage.vsis3_path(key)
+    base = gdal.hardened_read_config(storage, remote)
+    if filename.lower().endswith(".zip"):
+        try:
+            members = list_zip(storage, key)
+        except IngestError as e:
+            raise RasterError(str(e)) from e
+        member = raster.zip_raster([m.filename for m in members])
+        unzipped = sum(m.file_size for m in members)
+        if unzipped > MAX_UNZIPPED_BYTES:
+            raise RasterError(UNPACKS_TOO_LARGE)
+        return Source(
+            path=f"/vsizip/{remote}/{member}",
+            driver=raster.input_driver(member),
+            config=raster.read_config(base, zipped=True),
+            name=member.rsplit("/", 1)[-1],
+            size=max(size, unzipped),
+        )
+    return Source(
+        path=remote,
+        driver=raster.input_driver(filename),
+        config=raster.read_config(base, zipped=False),
+        name=filename,
+        size=size,
+    )
+
+
 class _Build(JobRun):
     name = TASK_NAME
     error = RasterError
@@ -219,7 +248,9 @@ class _Build(JobRun):
         layer = self._layer() if self.reprocess else None
         upload = self._upload()
         self.filename = str(upload["filename"])
-        source = self._open(str(upload["storage_key"]), int(upload["size"]))
+        source = open_upload(
+            self.deps.storage, str(upload["storage_key"]), self.filename, int(upload["size"])
+        )
         self._check_disk(tmp, source.size)
         self.check_stop()
 
@@ -361,34 +392,6 @@ class _Build(JobRun):
         # Before the claim: were its answer lost, the upload would stay `processing`.
         self.claimed = True
         return uploads.claim(self, self.upload_id)
-
-    def _open(self, key: str, size: int) -> Source:
-        storage = self.deps.storage
-        remote = storage.vsis3_path(key)
-        base = gdal.hardened_read_config(storage, remote)
-        if self.filename.lower().endswith(".zip"):
-            try:
-                members = list_zip(storage, key)
-            except IngestError as e:
-                raise RasterError(str(e)) from e
-            member = raster.zip_raster([m.filename for m in members])
-            unzipped = sum(m.file_size for m in members)
-            if unzipped > MAX_UNZIPPED_BYTES:
-                raise RasterError(UNPACKS_TOO_LARGE)
-            return Source(
-                path=f"/vsizip/{remote}/{member}",
-                driver=raster.input_driver(member),
-                config=raster.read_config(base, zipped=True),
-                name=member.rsplit("/", 1)[-1],
-                size=max(size, unzipped),
-            )
-        return Source(
-            path=remote,
-            driver=raster.input_driver(self.filename),
-            config=raster.read_config(base, zipped=False),
-            name=self.filename,
-            size=size,
-        )
 
     def _check_disk(self, tmp: Path, size: int) -> None:
         free = shutil.disk_usage(tmp).free
@@ -829,6 +832,7 @@ __all__ = [
     "TASK_NAME",
     "RasterDeps",
     "cog_key",
+    "open_upload",
     "register",
     "run",
     "tile_format",

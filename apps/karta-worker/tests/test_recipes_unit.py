@@ -7,12 +7,23 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import fake_tools
 import psycopg
 import pytest
 from psycopg import sql
 
 from karta_worker import loads
-from karta_worker.recipes import Plan, RecipeError, Source, plan, read_recipe, read_sql, step_sql
+from karta_worker.recipe_raster import edges, height_unit, max_pixels_from_env, slope_system
+from karta_worker.recipes import (
+    Plan,
+    RasterLayer,
+    RecipeError,
+    Source,
+    plan,
+    read_recipe,
+    read_sql,
+    step_sql,
+)
 from karta_worker.slots import heavy_slot_cost
 from karta_worker.tasks import recipe_run
 
@@ -71,6 +82,105 @@ def test_the_shared_cases(case: dict[str, Any]) -> None:
     else:
         assert refusal.value.step == step
         assert message.startswith(f"Step {step} ({case['recipe']['steps'][step - 1]['tool']}): ")
+
+
+# --- Rasters and custom tools (D-255, D-256) ---
+
+MORE = json.loads(FIXTURES.with_name("raster_and_tools.json").read_text(encoding="utf-8"))
+
+
+def test_the_shared_cases_have_names_of_their_own() -> None:
+    assert len({c["name"] for c in MORE["cases"]}) == len(MORE["cases"])
+
+
+@pytest.mark.parametrize("case", MORE["cases"], ids=lambda c: c["name"])
+def test_the_shared_cases_with_rasters_and_tools(
+    case: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_tools.install(monkeypatch, MORE["tools"], lambda *_: None)
+    ids = {name: str(uuid.uuid5(uuid.NAMESPACE_URL, name)) for name in MORE["layers"]}
+    monkeypatch.setattr(f"{__name__}.IDS", ids)
+    recipe = read_recipe(with_ids(case["recipe"]))
+    used = recipe.layers()
+    pictures = [ids[n] for n, layer in MORE["layers"].items() if layer.get("refused")]
+    names = [s["name"] for s in case["recipe"]["steps"] if s["tool"] == "custom"]
+    if any(p in used for p in pictures) or any(n not in MORE["tools"] for n in names):
+        # Refused by the run itself, before there is a plan (test_recipe_raster_integration.py).
+        assert case["refused"] in (0, 1)
+        return
+    layers = {ids[n]: made_layer(ids[n], n, layer) for n, layer in MORE["layers"].items()}
+    if "refused" in case:
+        with pytest.raises(RecipeError) as refusal:
+            plan(recipe, layers, MORE["tools"])
+        assert (refusal.value.step or 0) == case["refused"]
+        return
+    assert case["steps"] == [
+        {
+            "kind": "raster" if s.family is None else "vector",
+            "geometryFamily": s.family,
+            "fields": [{"name": f.name, "type": f.type} for f in s.fields],
+        }
+        for s in plan(recipe, layers, MORE["tools"]).stages
+    ]
+
+
+def made_layer(layer_id: str, name: str, layer: dict[str, Any]) -> Source | RasterLayer:
+    if layer["kind"] == "raster":
+        return RasterLayer(layer_id, "k", "f.tif", 1, categorical=layer.get("categorical", False))
+    return Source(
+        id=layer_id,
+        schema="public",
+        table=name,
+        geometry_column="shape",
+        geometry_type=layer["geometry_type"],
+        srid=3857,
+        key="karta_fid",
+        attributes=layer["attributes"],
+    )
+
+
+def test_every_layer_of_a_tool_counts() -> None:
+    ids = [str(uuid.uuid4()) for _ in range(4)]
+    recipe = {
+        "version": 1,
+        "source": ids[0],
+        "steps": [
+            {"tool": "zonal", "layer": ids[1], "measure": "value", "stats": [STAT]},
+            {"tool": "custom", "name": "t", "inputs": {"a": ids[2], "b": ids[3]}, "params": {}},
+        ],
+    }
+    assert read_recipe(recipe).layers() == ids
+
+
+STAT = {"op": "mean", "as": "m"}
+
+
+def test_levels_enclose_the_values() -> None:
+    assert edges(10, 0, 25) == [0, 10, 20, 30]
+    assert edges(10, 3, 20) == [0, 10, 20, 30]  # 20 itself lies in the last area
+    assert edges(10, -5, -5) == [-10, 0]
+    assert edges(0.1, 0.25, 0.35) == [0.2, 0.3, 0.4]
+    assert len(edges(1, 0.5, 200.5)) == 202  # 200 levels are among the values
+    with pytest.raises(RecipeError, match="gives 201 levels here, and at most 200"):
+        edges(1, 0.5, 201.5)
+    with pytest.raises(RecipeError, match="levels here"):
+        edges(1e-300, 0, 8000)
+
+
+def test_the_units_of_heights() -> None:
+    assert (height_unit("m"), height_unit(" Metre "), height_unit("ft")) == (1, 1, 0.3048)
+    assert height_unit("") is height_unit("degC") is None
+
+
+def test_the_system_for_a_slope_is_centred() -> None:
+    assert slope_system([10, 50, 12, 54]).startswith("+proj=laea +lat_0=52.000000 +lon_0=11.000000")
+
+
+def test_the_most_pixels() -> None:
+    assert max_pixels_from_env({}) > 1_000_000
+    assert max_pixels_from_env({"KARTA_RECIPE_MAX_PIXELS": "5"}) == 5
+    with pytest.raises(ValueError, match="KARTA_RECIPE_MAX_PIXELS"):
+        max_pixels_from_env({"KARTA_RECIPE_MAX_PIXELS": "0"})
 
 
 REFUSED = [c for c in SHARED["cases"] if c.get("refused")]
