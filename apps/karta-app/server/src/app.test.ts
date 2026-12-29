@@ -347,6 +347,22 @@ describe("createApp: the body limit", () => {
   });
 });
 
+describe("createApp: what AI agents ask for (D-244)", () => {
+  const paths = ["/llms.txt", "/api/agents/guide.md", "/api/agents/openapi.json"];
+
+  it("is there without a sign-in or a built SPA, where the panel is served", async () => {
+    const app = make({ serverRole: parseServerRoles("api") });
+    for (const path of paths) expect(await status(app, path), path).toBe(200);
+    const text = await (await app.request("/llms.txt")).text();
+    expect(text).toContain("http://localhost:5173/api/agents/guide.md");
+  });
+
+  it("is not there on a replica without the api role", async () => {
+    const app = make({ serverRole: parseServerRoles("tiles") });
+    for (const path of paths) expect(await status(app, path), path).toBe(404);
+  });
+});
+
 describe("createApp: the background role (D-185)", () => {
   it("answers only health, also beside tiles", async () => {
     const app = make({ serverRole: parseServerRoles("background"), webDist: "/nowhere" });

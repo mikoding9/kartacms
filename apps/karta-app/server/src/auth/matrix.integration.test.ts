@@ -320,6 +320,8 @@ const ROUTES = API_GROUP.routes.filter((r) => r.operationId !== "metrics");
 const PUBLIC: Record<string, number> = {
   apiHealth: 200,
   apiOpenApi: 200,
+  getAgentGuide: 200,
+  getAgentOpenApi: 200,
   // better-auth answers these; a stand-in does here.
   signIn: 200,
   signInSso: 200,
@@ -1158,7 +1160,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
               ? {}
               : { body: JSON.stringify(PUBLIC_BODIES[route.operationId] ?? {}) }),
           });
-          const open = ["/health", "/openapi.json"].includes(route.path);
+          const open = /^\/(health|openapi\.json|agents\/.+)$/.test(route.path);
           expect(res.status).toBe(open ? 200 : 403);
           if (!open) expect(await res.json()).toMatchObject({ error: "key_not_allowed" });
           return;

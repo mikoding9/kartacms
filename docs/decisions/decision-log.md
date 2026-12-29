@@ -1059,6 +1059,7 @@ Reason: lists without pictures look empty, and a browser that has just drawn the
 
 <a id="d-124"></a>
 **D-124. Search engines get titles, descriptions and preview tags from the server, plus `robots.txt` and `sitemap.xml` at the root. Extends [D-053](#d-053).**
+*Partly superseded by [D-244](#d-244): `/llms.txt` is a third root file.*
 - **Tags:** when `karta-app` serves the viewer page for `/explore`, `/explore/layers/{slug}` or `/m/{slug}`, it fills in `<title>`, `<meta name="description">`, Open Graph and Twitter card tags (with the thumbnail's absolute URL), and a canonical link, from the item's title and description, escaped. A public map's tags are filled in even when the catalogue is off, for link previews; pages are `noindex` unless the catalogue is on. A private or unknown item gets the generic page, always `noindex`.
 - **Root files:** `/robots.txt` and `/sitemap.xml` are served by the roles that serve the SPA (`api`, `all`), mounted before the SPA fallback. With the catalogue on, robots allows `/explore` and `/m/`, plus what those pages load (`/assets/`, `/pub/catalogue`, `/pub/thumbnails/`), and names the sitemap, which lists `/explore`, each public layer's page and each public map's viewer with its last change; off, robots disallows everything and the sitemap is empty. They are the only routes outside the three prefixes besides the SPA's own pages.
 - The text uses `PRODUCT_NAME` where a search engine reader needs it (D-114).
@@ -2684,6 +2685,18 @@ Reason: on a slow phone the data waited for MapLibre to load before it was even 
 - **Not in Karta:** `karta-app` and `karta-worker` have no analytics, and the Content Security Policy ([D-182](#d-182)) blocks a script that a proxy adds.
 
 Reason: the owner wants to know if people find the website, and which pages they read.
+
+<a id="d-244"></a>
+**D-244. Every instance tells an AI agent how to make a map. Partly supersedes [D-124](#d-124).**
+
+- **People bring their own agent.** Karta calls no AI service and sends nothing to one.
+- **`/llms.txt` is the third root file** ([llmstxt.org](https://llmstxt.org)), beside `/robots.txt` and `/sitemap.xml`: an agent that has only the address looks there. It is served with the SPA, by the `api` role. It says what Karta is, this instance's version and address, and links to the two below.
+- **The guide:** `GET /api/agents/guide.md`, at most about 3,000 words, with three complete examples on the sample data ([D-219](#d-219)). It is one file, `apps/karta-app/server/guide/agent-guide.md`: the server serves it, and the website shows it through a link. A server test takes the examples out of the page and runs them.
+- **The short API description:** `GET /api/agents/openapi.json`, only the stable operations that make a map ([D-220](#d-220)), under 100 KB. It is built from the same route descriptions as the full one, and a schema that is there twice is named once.
+- **Open, and the same for everyone:** none of the three needs a sign-in, reads the database or says what the instance holds. The version was public already, in `/api/health`.
+- **A person publishes.** A key still makes nothing public ([D-172](#d-172)), and the guide says so.
+
+Reason: in our test of 0.10.1 an agent could make a map with a key, but learned the format of a style and of a page by trial, and the full description of the API is too long for it to read.
 
 <a id="d-246"></a>
 **D-246. Only a job's latest attempt writes to it. Refines [D-155](#d-155) and [D-100](#d-100).**
