@@ -74,8 +74,8 @@ importers:
         specifier: ^6.3.1
         version: 6.3.1
       nodemailer:
-        specifier: ^11.4.0
-        version: 11.4.0
+        specifier: ^11.4.1
+        version: 11.4.1
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -207,11 +207,11 @@ importers:
         specifier: ^2.5.1
         version: 2.5.1(react@19.3.1)
       terra-draw:
-        specifier: ^1.42.0
-        version: 1.42.0
+        specifier: ^1.42.1
+        version: 1.42.1
       terra-draw-maplibre-gl-adapter:
         specifier: ^1.5.0
-        version: 1.5.0(maplibre-gl@6.23.1(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(terra-draw@1.42.0)
+        version: 1.5.0(maplibre-gl@6.23.1(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(terra-draw@1.42.1)
       wouter:
         specifier: ^3.13.0
         version: 3.13.0(react@19.3.1)
@@ -3902,8 +3902,8 @@ packages:
   node-mock-http@1.0.5:
     resolution: {integrity: sha512-KQyt/wLjG3TAc7DOUhpqWzgd4ERxR80JOlTK5VE5R1S12IaPVN5qkj4klBce9HPG1Njuup4Sb5bljaT34lIyjw==}
 
-  nodemailer@11.4.0:
-    resolution: {integrity: sha512-QBKGdTjfrPZQaqVYiq8fORsH4/kDb3gSoYtARkD0RPTP51OXm1eZdWW1lBapbTpHWq5vQrrL7vj60O3fYZzUSw==}
+  nodemailer@11.4.1:
+    resolution: {integrity: sha512-Vfj6SpGMgdMBoWm9YD3Z90aNNc8Aln5fUYFeaBebKzcAsgTJ1oBqqW/QqtQOHVbBlyMkl+6W/1ms2B7tz7K+zg==}
     engines: {node: '>=20.0.0'}
 
   normalize-path@3.0.0:
@@ -4417,8 +4417,8 @@ packages:
       maplibre-gl: '>=4'
       terra-draw: ^1.0.0
 
-  terra-draw@1.42.0:
-    resolution: {integrity: sha512-NYPc3z90v5R+vySAFOl/5WhL1xx0VubKgEFyeQ7Vr48kLVEYiVliEgePZWjZSeolGAsRsyLLDhDU9FvB/J23gw==}
+  terra-draw@1.42.1:
+    resolution: {integrity: sha512-FmmkWeNBOHBR4msXx49IFz0e533urma5Gc7359Pg1LognPZM5xCKHTbz3aaJcmVGNn6qu4FvdlHwBGIuhZtYZg==}
 
   tiny-inflate@1.0.3:
     resolution: {integrity: sha512-pkY1fj1cKHb2seWDy0B16HeWyczlJA9/WW3u3c4z/NiWDsO3DOU5D7nhTLE9CF0yXv/QZFY7sEJmj24dK+Rrqw==}
@@ -8671,7 +8671,7 @@ snapshots:
 
   node-mock-http@1.0.5: {}
 
-  nodemailer@11.4.0: {}
+  nodemailer@11.4.1: {}
 
   normalize-path@3.0.0: {}
 
@@ -9295,12 +9295,12 @@ snapshots:
 
   tapable@2.3.6: {}
 
-  terra-draw-maplibre-gl-adapter@1.5.0(maplibre-gl@6.23.1(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(terra-draw@1.42.0):
+  terra-draw-maplibre-gl-adapter@1.5.0(maplibre-gl@6.23.1(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(terra-draw@1.42.1):
     dependencies:
       maplibre-gl: 6.23.1(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
-      terra-draw: 1.42.0
+      terra-draw: 1.42.1
 
-  terra-draw@1.42.0: {}
+  terra-draw@1.42.1: {}
 
   tiny-inflate@1.0.3: {}
 
