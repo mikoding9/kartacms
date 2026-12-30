@@ -3011,7 +3011,7 @@ Reason: people open a CSV without a second thought, and changing a few values vi
 
 **Not done, and why:**
 - **Its names with our upload.** Then it would not be the standard, and nobody's software would fit.
-- **Version 2.0.** It is a draft. What differs in what we use: outputs are asked for at an address each, which `karta_tool.py` has already.
+- **Version 2.0.** It is a draft, and differs in how a request asks for its outputs.
 - **A setting for the address in a link.** Nobody needs it yet, and it would open a port to more than the tool's own network.
 
 Reason: a protocol of our own has to be explained, kept and changed by us alone. This one is published, has software in several languages, and is what Karta will speak when other software runs its tools.
