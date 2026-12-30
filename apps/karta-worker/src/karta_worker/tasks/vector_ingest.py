@@ -292,7 +292,10 @@ def promote_to_multi(geometry_type: str) -> bool:
 
 
 def generic_geometry(geometry_type: str) -> bool:
-    """A type that names no family (``Unknown (any)``, ``Geometry``): a CSV's WKT column."""
+    """A type that names no family (``Unknown (any)``, ``Geometry``).
+
+    A CSV's WKT column has it, and a GeoJSON file with both polygons and multipolygons.
+    """
     return re.search(r"point|line|polygon", geometry_type, re.I) is None
 
 
@@ -476,6 +479,8 @@ class _Ingest(TableRun):
         self.filename = ""
         self.key = ""
         self.tmp: Path | None = None
+        self.keeps_mixed = False
+        """New data for a layer of mixed geometries: its styles draw any, so it stays so."""
         self.comment = table_comment(self.upload_id, self.job_id)
 
     def release(self, conn: psycopg.Connection, message: str) -> None:
@@ -485,7 +490,8 @@ class _Ingest(TableRun):
         self.tmp = tmp
         if self.layer_id is not None:
             with self.db.connect() as conn:
-                self._check_layer(self._read_layer(conn, self.layer_id))
+                layer = self._check_layer(self._read_layer(conn, self.layer_id))
+            self.keeps_mixed = generic_geometry(layer["geometry_type"] or "")
         upload = uploads.claim(self, self.upload_id)
         self.filename = str(upload["filename"])
         key = self.key = str(upload["storage_key"])
@@ -755,8 +761,8 @@ class _Ingest(TableRun):
             with self.db.connect(load=True) as conn:
                 if plan.driver == "CSV":
                     self._drop_rows_without_geometry(conn, plan)
-                    if generic_geometry(plan.geometry_type):
-                        self._narrow_geometry(conn, plan)
+                if generic_geometry(plan.geometry_type) and not self.keeps_mixed:
+                    self._narrow_geometry(conn, plan)
                 conn.execute(
                     sql.SQL("CREATE INDEX ON {} USING gist (geom)").format(
                         sql.Identifier(self.schema, plan.table)
@@ -784,26 +790,31 @@ class _Ingest(TableRun):
             )
 
     def _narrow_geometry(self, conn: psycopg.Connection, plan: LayerPlan) -> None:
-        """Give a CSV's WKT column the one type its rows have, so the layer is not mixed."""
+        """Give a column of any type the one type its rows have, so the layer is not mixed."""
         table = sql.Identifier(self.schema, plan.table)
         found = [
             r["t"]
             for r in conn.execute(
-                sql.SQL("SELECT DISTINCT GeometryType(geom) AS t FROM {}").format(table)
+                sql.SQL(
+                    "SELECT DISTINCT GeometryType(geom) AS t FROM {} WHERE geom IS NOT NULL"
+                ).format(table)
             ).fetchall()
         ]
         target = narrowed_type(found)
         if target is None:
             return
-        srid = conn.execute(
-            "SELECT postgis_typmod_srid(a.atttypmod) AS srid FROM pg_attribute a "
+        column = conn.execute(
+            "SELECT postgis_typmod_srid(a.atttypmod) AS srid, "
+            "postgis_typmod_type(a.atttypmod) AS type FROM pg_attribute a "
             "WHERE a.attrelid = to_regclass(%s) AND a.attname = 'geom'",
             (table.as_string(conn),),
-        ).fetchone()["srid"]
+        ).fetchone()
+        # Heights and measures stay: `GeometryZ` becomes `MultiPolygonZ`.
+        column_type = target + column["type"].removeprefix("Geometry")
         using = sql.SQL("geom") if target == "Point" else sql.SQL("ST_Multi(geom)")
         conn.execute(
             sql.SQL("ALTER TABLE {} ALTER COLUMN geom TYPE geometry({}, {}) USING {}").format(
-                table, sql.SQL(target), sql.Literal(int(srid)), using
+                table, sql.SQL(column_type), sql.Literal(int(column["srid"])), using
             )
         )
         plan.geometry_type = target
