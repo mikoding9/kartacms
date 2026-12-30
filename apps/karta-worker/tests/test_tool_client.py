@@ -403,6 +403,7 @@ def liar() -> Iterator[Callable[..., Liar]]:
 
 DONE = {"state": "done", "progress": 1, "message": ""}
 OK = b"HTTP/1.1 200 OK\r\n"
+CHUNKED = OK + b"Transfer-Encoding: chunked\r\n\r\n"
 
 
 def test_what_the_client_sends(liar: Callable[..., Liar], work: Work) -> None:
@@ -446,6 +447,9 @@ def test_what_the_client_sends(liar: Callable[..., Liar], work: Work) -> None:
         ("result", raw(OK + b"Content-Length: 99999999999\r\n\r\n", endless(b"\0")), "over 1 MB"),
         ("result", raw(OK + b"Content-Length: 5000\r\n\r\nSQLite"), "broke off"),
         ("result", raw(OK + b"Transfer-Encoding: chunked\r\n\r\n9\r\nSQL"), "broke off"),
+        ("result", raw(CHUNKED + b"-1\r\n", endless(b"\0" * 65536)), "broke off"),
+        ("result", raw(CHUNKED + b"-5\r\n", endless(b"\0" * 65536)), "broke off"),
+        ("state", raw(CHUNKED + b"-1\r\n", endless(b" " * 65536)), "doesn't answer"),
         ("result", hang, "doesn't answer"),
         ("result", says(409, {"error": "Not yet."}), "It says: Not yet"),
         ("start", says(409, {"error": "Missing."}), "It says: Missing"),
