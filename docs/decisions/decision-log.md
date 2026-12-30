@@ -2978,3 +2978,16 @@ Reason: where several installations share a database server or a disk, one of th
 - **Not in the MCP server.** Its upload tool passes the refusal on, with its message, `limit` and `used`. A tool of its own for the room left can follow when an agent needs it.
 
 Reason: a script that uploads should be able to learn the room left before it sends, for the person's limit and the installation's. Until now it could learn it only by provoking a refusal, which costs a request that fails and, for a large file, the time to prepare it.
+
+<a id="d-265"></a>
+**D-265. A CSV export carries no formulas. Extends [D-097](#d-097).**
+
+- **The hole:** a spreadsheet runs a cell that starts like a formula, also from a CSV. Any signed-in user may export a public layer ([D-099](#d-099)), so a value such as `=HYPERLINK(…)` in someone's layer reached the spreadsheet of a person who trusts Karta. An early tester found it. Nothing ran on the server, and nothing by looking at a map.
+- **The rule:** in a CSV, text that starts with `=`, `+`, `-` or `@`, also behind spaces, or with a control character such as a tab, gets an apostrophe in front. Column names too, because whoever uploads a file chooses them.
+- **What stays:** numbers, also those that are kept as text, such as `-12.50`, and a lone `-`. A phone number such as `+62 812` gets the apostrophe: it can't be told from a formula safely.
+- **Only in a CSV,** which the panel offers for spreadsheets. The other formats keep the text as it is, and GIS programs don't run it. A CSV that is loaded into Karta again keeps the apostrophes.
+- **Always, without a setting.** The person at risk is the one who opens the file, and they can't know what is in it.
+- **In the statement that reads the table,** so that a million rows need no second pass.
+- **Not covered:** a spreadsheet that splits the file at semicolons, as some languages of Excel do, can cut `a;=1+1` into two cells. Guarding that would mean changing text in the middle of values.
+
+Reason: people open a CSV without a second thought, and changing a few values visibly is better than running a stranger's formula.

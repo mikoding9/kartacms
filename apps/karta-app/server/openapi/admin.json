@@ -8958,7 +8958,7 @@
           "Exports"
         ],
         "summary": "Export a layer",
-        "description": "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filter, area and attributes asked for.\n\n- Any signed-in user may export a public layer; otherwise a team of theirs needs the export permission, and the file holds the rows those teams read (D-166).\n- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.\n- At most 3 of a user's exports may be unfinished at once.\n- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "description": "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filter, area and attributes asked for.\n\n- Any signed-in user may export a public layer; otherwise a team of theirs needs the export permission, and the file holds the rows those teams read (D-166).\n- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.\n- In a CSV, text that a spreadsheet could run as a formula gets an apostrophe in front, column names too (D-265). Every other format has the text as it is.\n- At most 3 of a user's exports may be unfinished at once.\n- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
         "x-stability-level": "stable",
         "parameters": [
           {

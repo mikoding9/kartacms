@@ -16,7 +16,11 @@ import { type FilterRule, type Filters, filterRule } from "../layers/filters.ts"
 export const FORMATS: { value: ExportFormat; label: string; help: string }[] = [
   { value: "gpkg", label: "GeoPackage", help: "One file for QGIS and most GIS tools." },
   { value: "geojson", label: "GeoJSON", help: "For web maps and scripts. Always WGS84." },
-  { value: "csv", label: "CSV", help: "For spreadsheets. Points as x and y, other shapes as WKT." },
+  {
+    value: "csv",
+    label: "CSV",
+    help: "For spreadsheets. Points as x and y, other shapes as WKT. Text that looks like a formula gets an apostrophe in front.",
+  },
   { value: "shapefile", label: "Shapefile", help: "For older GIS tools. A zip file." },
   { value: "flatgeobuf", label: "FlatGeobuf", help: "Fast to read and stream, for large data." },
   { value: "kml", label: "KML", help: "For Google Earth. Always WGS84." },

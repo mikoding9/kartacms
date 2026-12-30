@@ -351,6 +351,75 @@ def test_export_csv(env: Env) -> None:
     assert next(r for r in rows if r["id"] == "2")["geom"] == "LINESTRING (0 0,1 1)"
 
 
+# What a value becomes in a CSV (D-265): text that a spreadsheet would run gets an apostrophe.
+FORMULAS = {
+    "=1+1": "'=1+1",
+    '=HYPERLINK("http://example.invalid","open")': '\'=HYPERLINK("http://example.invalid","open")',
+    "@SUM(1,2)": "'@SUM(1,2)",
+    "+62 812": "'+62 812",
+    "-2+3": "'-2+3",
+    "  =1+1": "'  =1+1",
+    "\t=1+1": "'\t=1+1",
+    "\nx": "'\nx",
+    "-12.50": "-12.50",
+    "+5": "+5",
+    "-1e-3": "-1e-3",
+    "-": "-",
+    "a=b": "a=b",
+    "": "",
+    "Rue de l'Église": "Rue de l'Église",
+}
+
+
+def test_csv_carries_no_formulas(env: Env) -> None:
+    table = sql.Identifier(env.schema, "formulas")
+    env.q(
+        sql.SQL(
+            'CREATE TABLE {} (id integer PRIMARY KEY, name text, "=2+2" varchar(80), '
+            "depth integer, price numeric(10,2), tags text[], geom geometry(Point, 4326))"
+        ).format(table)
+    )
+    for i, value in enumerate(FORMULAS):
+        env.q(
+            sql.SQL(
+                "INSERT INTO {} VALUES (%s, %s, %s, -5, -12.5, '{{=1}}', "
+                "ST_SetSRID(ST_MakePoint(1, 2), 4326))"
+            ).format(table),
+            i,
+            value,
+            value,
+        )
+    env.q(sql.SQL("INSERT INTO {} (id) VALUES (99)").format(table))
+    env.q(sql.SQL("GRANT SELECT ON {} TO karta_worker").format(table))
+    attributes = [
+        {"name": "id", "type": "integer"},
+        {"name": "name", "type": "text"},
+        {"name": "=2+2", "type": "character varying(80)"},
+        {"name": "depth", "type": "integer"},
+        {"name": "price", "type": "numeric(10,2)"},
+        {"name": "tags", "type": "text[]"},
+    ]
+    layer = env.layer(source_table="formulas", srid=4326, attributes=json.dumps(attributes))
+
+    payload, key = env.export(layer, "csv")
+    env.run(payload)
+    text = env.storage.get(key).decode("utf-8")
+    rows = {int(r["id"]): r for r in csv.DictReader(io.StringIO(text, newline=""))}
+    assert set(rows[0]) == {"X", "Y", "id", "name", "'=2+2", "depth", "price", "tags"}
+    assert [rows[i]["name"] for i in range(len(FORMULAS))] == list(FORMULAS.values())
+    assert [rows[i]["'=2+2"] for i in range(len(FORMULAS))] == list(FORMULAS.values())
+    assert (rows[0]["depth"], rows[0]["price"], rows[0]["tags"]) == ("-5", "-12.50", "{=1}")
+    assert (rows[99]["name"], rows[99]["price"]) == ("", "")
+
+    # Every other format has the text as it is.
+    payload, key = env.export(layer, "geojson")
+    env.run(payload)
+    features = json.loads(env.storage.get(key))["features"]
+    found = {f["properties"]["id"]: f["properties"] for f in features}
+    assert [found[i]["name"] for i in range(len(FORMULAS))] == list(FORMULAS)
+    assert found[0]["=2+2"] == "=1+1"
+
+
 def test_shapefile_of_mixed_geometry_is_split(env: Env) -> None:
     layer = env.layer(mixed=True)
     payload, key = env.export(layer, "shapefile")

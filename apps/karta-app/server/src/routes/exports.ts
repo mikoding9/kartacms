@@ -307,6 +307,7 @@ export const exportDocs: RouteDoc[] = [
       "",
       "- Any signed-in user may export a public layer; otherwise a team of theirs needs the export permission, and the file holds the rows those teams read (D-166).",
       "- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.",
+      "- In a CSV, text that a spreadsheet could run as a formula gets an apostrophe in front, column names too (D-265). Every other format has the text as it is.",
       `- At most ${MAX_UNFINISHED_EXPORTS} of a user's exports may be unfinished at once.`,
       "- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.",
     ].join("\n"),
