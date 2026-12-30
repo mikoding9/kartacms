@@ -6,10 +6,16 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-30
+
+A storage limit for a whole installation, and database passwords off the command line.
+
 ### Upgrading from 0.13.0
 
-- New setting, optional: `KARTA_STORAGE_MAX_BYTES`. Take the new `deploy/compose/compose.app.yaml`, which passes it on. Without it nothing changes.
-- Upgrade `karta-app` and the worker together: the job that makes a layer from others has a new field.
+- **Upgrade `karta-app` and the worker together:** the job that makes a layer from others has a new field. There is no migration.
+- **Take the new files in `deploy/` and `scripts/`.** The fix for the passwords under Security is in them. If you run `scripts/db-setup.sh`: it now refuses two forms of `KARTA_DB_ADMIN_URL`, also named there.
+- New setting, optional: `KARTA_STORAGE_MAX_BYTES`. The new `deploy/compose/compose.app.yaml` passes it on. Without it nothing changes.
+- The bundled Hatchet Lite goes from 0.126.7 to 0.126.8. Tokens stay as they are.
 
 ### Added
 
@@ -19,6 +25,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Changed
 
 - The dashboard's **Storage used** figure for admins is now the Storage card, which says what each of its numbers is (D-263). `GET /api/stats`, an internal operation, no longer answers `storageBytes`.
+- Hatchet Lite 0.126.8 instead of 0.126.7.
 - Messages from the server and the worker write sizes under 1 KB as the panel does: `512 B`, not `512 bytes`.
 - **A personal API key can read how much storage is left** (D-264). `GET /api/me/storage` answers a key with its own person's figures, and the installation's where it has a limit. It answered `403 key_not_allowed` before. A script can so learn the room left before it sends a file.
 
@@ -835,7 +842,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/mikoding9/kartacms/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/mikoding9/kartacms/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/mikoding9/kartacms/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/mikoding9/kartacms/compare/v0.10.3...v0.11.0

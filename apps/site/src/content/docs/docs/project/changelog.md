@@ -5,6 +5,16 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.14.0
+
+30 December 2026. A storage limit for a whole installation.
+
+- **One limit for everyone together.** Whoever runs a Karta can set the most that it may store. When it is full, new files are refused with a clear message, and what is there stays.
+- **See what is used.** Admins get a Storage card on the dashboard, and the numbers are in the metrics too.
+- **Scripts can ask how much room is left** before they send a file, with an API key.
+- **Safer setup scripts.** They no longer show database passwords to other people who have a login on the same machine.
+- **Before you upgrade:** upgrade the app and the worker together, and take the new deploy files and scripts.
+
 ## 0.13.0
 
 30 December 2026. Layers from rasters, recipes to share, and custom tools.
