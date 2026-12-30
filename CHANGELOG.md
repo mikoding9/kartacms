@@ -6,6 +6,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Fixed
+
+- **A GeoJSON file that mixes areas of one part and of several is a layer of areas**, and the same for lines and points. It was taken as a layer of mixed shapes, which custom tools and some other places refuse. A layer loaded before stays as it is, also with new data: upload the file as a new layer to change it.
+
 ## [0.15.0] - 2026-12-30
 
 Custom tools speak a published standard, and a map leads back to where you were.

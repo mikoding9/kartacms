@@ -1694,6 +1694,76 @@ def test_csv_with_wkt(env: Env) -> None:
     assert_table_shape(env, result["tables"][0], "Geometry", 4326)
 
 
+SQUARE = [[[106.8, -6.2], [106.9, -6.2], [106.9, -6.1], [106.8, -6.2]]]
+SQUARE_Z = [[[*p, 5.0] for p in SQUARE[0]]]
+
+
+@pytest.mark.parametrize(
+    ("geometries", "type_"),
+    [
+        (
+            [
+                {"type": "Polygon", "coordinates": SQUARE},
+                {"type": "MultiPolygon", "coordinates": [SQUARE]},
+                None,
+            ],
+            "MultiPolygon",
+        ),
+        (
+            [
+                {"type": "LineString", "coordinates": SQUARE[0]},
+                {"type": "MultiLineString", "coordinates": SQUARE},
+            ],
+            "MultiLineString",
+        ),
+        (
+            [
+                {"type": "Point", "coordinates": [106.8, -6.2]},
+                {"type": "Polygon", "coordinates": SQUARE},
+            ],
+            "Geometry",
+        ),
+    ],
+)
+def test_single_and_multi_parts_are_one_kind(
+    env: Env, geometries: list[dict[str, Any] | None], type_: str
+) -> None:
+    data = geojson([({"n": n}, g) for n, g in enumerate(geometries)])
+    upload_id, _job, result = load_file(env, data, "parts.geojson")
+    (table,) = result["tables"]
+    assert_table_shape(env, table, type_, 4326)
+    assert len(rows(env, table)) == len(geometries)
+    (layer,) = layer_rows(env, upload_id)
+    styles = {"MultiPolygon": "polygon", "MultiLineString": "line"}
+    assert layer["style"] == load_starting_styles()[styles.get(type_, "geometry")]
+
+
+def test_one_kind_keeps_its_heights(env: Env, tmp_path: Path) -> None:
+    shapes = [("Polygon", SQUARE_Z), ("MultiPolygon", [SQUARE_Z])]
+    (tmp_path / "in.geojson").write_bytes(
+        geojson([({}, {"type": t, "coordinates": c}) for t, c in shapes])
+    )
+    made = tmp_path / "heights.gpkg"
+    subprocess.run(  # noqa: S603
+        ["ogr2ogr", str(made), str(tmp_path / "in.geojson"), "-nlt", "GEOMETRYZ"],  # noqa: S607
+        check=True,
+    )
+    _upload, _job, result = load_file(env, made.read_bytes(), "heights.gpkg")
+    assert_table_shape(env, result["tables"][0], "MultiPolygonZ", 4326)
+
+
+def test_a_mixed_layer_takes_new_data_of_any_kind(env: Env) -> None:
+    square = {"type": "Polygon", "coordinates": SQUARE}
+    spot = {"type": "Point", "coordinates": [106.8, -6.2]}
+    _upload, _job, first = load_file(env, geojson([({}, square), ({}, spot)]), "any.geojson")
+    layer_id = first["layer_ids"][0]
+    parts = {"type": "MultiPolygon", "coordinates": [SQUARE]}
+    for shapes in ([square, parts], [square, spot]):
+        other = env.upload_data(geojson([({}, g) for g in shapes]), "any.geojson")
+        _job, result = env.replace(layer_id, other)
+        assert_table_shape(env, result["tables"][0], "Geometry", 4326)
+
+
 def test_csv_without_coordinate_columns_is_refused(env: Env) -> None:
     upload_id, job_id = load_fails(env, b"name,city\nMonas,Jakarta\n", "names.csv")
     error = assert_failed(env, upload_id, job_id)
