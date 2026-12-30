@@ -426,6 +426,10 @@ const about = {
           <ButtonLink href={links.getStarted} icon="laptop">Start on your computer</ButtonLink>
           <ButtonLink href={links.requirements} variant="secondary">See the requirements</ButtonLink>
         </div>
+        <p class="cloud">
+          Don't want to run a server? Karta Cloud, our managed hosting, is coming soon.{" "}
+          <a href={links.cloud}>Request early access</a>
+        </p>
         {/* The start step of the quick start, tested with that page. Keep them the same. */}
         <pre class="terminal"><code>{START}</code></pre>
       </div>
@@ -798,6 +802,14 @@ const about = {
   }
 
   /* Run it on your own server */
+  .cloud {
+    margin-top: 20px;
+    color: var(--karta-color-text-secondary);
+  }
+  .cloud a {
+    color: var(--karta-color-text);
+    text-underline-offset: 3px;
+  }
   .run {
     background: #271f19;
   }
