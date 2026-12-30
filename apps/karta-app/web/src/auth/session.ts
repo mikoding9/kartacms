@@ -9,6 +9,7 @@ import { useLocation } from "wouter";
 import { ApiError, api, statusMessage } from "../api/client.ts";
 import type { CurrentUser } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
+import { forgetLastMap } from "../maps/lastMap.ts";
 
 /** SWR key of the current user. Its data is `null` when nobody is signed in. */
 export const SESSION_KEY = "/api/me";
@@ -102,6 +103,7 @@ export function useSession(): Session {
 
   const signOut = useCallback(async () => {
     await api("/api/auth/sign-out", { method: "POST", body: {} });
+    forgetLastMap();
     endSession("/login");
   }, [endSession]);
 

@@ -3015,3 +3015,13 @@ Reason: people open a CSV without a second thought, and changing a few values vi
 - **A setting for the address in a link.** Nobody needs it yet, and it would open a port to more than the tool's own network.
 
 Reason: a protocol of our own has to be explained, kept and changed by us alone. This one is published, has software in several languages, and is what Karta will speak when other software runs its tools.
+<a id="d-267"></a>
+**D-267. The panel leads back to the map someone works on. Extends [D-207](#d-207).**
+
+- **Maps in the sidebar** leads to the map that was open last, and to the list when the person is on a page of Maps already. Going to the list ends it: from then on Maps is the list again.
+- **For one browser tab, until sign-out,** in the session storage. Two tabs can hold two maps, and the next person at the same browser sees nothing of it. A remembered map that is gone leads to the list.
+- **As it was left:** the canvas looks at the same place, and the draft goes on without the question of D-207, when this tab kept it and nobody saved the map since. Otherwise it asks as before. Undo still leads to the saved map.
+- **Upload data in "Add layers"** opens the usual upload with `?map=`. The job's page then has "Back to your map", which opens the editor with `?add=` and the new layers. The editor puts those on top that the person can read, as one step to undo, and takes `add` out of the address. Nothing is saved by itself.
+- **Maps only.** A map is worked on for a long time and left for a moment. In Layers people look for another one each time, so the list is the better start.
+
+Reason: an early tester lost their map each time they needed new data for it, and had to find it again in the list.

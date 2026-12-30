@@ -54,6 +54,7 @@ it("in the map editor", async () => {
   renderAt(
     "/",
     <MapLayersPanel
+      mapId="m1"
       items={itemsFrom(
         [
           {
