@@ -135,8 +135,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource-variable/nunito':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource-variable/outfit':
         specifier: ^5.3.1
         version: 5.3.1
@@ -1361,8 +1361,8 @@ packages:
   '@fontsource-variable/lora@5.3.1':
     resolution: {integrity: sha512-kXjw7bJFMe0PThUQpjXZM7L5kX032oawElrlALrzLUSae7nVD3h0UDxDPjJXU/Cq5ZllGt04lrlIuSLdwk+KfQ==}
 
-  '@fontsource-variable/nunito@5.3.1':
-    resolution: {integrity: sha512-u19JtI1Qw2Hn0875WF1a3ggiLj+hy5pgS+/JDuYOh/YpzK9cOa4M+DyIWXveA23BMaPKXzacelgz7RSswOXjPQ==}
+  '@fontsource-variable/nunito@6.0.1':
+    resolution: {integrity: sha512-F6mASrzArPyGJWAeMdOsan5cLml6bpAsDKNBCK8MwHkbB9B1f4xfJRLDh4DRL1QDTxSU1tplFIFa3bYIpcvYpg==}
 
   '@fontsource-variable/outfit@5.3.1':
     resolution: {integrity: sha512-o4c2iq5H9aqz5Rwq+JIG+HWDWms24n1FBPsAFp8r5a02iez7e6OYfv5bjpopzeDEhm+UC2k4azdkyMyFlLNfxg==}
@@ -5794,7 +5794,7 @@ snapshots:
 
   '@fontsource-variable/lora@5.3.1': {}
 
-  '@fontsource-variable/nunito@5.3.1': {}
+  '@fontsource-variable/nunito@6.0.1': {}
 
   '@fontsource-variable/outfit@5.3.1': {}
 
