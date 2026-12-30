@@ -695,6 +695,28 @@ describe("MapEditorPage", () => {
     });
   });
 
+  it("shows the visitor's page of a map without a design, and changes nothing", async () => {
+    renderEditor();
+    await ready();
+    const show = screen.getByRole("button", { name: "Show the visitor's page", pressed: false });
+    await userEvent.click(show);
+    await pageShown();
+    expect(show).toHaveAttribute("aria-pressed", "true");
+    const screens = screen.getByRole("group", { name: "Show the page as on" });
+    await userEvent.click(within(screens).getByRole("button", { name: "Phone" }));
+    expect(document.querySelector("[data-screen=phone]")).toBeInTheDocument();
+    // Only looked at: nothing to save, and Layout still offers the pages to start with.
+    expect(saveButton()).toBeDisabled();
+    await openDrawer("Layout");
+    expect(screen.getByRole("button", { name: /^Standard/ })).toBeVisible();
+    expect(saveButton()).toBeDisabled();
+
+    await userEvent.click(show);
+    expect(show).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("group", { name: "Show the page as on" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 1, name: "City" })).toHaveLength(1);
+  });
+
   it("designs the map's page in the Layout drawer (D-203)", async () => {
     let body: MapSaveBody | undefined;
     renderEditor({
