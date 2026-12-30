@@ -385,7 +385,7 @@ class Liar:
                 "GET /jobs/abc/results": "results",
                 "GET /jobs/abc/results/result": "result",
                 "DELETE /jobs/abc": "delete",
-            }[f"{method} {path}"]
+            }.get(f"{method} {path}", "process")  # by whatever name it is asked for
             self.asked.append(name)
             acts = self.lies.get(name, [self.good[name]])
             act = acts.pop(0) if len(acts) > 1 else acts[0]
