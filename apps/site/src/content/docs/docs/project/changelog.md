@@ -5,6 +5,16 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.16.0
+
+30 December 2026. An example, a template and a guide for building custom tools of your own.
+
+- **Build a tool with an AI agent.** The guide [Write a custom tool](/docs/guides/write-a-custom-tool/) has a text to give to your agent, sample data, and a small example to copy. Custom tools are experimental, and for a Karta that you run yourself.
+- **Areas stay areas.** A GeoJSON file that mixes areas of one part and of several, such as countries with islands, was taken as a layer of mixed shapes. Upload such a file as a new layer to change it.
+- **See the visitor's page of every map** in the editor, as on a desktop or a phone.
+- **Integrations** is one page for webhooks and tools.
+- **Before you upgrade:** the tool "Available land for wind or solar" now comes from [karta-energy](https://github.com/mikoding9/karta-energy). [If you use it](/docs/operate/custom-tools/#upgrade-or-remove-it), change two lines.
+
 ## 0.15.0
 
 30 December 2026. Custom tools speak a published standard, and a map leads back to where you were.
