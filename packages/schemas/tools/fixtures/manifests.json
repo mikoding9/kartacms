@@ -460,6 +460,16 @@
       "set": {
         "params/properties/codes/default": [1, 2, 3, 4]
       }
+    },
+    {
+      "name": "a parameter with the name of an input",
+      "valid": false,
+      "rule": 8,
+      "set": {
+        "params/properties/grid": {
+          "type": "boolean"
+        }
+      }
     }
   ]
 }

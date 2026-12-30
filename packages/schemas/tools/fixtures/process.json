@@ -1,0 +1,192 @@
+{
+  "$comment": "The manifest of manifests.json as a process description, without its links.",
+  "title": "Echo",
+  "description": "Gives the areas back. For tests.",
+  "id": "echo",
+  "version": "1.0.0",
+  "jobControlOptions": ["async-execute", "dismiss"],
+  "outputTransmission": ["value", "reference"],
+  "inputs": {
+    "areas": {
+      "title": "Areas",
+      "minOccurs": 1,
+      "maxOccurs": 1,
+      "schema": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "contentMediaType": "application/geopackage+sqlite3"
+      },
+      "additionalParameters": {
+        "parameters": [
+          {
+            "name": "karta-geometry",
+            "value": ["polygon"]
+          }
+        ]
+      }
+    },
+    "grid": {
+      "minOccurs": 0,
+      "maxOccurs": 1,
+      "schema": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "contentMediaType": "image/tiff; application=geotiff"
+      },
+      "additionalParameters": {
+        "parameters": [
+          {
+            "name": "karta-when-absent",
+            "value": ["The result has no heights."]
+          }
+        ]
+      }
+    },
+    "label": {
+      "title": "Label",
+      "minOccurs": 1,
+      "maxOccurs": 1,
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 20
+      }
+    },
+    "field": {
+      "minOccurs": 0,
+      "maxOccurs": 1,
+      "schema": {
+        "type": "string"
+      },
+      "additionalParameters": {
+        "parameters": [
+          {
+            "name": "karta-field",
+            "value": [
+              {
+                "input": "areas",
+                "types": ["text", "integer"]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "count": {
+      "minOccurs": 0,
+      "maxOccurs": 1,
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10,
+        "default": 2
+      }
+    },
+    "share": {
+      "minOccurs": 0,
+      "maxOccurs": 1,
+      "schema": {
+        "type": "number",
+        "minimum": 0,
+        "exclusiveMinimum": true,
+        "maximum": 1,
+        "exclusiveMaximum": true
+      }
+    },
+    "size": {
+      "minOccurs": 0,
+      "maxOccurs": 1,
+      "schema": {
+        "type": "string",
+        "enum": ["small", "large"],
+        "default": "small"
+      }
+    },
+    "exact": {
+      "minOccurs": 0,
+      "maxOccurs": 1,
+      "schema": {
+        "type": "boolean"
+      }
+    },
+    "codes": {
+      "minOccurs": 0,
+      "maxOccurs": 1,
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minItems": 1,
+        "maxItems": 3,
+        "uniqueItems": true
+      }
+    }
+  },
+  "outputs": {
+    "result": {
+      "title": "Result",
+      "schema": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "contentMediaType": "application/geopackage+sqlite3"
+      },
+      "additionalParameters": {
+        "parameters": [
+          {
+            "name": "karta-geometry",
+            "value": ["polygon"]
+          },
+          {
+            "name": "karta-fields",
+            "value": [
+              {
+                "name": "label",
+                "type": "text"
+              },
+              {
+                "name": "doubled",
+                "type": "number"
+              }
+            ]
+          },
+          {
+            "name": "karta-keeps-fields-of",
+            "value": ["areas"]
+          }
+        ]
+      }
+    },
+    "report": {
+      "title": "Values used, and notes",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "used": {
+            "type": "object"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5
+          }
+        }
+      }
+    }
+  },
+  "additionalParameters": {
+    "parameters": [
+      {
+        "name": "karta-contract",
+        "value": ["1"]
+      },
+      {
+        "name": "karta-source",
+        "value": ["areas"]
+      }
+    ]
+  }
+}

@@ -214,8 +214,11 @@ def _check_params_schema(manifest: Manifest, schemas: dict[str, Any]) -> None:
         raise Wrong("params/required names a parameter twice")
     if any(name not in params.properties for name in params.required):
         raise Wrong("params/required names a parameter that doesn't exist")
+    names = {one.name for one in manifest.inputs}
     for name, param in params.properties.items():
         where = f"params/properties/{name}"
+        if name in names:
+            raise Wrong(f"{where} has the name of an input")
         one = param.items if isinstance(param, ListParam) else param
         # The values as they came: the models are only for the shape.
         schema = schemas[name]
