@@ -214,7 +214,8 @@ describe("What would remove a row rule, for a publisher", () => {
     await userEvent.click(mode.getByRole("radio", { name: /Cached/ }));
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
     await findToast(/only an admin can do that/);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // The message is an alertdialog itself: no other one asks.
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
     expect(calls.some((call) => call.path === `${PATH}/permissions`)).toBe(false);
   });
 
@@ -235,7 +236,8 @@ describe("What would remove a row rule, for a publisher", () => {
     const [refresh] = await screen.findAllByRole("button", { name: "Refresh" });
     await userEvent.click(refresh as HTMLElement);
     await findToast(/only an admin can do that/);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // The message is an alertdialog itself: no other one asks.
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
   });
 });
 

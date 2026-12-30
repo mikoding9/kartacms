@@ -81,20 +81,51 @@ export async function expectColour(map: Locator, colour = COLOUR, atLeast = 0.02
     .toBeGreaterThan(atLeast);
 }
 
+const NOTIFICATIONS = '[role="region"][aria-label="Notifications"]';
+
+/** The notifications neither fade in nor out: one half there has too little contrast. */
+async function notificationsStill(page: Page): Promise<void> {
+  await page.locator(NOTIFICATIONS).evaluateAll(async (regions) => {
+    const moving = () =>
+      regions.some(
+        (region) =>
+          region.querySelector("[data-starting-style], [data-ending-style]") !== null ||
+          region.getAnimations({ subtree: true }).length > 0,
+      );
+    while (moving()) await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+}
+
 /**
- * Nothing on the page breaks WCAG 2.1 A or AA, as far as axe can tell. Two things are
- * left out: Base UI's focus guards, which are nameless buttons in WebKit on purpose, for
- * VoiceOver; and the notifications, which have too little contrast while they fade in and
- * can come from a test beside this one, since all share the admin.
+ * Nothing on the page breaks WCAG 2.1 A or AA, as far as axe can tell. One thing is left
+ * out: Base UI's focus guards, which are nameless buttons in WebKit on purpose, for
+ * VoiceOver. The notifications are in, also those of a test beside this one, since all
+ * share the admin. One of those may come while axe looks, and be found fading in: so
+ * too little contrast in a notification counts only when it is found three times.
  */
 export async function expectAccessible(page: Page): Promise<void> {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .exclude("[data-base-ui-focus-guard]")
-    .exclude('[role="region"][aria-label="Notifications"]')
-    .analyze();
-  const found = violations.map(
-    (v) => `${v.id}: ${v.help}\n  ${v.nodes.map((n) => n.target.join(" ")).join("\n  ")}`,
-  );
+  let found: string[] = [];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await notificationsStill(page);
+    const { violations } = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .exclude("[data-base-ui-focus-guard]")
+      .analyze();
+    found = violations.map(
+      (v) => `${v.id}: ${v.help}\n  ${v.nodes.map((n) => n.target.join(" ")).join("\n  ")}`,
+    );
+    const fading =
+      violations.length > 0 &&
+      violations.every((v) => v.id === "color-contrast") &&
+      (await page.locator(NOTIFICATIONS).evaluateAll(
+        (regions, targets) =>
+          targets.every((target) => {
+            const node = document.querySelector(target);
+            return node === null || regions.some((region) => region.contains(node));
+          }),
+        violations.flatMap((v) => v.nodes.map((n) => String(n.target[0]))),
+      ));
+    if (!fading) break;
+  }
   expect(found, found.join("\n")).toEqual([]);
 }
