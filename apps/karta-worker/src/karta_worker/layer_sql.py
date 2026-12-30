@@ -35,7 +35,16 @@ INTEGER_TYPES = frozenset({"smallint", "integer", "bigint"})
 # Written with their own type (by ST_AsMVT and by ogr2ogr); everything else goes
 # through its text output, which ::text reproduces.
 NATIVE_TYPES = INTEGER_TYPES | {"real", "double precision", "boolean", "text"}
+NUMERIC_TYPES = NATIVE_TYPES - {"text"}  # and yes or no: never a formula
 _TEXT_LIKE = re.compile(r"^(character varying|character|varchar|char|name)(\(\d+\))?$")
+
+
+# What a spreadsheet may take for a formula (D-265): a value that starts with one of these
+# signs, also behind spaces, or with a control character. No backslashes, so that the
+# constants look the same under every setting for them.
+_FORMULA = "^[[:space:]]*[=+@-]|^[[:cntrl:]]"
+# What starts like one and is none: a number, or the lone dash that stands for "nothing".
+_PLAIN = "^ *[+-]?([0-9]+([.,][0-9]*)?|[.,][0-9]+)([eE][+-]?[0-9]+)? *$|^-$"
 
 
 class LayerSqlError(ValueError):
@@ -44,6 +53,19 @@ class LayerSqlError(ValueError):
 
 def is_native(pg_type: str) -> bool:
     return pg_type in NATIVE_TYPES or bool(_TEXT_LIKE.match(pg_type))
+
+
+def _as_text(column: sql.Composable) -> sql.Composed:
+    """The value as text, with an apostrophe before one that a spreadsheet would run."""
+    return sql.SQL(
+        "CASE WHEN {0}::text ~ {1} AND {0}::text !~ {2} THEN {3} ELSE '' END || {0}::text"
+    ).format(column, sql.Literal(_FORMULA), sql.Literal(_PLAIN), sql.Literal("'"))
+
+
+def _header(name: str) -> str:
+    """A column's name for a spreadsheet, guarded as its values are."""
+    first = name.lstrip()[:1]
+    return f"'{name}" if (first and first in "=+-@") or name[:1] < " " else name
 
 
 def utc_pgoptions(pg_env: Mapping[str, str]) -> dict[str, str]:
@@ -66,6 +88,7 @@ def select_sql(
     geometry_alias: str,
     where: Sequence[sql.Composable] = (),
     skip_empty_geometry: bool = False,
+    for_spreadsheet: bool = False,
 ) -> sql.Composed:
     """``SELECT <attributes>, ST_Force2D(ST_Transform(geom, srid)) FROM source t WHERE …``.
 
@@ -76,6 +99,8 @@ def select_sql(
       export's feature id when it is not a registered attribute).
     - ``where``: conditions on alias ``t``, joined with AND (compiled rules).
     - ``skip_empty_geometry``: leave out rows with no or an empty geometry.
+    - ``for_spreadsheet``: text and names that a spreadsheet would run as a formula
+      get an apostrophe in front (a CSV export, D-265). Numbers stay as they are.
     """
     schema, table = layer.get("source_schema"), layer.get("source_table")
     geom = layer.get("geometry_column")
@@ -83,14 +108,20 @@ def select_sql(
         raise LayerSqlError("The layer has no source table with a geometry to read.")
     if attributes is None:
         attributes = layer.get("attributes") or []
-    columns: list[sql.Composable] = [
-        sql.SQL("t.{}").format(sql.Identifier(name)) for name in extra_columns
-    ]
+    columns: list[sql.Composable] = []
+    for name in extra_columns:
+        column = sql.SQL("t.{}").format(sql.Identifier(name))
+        if for_spreadsheet:  # its type isn't known here
+            column = sql.SQL("{} AS {}").format(_as_text(column), sql.Identifier(_header(name)))
+        columns.append(column)
     for attr in attributes:
         name, pg_type = str(attr["name"]), str(attr.get("type") or "")
         column = sql.SQL("t.{}").format(sql.Identifier(name))
         if id_alias is not None and name == id_column:
             columns.append(sql.SQL("{} AS {}").format(column, sql.Identifier(id_alias)))
+        elif for_spreadsheet:
+            value = column if pg_type in NUMERIC_TYPES else _as_text(column)
+            columns.append(sql.SQL("{} AS {}").format(value, sql.Identifier(_header(name))))
         elif is_native(pg_type):
             columns.append(column)
         else:

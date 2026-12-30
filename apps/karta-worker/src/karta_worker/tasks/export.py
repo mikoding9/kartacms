@@ -444,6 +444,7 @@ class _Export(JobRun):
                 extra_columns=extra,
                 geometry_alias=geometry_alias,
                 where=conditions,
+                for_spreadsheet=fmt == "csv",
             )
         except layer_sql.LayerSqlError as e:
             raise ExportError(str(e)) from e
