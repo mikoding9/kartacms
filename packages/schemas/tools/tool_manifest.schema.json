@@ -2,11 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "tool_manifest.schema.json",
   "title": "ToolManifest",
-  "description": "EXPERIMENTAL. What a custom tool says about itself at GET /manifest: its inputs, its parameters and its result. At most 64 KB of JSON. What a JSON Schema can't express is in README.md beside this file, and in fixtures/manifests.json.",
+  "description": "EXPERIMENTAL. What Karta knows about a custom tool: its inputs, its parameters and its result. A tool says it as a process of OGC API - Processes. At most 64 KB of JSON. What a JSON Schema can't express is in README.md beside this file, and in fixtures/manifests.json.",
   "type": "object",
   "properties": {
     "contract": {
-      "description": "The version of this format and of the protocol.",
+      "description": "The version of this format.",
       "const": 1
     },
     "name": {

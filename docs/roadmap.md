@@ -34,7 +34,7 @@ The least certain part: ideas to explore.
 - **Time**: a map as it was on a date, and what changed between two dates.
 - **Federation**: instances that subscribe to each other's layers, so each organisation keeps its own data and they share one map.
 - **Questions in plain language** that produce a recipe a person can read, correct and run again, not only an answer.
-- **OGC API Processes**: other software finds the custom tools of a Karta and runs them, described by the manifests they have now.
+- **OGC API Processes**: other software finds the custom tools of a Karta and runs them, described by the manifests they have now. The worker speaks this standard to the tools already ([D-266](decisions/decision-log.md#d-266)).
 - **Drone photos to a map**: OpenDroneMap as a custom tool, producing an orthophoto and terrain.
 - **Living reports**: text, maps and numbers that follow the data, each number traceable to its recipe and sources.
 - **Classrooms**: a teacher shares a dataset and a recipe with a step missing, and students complete it.

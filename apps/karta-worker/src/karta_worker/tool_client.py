@@ -420,8 +420,14 @@ def read_tool(name: str, url: str) -> Tool:
         except ToolError as e:
             log.warning("%s", e)
             raise BadManifest(str(e)) from e
+    if answer.status == 404:
+        log.warning("tool %s has no process %s: is it from before the last upgrade?", name, name)
+        raise BadManifest(
+            f'The tool "{name}" doesn\'t fit this version of Karta. Whoever runs this server has '
+            "to update the tool too."
+        )
     if answer.status != 200:
-        log.warning("tool %s: status %s for the process %s", name, answer.status, name)
+        log.warning("tool %s: status %s for its process description", name, answer.status)
         raise BadManifest(f'The tool "{name}" doesn\'t say what it does.')
     try:
         manifest = manifest_of(_clean_all(answer.body))

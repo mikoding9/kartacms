@@ -4,7 +4,7 @@ A custom tool is your own calculation as a step of a kartaCMS recipe: Karta send
 
 - [`available-land/`](available-land/README.md): the first sample, for energy modelling.
 - [`karta_tool.py`](karta_tool.py): one file that makes a Python script a tool. Copy it beside yours. It needs only Python's standard library, and Python 3.11 or newer.
-- [The manifest and the protocol](../packages/schemas/tools/README.md), for tools in other languages.
+- [The manifest and the protocol](../packages/schemas/tools/README.md), for tools in other languages. The protocol is OGC API - Processes 1.0 with a few additions.
 
 Everything in this folder is under the [MIT licence](LICENSE), so you can start your own tool from it and choose its licence yourself.
 

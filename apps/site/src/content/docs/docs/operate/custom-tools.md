@@ -94,6 +94,8 @@ On the new layer's page, **Made from** has a line for the tool. Open it to see i
 | The settings that someone filled in | Passwords and keys of Karta |
 | Space for files, until the run ends | The internet, or other ports of your machine |
 
+The tool fetches the files from the worker, at a port that is open for that one run. Karta and the tool speak a published standard with each other, [OGC API - Processes](https://ogcapi.ogc.org/processes/).
+
 The Compose file sees to this. The tool is alone with Karta's worker in a closed network. Its container can't change its own files, and has a limit on memory.
 
 **Karta doesn't watch what a tool does inside.** So before you install one from somebody else, ask:
@@ -119,7 +121,7 @@ By default a tool works on one run at a time. Another run waits two minutes for 
 
 ## Upgrade or remove it
 
-**Upgrade:** `KARTA_VERSION` doesn't choose the tool's image. When you upgrade Karta, put the new image and its digest in `.env` too. Layers that were made with the old version stay as they are until they are made again. If the new version needs other settings, their recipes stop, and **Made from** says what to do.
+**Upgrade:** `KARTA_VERSION` doesn't choose the tool's image. When you upgrade Karta, put the new image and its digest in `.env` too. An old tool may not understand the new version. It then says **Can't be used**, and recipes with it fail until you update it. Layers that were made with the old version stay as they are until they are made again. If the new version needs other settings, their recipes stop, and **Made from** says what to do.
 
 **Remove:** take the tool's file out of `COMPOSE_FILE` and its lines out of `.env`. Then:
 

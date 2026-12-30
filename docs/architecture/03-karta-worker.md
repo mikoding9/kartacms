@@ -134,8 +134,10 @@ Notes:
   - `gdaldem slope` runs in the file's own grid, or after `gdalwarp` to an equal-area system. Lines come from `gdal_contour`, areas from `gdal raster reclassify` and `polygonize`, numbers for areas from `gdal raster zonal-stats`. GDAL may still change its `gdal raster` commands, and the tests hold what is relied on.
   - Values stay as the file has them. Only a slope takes the band's unit and scale into account.
 - Custom tools (D-260, experimental):
-  - `tool_registry.py` reads the manifests of `KARTA_TOOLS` at the worker's start and every five minutes, and writes them to `karta.tools`. Tools that aren't in the setting are deleted there.
-  - `tool_client.py` runs one: it creates a run, sends each input as a GeoPackage in WGS84 or a GeoTIFF with one band, asks how far it is every 2 to 10 seconds, fetches the result and deletes the run, however it ends. A busy tool is waited for, two minutes at most, because the run keeps one of the places for heavy tasks; one that is silent for three minutes has failed.
+  - `tool_registry.py` reads the process descriptions of the tools in `KARTA_TOOLS` at the worker's start and every five minutes, and writes the manifests in them to `karta.tools`. Tools that aren't in the setting are deleted there.
+  - `tool_client.py` runs one, over OGC API - Processes 1.0 (D-266): it asks for a job with a link to each input, a GeoPackage in WGS84 or a GeoTIFF with one band, asks how far it is every 2 to 10 seconds, fetches the result and deletes the job, however it ends. A busy tool is waited for, two minutes at most, because the run keeps one of the places for heavy tasks; one that is silent for three minutes has failed.
+  - `tool_files.py` offers the files of one run to its tool: a listener at a free port of the address that the worker calls the tool from, with a random address for each file. It ends with the run.
+  - `tool_process.py` reads the manifest out of a process description, the one place that knows both.
   - `vector_files.py` loads the result with GDAL's GeoPackage driver alone and hardened settings, and checks the layer, its fields and its shapes.
 
 - Tile-cache purge (D-076):
