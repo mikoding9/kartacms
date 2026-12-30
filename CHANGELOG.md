@@ -9,6 +9,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Security
 
 - **A CSV export no longer carries formulas** (D-265). A spreadsheet can run text that starts with `=`, `+`, `-` or `@` when it opens the file, so someone could hide a formula in a public layer for the people who export it. Such text, and such a column name, now gets an apostrophe in front. Numbers, also negative ones, stay as they are. For the exact text choose GeoPackage, GeoJSON or another format. Files exported before are not changed: they are deleted after seven days, unless the operator changed that.
+- **A custom tool can no longer fill the worker's memory** with an answer that is broken on purpose. Every answer has a limit, and one form of a broken answer went around it. Only a tool that the operator installed could do this.
 
 ## [0.14.0] - 2026-12-30
 

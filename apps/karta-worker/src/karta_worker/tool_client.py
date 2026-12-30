@@ -267,6 +267,16 @@ class _Socket(socket.socket):
             left = left[self._wait(send) :]
 
 
+class _Response(http.client.HTTPResponse):
+    """Python takes a chunk of a size below 0 for all that comes, whatever limit we read with."""
+
+    def _read_next_chunk_size(self) -> int:
+        size = super()._read_next_chunk_size()
+        if size < 0:
+            raise http.client.IncompleteRead(b"")
+        return size
+
+
 @dataclass(frozen=True, slots=True)
 class _Answer:
     status: int
@@ -324,6 +334,7 @@ class _Line:
         except (OSError, UnicodeError) as e:  # an impossible name is a UnicodeError
             raise _Lost(e, sent=False) from e
         connection = http.client.HTTPConnection(*self._address)
+        connection.response_class = _Response
         connection.sock = _Socket(plain, self.check, within)
         try:
             with contextlib.closing(self._exchange(connection, method, path, value, file)) as got:
