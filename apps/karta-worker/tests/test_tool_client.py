@@ -685,7 +685,7 @@ def test_what_a_report_may_hold(liar: Callable[..., Liar], work: Work) -> None:
         (says(200, b""), "describes itself"),
         (says(302, None, "Location: /"), "another address"),
         (says(500, {"detail": "x"}), "say what it does"),
-        (says(404, {"error": "There is nothing here."}), "update the tool too"),
+        (says(404, {"error": "There is nothing here."}), "has another name itself"),
     ],
 )
 def test_a_wrong_manifest(liar: Callable[..., Liar], act: Act, words: str) -> None:

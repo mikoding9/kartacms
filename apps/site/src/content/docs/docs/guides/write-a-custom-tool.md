@@ -3,7 +3,9 @@ title: Write a custom tool
 description: "Turn a Python script of your own into a step for making layers in Karta. Experimental."
 ---
 
-You have a calculation that Karta doesn't have, and you can write a little Python. This page turns it into a **custom tool**: a step that people can choose when they [make a layer from other layers](/docs/guides/make-a-layer-from-other-layers/).
+You have a calculation that Karta doesn't have, and you can write a little Python, or have an AI agent that does. This page turns it into a **custom tool**: a step that people can choose when they [make a layer from other layers](/docs/guides/make-a-layer-from-other-layers/).
+
+It is for a Karta that you run yourself. The public demo doesn't take tools from visitors. If an agent does the work, begin at [Build it with an AI agent](#build-it-with-an-ai-agent).
 
 :::caution[Experimental]
 How tools work can change in any version, also a small one. A tool you write today may need changes for the next release.
@@ -103,6 +105,12 @@ What `run` works with:
 
 The first input is always the layer as it is after the steps before yours, so it has points, lines or areas. A tool can have more inputs, also rasters. People choose a layer for each.
 
+**To let people choose a field,** such as the one with the names, give a text setting this line. The form then lists the text fields of that input:
+
+```python
+"x-karta-field": {"input": "areas", "types": ["text"]},
+```
+
 ## 3. Put it in an image
 
 The example uses GDAL, a library that reads and writes map data. Its image has Python too. Save this as `Dockerfile`:
@@ -131,7 +139,15 @@ First, let the helper check the manifest and how the tool answers:
 docker run --rm --network none measure-area python3 tool.py check
 ```
 
-It says `ok` twice, and that a whole run was not done. For that you need data. [Export](/docs/guides/export-data/) a layer of areas from Karta as a GeoPackage, in WGS 84, and save it in this folder as `areas.gpkg`. Then:
+It says `ok` twice, and that a whole run was not done. For that you need data. This gets four small areas, and makes a GeoPackage of them, the format in which Karta sends layers:
+
+```sh
+curl -LO https://raw.githubusercontent.com/mikoding9/kartacms/vKARTA_RELEASE/tools/nearest-place/sample/areas.geojson
+docker run --rm --network none --user "$(id -u)" -v "$PWD:/data" -w /data measure-area \
+  ogr2ogr areas.gpkg areas.geojson
+```
+
+Now run the tool on it:
 
 ```sh
 docker run --rm --network none --user "$(id -u)" -v "$PWD:/data" -w /data measure-area \
@@ -140,20 +156,24 @@ docker run --rm --network none --user "$(id -u)" -v "$PWD:/data" -w /data measur
 
 It prints the values that the tool used, and writes `result.gpkg`. Open it in QGIS and look at the field `measured_area`. **Check a few numbers by hand.** Karta can't tell whether they are right.
 
+Then try it with your own data: [export](/docs/guides/export-data/) a layer from Karta as a GeoPackage, in WGS 84. The exported file has one field more than what Karta sends to a tool, `karta_fid`.
+
 To choose the other unit, write `{"unit": "ha"}` in a file `p.json`, and add `--params p.json --overwrite` at the end.
 
 The option `--network none` takes the internet away, as Karta does. A tool can't download anything while it runs. What it needs must be in the image.
 
 ## 5. Install it
 
-Whoever runs the server installs the tool, as [Add a custom tool](/docs/operate/custom-tools/) says. In Karta's folder, make a Compose file for it from the one that comes with Karta:
+Whoever runs the server installs the tool, as [Add a custom tool](/docs/operate/custom-tools/) says. In Karta's folder, make a Compose file for it from the template that comes with Karta:
 
 ```sh
-sed -e 's/available-land/measure-area/g' -e 's/AVAILABLE_LAND/MEASURE_AREA/g' \
-  deploy/compose.tool-available-land.yaml > deploy/compose.tool-measure-area.yaml
+sed -e 's/example/measure-area/g' -e 's/EXAMPLE/MEASURE_AREA/g' \
+  deploy/compose.tool-example.yaml > deploy/compose.tool-measure-area.yaml
 ```
 
-Then add these lines to `.env`:
+**The name must be the one in your manifest,** here `measure-area`. With another name, Karta shows the tool as **Can't be used**.
+
+Then change `COMPOSE_FILE` in `.env`, and add the image. If `COMPOSE_FILE` has other files, keep them, and add the new one at the end:
 
 ```ini
 COMPOSE_FILE=deploy/compose.yaml:deploy/compose.tool-measure-area.yaml
@@ -164,6 +184,50 @@ Start it with `docker compose up -d`. **Measure areas** is then among the steps 
 
 This works where you built the image. For a server elsewhere, push the image to a registry that the server can reach, and name it with its digest.
 
+**After each change to the tool,** build the image again, and let Karta read it anew. Without the last line that can take five minutes:
+
+```sh
+docker compose up -d
+docker compose restart karta-worker
+```
+
+## Build it with an AI agent
+
+An agent such as Claude Code or Codex can do all of the above. Say what you want in your own words, and give it this beside it:
+
+```text
+Build a custom tool for my Karta. Read these first:
+- The guide: https://kartacms.com/docs/guides/write-a-custom-tool/
+- An example with two layers and settings, to copy:
+  https://github.com/mikoding9/kartacms/tree/vKARTA_RELEASE/tools/nearest-place
+- Every rule of the manifest:
+  https://github.com/mikoding9/kartacms/blob/vKARTA_RELEASE/packages/schemas/tools/README.md
+- How it is installed: https://kartacms.com/docs/operate/custom-tools/
+
+Before you write code, ask me what is unclear: what exactly is measured, in which
+unit, which field has the names, and what happens where data is missing.
+
+Work in a folder of its own. Use karta_tool.py as it is, and don't change it.
+The tool can't use the internet while it runs: what it needs is in its image.
+
+Show me that it is right, and say what you didn't check:
+1. "tool.py check" with --input and --params says ok three times.
+2. A few results agree with a calculation made in another way.
+3. Try an empty layer, a shape with a hole, one with several parts, and a wrong setting.
+   Each gives a right result, or a sentence that I understand.
+
+Ask me before you change anything in Karta's folder. Never print its .env file:
+it has passwords in it. Keep the files that COMPOSE_FILE names already.
+```
+
+What stays with you:
+
+- **Look at the numbers yourself.** An agent can be wrong and sound sure, and Karta can't tell whether a calculation is right. Take two or three places that you know.
+- **Read what the tool does,** or let someone read it, before you give it layers that aren't public. It sees the whole of each layer.
+- **Decide about the installation.** The agent needs access to the server for it. If you'd rather not give it, do step 5 yourself: it is one command and two lines.
+
+Once the tool is installed, an agent can also make layers with it. It needs [an API key](/docs/guides/api-keys-and-tile-tokens/), and the part "Make a layer from other layers" of the [guide for agents](/docs/guides/make-maps-with-an-agent/) says how.
+
 ## Good to know
 
 - **Change the version in the manifest** when the same data can give another result. Karta keeps the version with each layer, so that people can see what made it.
@@ -173,4 +237,4 @@ This works where you built the image. For a server elsewhere, push the image to 
 - **A run can be stopped at any time.** The helper ends your script, and every program it started.
 - **Tell how far you are** with `job.progress(0.5, "Counting")` if the work takes long.
 
-The [README of the tools](https://github.com/mikoding9/kartacms/blob/release/tools/README.md) has a second example, for energy planning. The [description of the manifest and the protocol](https://github.com/mikoding9/kartacms/blob/release/packages/schemas/tools/README.md) has every rule, also for tools in other languages.
+The [README of the tools](https://github.com/mikoding9/kartacms/blob/release/tools/README.md) has the second example, `nearest-place`. A larger tool, for energy planning, is in [karta-energy](https://github.com/mikoding9/karta-energy). The [description of the manifest and the protocol](https://github.com/mikoding9/kartacms/blob/release/packages/schemas/tools/README.md) has every rule, also for tools in other languages.

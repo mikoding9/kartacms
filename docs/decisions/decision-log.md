@@ -3025,3 +3025,15 @@ Reason: a protocol of our own has to be explained, kept and changed by us alone.
 - **Maps only.** A map is worked on for a long time and left for a moment. In Layers people look for another one each time, so the list is the better start.
 
 Reason: an early tester lost their map each time they needed new data for it, and had to find it again in the list.
+
+<a id="d-268"></a>
+**D-268. Karta has an example of a custom tool and a template, and real tools live elsewhere. Extends [D-260](#d-260). Experimental.**
+
+- **`available-land` moves to [karta-energy](https://github.com/mikoding9/karta-energy),** with releases of its own. It keeps its name, inputs and settings, so recipes with it go on working. Before the copy here was removed, the demo ran the published image of karta-energy, and the public map of France had the same numbers in all 96 departments.
+- **Karta keeps `tools/nearest-place`:** small, with two layers, a setting that picks a field, and sample data. It is made to be copied, and nobody publishes an image of it.
+- **`deploy/compose.tool-example.yaml` is a template,** not a tool's file. The word `example` in it becomes the tool's name.
+- **A release has two images again.** The tool's image of 0.15 stays where it is, and gets no fixes.
+- **The guide has a part for people who build with an AI agent:** what to give it, what it must show, and what stays with the person. Custom tools are for those who run their own Karta.
+- **One container for each publisher,** later: when karta-energy has a second tool, both share an image and a container. `karta_tool.py` must learn to offer several. It isn't built yet, because nobody needs it yet.
+
+Reason: a tool for energy planning has other people, other releases and other tests than a CMS. An example has to be short enough to read whole, and that one was not.

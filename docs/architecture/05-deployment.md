@@ -178,12 +178,12 @@ CI checks every preset and the combinations above with `docker compose config`, 
 
 ### Custom tools
 
-Experimental (D-260). `deploy/compose.tool-available-land.yaml` is not a preset of its own: it is added in `COMPOSE_FILE` to one that runs `karta-worker`. It takes the tool's image from `KARTA_TOOL_AVAILABLE_LAND_IMAGE`, which has no default, and sets `KARTA_TOOLS` for this one tool. `KARTA_TOOL_AVAILABLE_LAND_MEMORY` (1g) and `KARTA_TOOL_AVAILABLE_LAND_RUNS` (1) are its limits.
+Experimental (D-260). `deploy/compose.tool-example.yaml` is a template (D-268): a copy with the tool's name in place of `example` is added in `COMPOSE_FILE` to a preset that runs `karta-worker`. It takes the tool's image from `KARTA_TOOL_<NAME>_IMAGE`, which has no default, and sets `KARTA_TOOLS` for this one tool. `KARTA_TOOL_<NAME>_MEMORY` (1g) and `KARTA_TOOL_<NAME>_RUNS` (1) are its limits. A tool from elsewhere, such as karta-energy, brings a file of its own.
 
 - Each tool shares a network with the worker only, named after the tool, so that tools can't reach each other. It is `internal`, in Docker's isolated gateway mode, so the tool reaches neither the internet nor a port of the machine. That needs Docker 28.
 - **The tool fetches the files of a run from the worker** (D-266), at a free port of the worker's address in that network, open for that run only. So a tool must reach the worker at the address that the worker's request comes from. In one Docker network, or one Kubernetes cluster without network policies between them, it does.
 - The container is read-only, without capabilities or new privileges, with at most 256 processes. It writes to a volume at `/tmp`. **Docker sets no limit on that volume, so a tool can fill the disk.**
-- For another tool, copy the file and change the name everywhere. With several, `.env` must have `KARTA_TOOLS` with all of them, since each file knows only its own.
+- The name must be the one in the tool's manifest. With several, `.env` must have `KARTA_TOOLS` with all of them, since each file knows only its own.
 - A worker on another machine needs the tool beside it there: the connection is plain HTTP without a password, and goes both ways.
 - It doesn't combine with `compose.dev.yaml`, whose worker has another name.
 - CI checks for every service whose name starts with `tool-` that it gets no secret, publishes no port, has a memory limit and is in such a network only, with nothing but the worker (`scripts/ci-compose-check.py`).
@@ -192,13 +192,12 @@ How to add one: [the operators' guide](https://kartacms.com/docs/operate/custom-
 
 ### Published images
 
-Each version tag (`vX.Y.Z`) publishes three images to GHCR, for linux/amd64 and linux/arm64, through `.github/workflows/release.yml`. The same workflow creates the GitHub Release from the version's section of `CHANGELOG.md`, with the deploy bundle attached.
+Each version tag (`vX.Y.Z`) publishes two images to GHCR, for linux/amd64 and linux/arm64, through `.github/workflows/release.yml`. The same workflow creates the GitHub Release from the version's section of `CHANGELOG.md`, with the deploy bundle attached.
 
 | Image | Tags |
 |---|---|
 | `ghcr.io/mikoding9/kartacms/karta-app` | `X.Y.Z`, `X.Y`, `latest` |
 | `ghcr.io/mikoding9/kartacms/karta-worker` | the `prod` target, with the same tags |
-| `ghcr.io/mikoding9/kartacms/karta-tool-available-land` | the same tags. A custom tool, experimental: only an operator who adds it runs it (D-260) |
 
 - `latest` is the newest release that isn't a pre-release. Compose pulls `KARTA_VERSION`, `latest` when unset; production should set one exact version, as the deploy bundle does.
 - The workflow refuses a tag that doesn't match `package.json`'s `version` or has no section in `CHANGELOG.md`. It runs the worker's tool check on both architectures before tagging anything.

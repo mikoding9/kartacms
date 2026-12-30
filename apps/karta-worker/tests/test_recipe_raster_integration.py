@@ -23,7 +23,7 @@ from typing import Any
 import pytest
 from psycopg import sql
 from recipe_env import Env, box, needs_database
-from test_tool_available_land import tool as tool
+from test_tool_over_http import cells_tool as cells_tool
 
 from karta_worker import gdal
 from karta_worker.storage import Storage
@@ -799,10 +799,11 @@ def test_a_tool_that_fails_or_is_gone(env: RasterEnv, monkeypatch: pytest.Monkey
     assert (env.features(layer), env.recipe(layer)["last_run"]) == before
 
 
-def test_available_land(env: RasterEnv, tool: Tool, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A tool of ours over HTTP: 10 by 10 km of cropland with one cell of town, as counted in
-    test_tool_available_land.py."""
-    monkeypatch.setenv("KARTA_TOOLS", f"available-land={tool.url}")
+def test_a_tool_that_reads_a_raster(
+    env: RasterEnv, cells_tool: Tool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tool over HTTP: 10 by 10 km of cropland (40) with one cell of town."""
+    monkeypatch.setenv("KARTA_TOOLS", f"count-cells={cells_tool.url}")
     regions = env.source(
         [(box(5200000, 4000000, 5210000, 4010000), "A")], fields={"name": "text"}, srid=3035
     )
@@ -812,10 +813,9 @@ def test_available_land(env: RasterEnv, tool: Tool, monkeypatch: pytest.MonkeyPa
     cover = env.raster(
         srs="EPSG:3035", gt=gt, cells=cells, type="Byte", settings={"categorical": True}
     )
-    params = {"technology": "onshore_wind", "region_field": "name"}
-    result = env.make(regions, [custom("available-land", params, landcover=cover)])
+    result = env.make(regions, [custom("count-cells", {"value": 50}, cover=cover)])
     (row,) = env.features(result["layer_ids"][0])
-    assert (row["name"], row["available_km2"], row["p_nom_max_mw"]) == ("A", 96.83, 290.49)
+    assert (row["name"], row["cells"]) == ("A", 1)
     (ran,) = env.recipe(result["layer_ids"][0])["last_run"]["tools"]
-    assert (ran["name"], ran["manifest_hash"]) == ("available-land", tool.manifest_hash)
-    assert ran["used"]["mw_per_km2"] == 3
+    assert (ran["name"], ran["manifest_hash"]) == ("count-cells", cells_tool.manifest_hash)
+    assert ran["used"]["value"] == 50
