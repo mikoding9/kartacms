@@ -72,8 +72,18 @@ MANIFEST = {
 def run(job):
     unit = job.params["unit"]
     source = gdal.OpenEx(str(job.inputs["areas"]))
-    # A copy with all fields, which gets one more.
-    result = gdal.VectorTranslate(str(job.result), source, format="GPKG")
+    areas = source.GetLayer(0)
+    # A copy with all fields, which gets one more. The file has two columns of its own. They
+    # keep their names, so that a field called fid or geom isn't lost.
+    result = gdal.VectorTranslate(
+        str(job.result),
+        source,
+        format="GPKG",
+        layerCreationOptions=[
+            f"FID={areas.GetFIDColumn()}",
+            f"GEOMETRY_NAME={areas.GetGeometryColumn()}",
+        ],
+    )
     layer = result.GetLayer(0)
     layer.CreateField(gdal.ogr.FieldDefn("measured_area", gdal.ogr.OFTReal))
     total = layer.GetFeatureCount()
@@ -99,11 +109,13 @@ What `run` works with:
 
 - **`job.inputs`** has a file for each layer. Points, lines and areas come as a GeoPackage in longitude and latitude (WGS 84), a raster as a GeoTIFF with one band.
 - **`job.params`** has the settings, already checked, with your defaults filled in.
-- **`job.result`** is where you write the new layer: a GeoPackage with one layer, in WGS 84. `keepsFieldsOf` in the manifest promises that the fields of the input are still there, so copy them.
+- **`job.result`** is where you write the new layer: a GeoPackage with one layer, in WGS 84. `keepsFieldsOf` in the manifest promises that the fields of the input are still there, so copy them. If a layer already has a field that your tool adds, Karta refuses the step before your tool runs.
 - **`job.used`** and **`job.note("…")`** tell people which values you worked with, and what to be careful about. Karta shows them with the layer.
 - **`karta_tool.ToolError`** stops the run with a sentence for people. For any other error they see only its type, and the container's log has the rest.
 
 The first input is always the layer as it is after the steps before yours, so it has points, lines or areas. A tool can have more inputs, also rasters. People choose a layer for each.
+
+A raster keeps its own coordinate system, and its own value for missing data. Its cells may not all have the same size on the ground, so be careful when you count them as an area.
 
 **To let people choose a field,** such as the one with the names, give a text setting this line. The form then lists the text fields of that input:
 
@@ -158,6 +170,8 @@ It prints the values that the tool used, and writes `result.gpkg`. Open it in QG
 
 Then try it with your own data: [export](/docs/guides/export-data/) a layer from Karta as a GeoPackage, in WGS 84. The exported file has one field more than what Karta sends to a tool, `karta_fid`.
 
+A tool with a raster needs a GeoTIFF with one band. `gdal_create`, in the same image, makes a small one with a single value, whose result you can work out by hand.
+
 To choose the other unit, write `{"unit": "ha"}` in a file `p.json`, and add `--params p.json --overwrite` at the end.
 
 The option `--network none` takes the internet away, as Karta does. A tool can't download anything while it runs. What it needs must be in the image.
@@ -180,7 +194,7 @@ COMPOSE_FILE=deploy/compose.yaml:deploy/compose.tool-measure-area.yaml
 KARTA_TOOL_MEASURE_AREA_IMAGE=measure-area
 ```
 
-Start it with `docker compose up -d`. **Measure areas** is then among the steps of a recipe, and under **Settings**, **Tools**.
+Start it with `docker compose up -d`. **Measure areas** is then among the steps of a recipe, and under **Integrations**, **Tools**.
 
 This works where you built the image. For a server elsewhere, push the image to a registry that the server can reach, and name it with its digest.
 
@@ -206,18 +220,22 @@ Build a custom tool for my Karta. Read these first:
 
 Before you write code, ask me what is unclear: what exactly is measured, in which
 unit, which field has the names, and what happens where data is missing.
+If I don't answer, say what you assumed.
 
 Work in a folder of its own. Use karta_tool.py as it is, and don't change it.
-The tool can't use the internet while it runs: what it needs is in its image.
+Step 1 of the guide says where to get it. The tool can't use the internet while it runs:
+what it needs is in its image.
 
 Show me that it is right, and say what you didn't check:
 1. "tool.py check" with --input and --params says ok three times.
+   It needs GeoPackages: step 4 of the guide makes one.
 2. A few results agree with a calculation made in another way.
 3. Try an empty layer, a shape with a hole, one with several parts, and a wrong setting.
    Each gives a right result, or a sentence that I understand.
 
-Ask me before you change anything in Karta's folder. Never print its .env file:
-it has passwords in it. Keep the files that COMPOSE_FILE names already.
+Ask me before you change anything in Karta's folder, and show me the lines for its
+.env file. Never print that file: it has passwords in it. Keep the files that
+COMPOSE_FILE names already.
 ```
 
 What stays with you:

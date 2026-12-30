@@ -1,10 +1,11 @@
-/** Settings › Tools (/settings/tools, admins, D-260): the custom tools that are installed, to read only. */
+/** Integrations › Tools (/settings/tools, admins, D-260): the custom tools that are installed, to read only. */
 import useSWR from "swr";
 import type { ApiError } from "../api/client.ts";
 import { docsUrl } from "../brand/docs.ts";
 import { RelativeTime } from "../layers/PublishingTab.tsx";
 import { type InstalledTool, TOOLS_KEY } from "../recipes/api.ts";
 import { Alert, Badge, PageHeader, Spinner } from "../ui/index.tsx";
+import { IntegrationsTabs } from "./IntegrationsTabs.tsx";
 
 const STATE = {
   ok: { label: "Ready", tone: "green" },
@@ -28,10 +29,10 @@ export function ToolsPage() {
   return (
     <div>
       <PageHeader
-        title="Tools"
-        badges={<Badge>Experimental</Badge>}
-        description="Extra steps for making a layer from other layers. Whoever runs the server installs them."
+        title="Integrations"
+        description="Experimental. Extra steps for making a layer from other layers. Whoever runs the server installs them."
       />
+      <IntegrationsTabs current="tools" />
       {error ? (
         <Alert title="The tools could not be loaded">{error.message}</Alert>
       ) : !data ? (

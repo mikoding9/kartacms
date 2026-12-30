@@ -1,10 +1,8 @@
-# EXPERIMENTAL: a template to run a custom tool beside karta-worker. Make a copy for your tool,
-# with its name instead of "example". It must be the name in the tool's manifest:
-#   sed -e 's/example/my-tool/g' -e 's/EXAMPLE/MY_TOOL/g' \
-#     deploy/compose.tool-example.yaml > deploy/compose.tool-my-tool.yaml
-# Then add the copy to a preset that runs karta-worker, in .env:
-#   COMPOSE_FILE=deploy/compose.yaml:deploy/compose.tool-my-tool.yaml
-#   KARTA_TOOL_MY_TOOL_IMAGE=<its image, from a registry best by digest: name@sha256:…>
+# EXPERIMENTAL: runs the custom tool "example" beside karta-worker. As it comes with Karta, this
+# file is a template: copy it, and put the name of your tool in place of that word everywhere.
+# https://kartacms.com/docs/guides/write-a-custom-tool/#5-install-it has the command.
+# In .env, COMPOSE_FILE names this file after a preset that runs karta-worker, and
+# KARTA_TOOL_EXAMPLE_IMAGE names the image, best by its digest if it is from a registry.
 # With several tools, name all of them in KARTA_TOOLS in .env: each file knows only its own.
 #
 # A tool opens files from strangers with large libraries, and its code isn't Karta's. So it

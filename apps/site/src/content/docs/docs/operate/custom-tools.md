@@ -60,7 +60,7 @@ This starts the tool, and starts the worker again so that it knows of it.
 
 ## Check it
 
-As an admin, open **Settings**, then **Tools**. The tool is there and says **Ready**. If it says **No answer**, wait five minutes, since the worker asks again that often. Then look at the logs:
+As an admin, open **Integrations**, then **Tools**. The tool is there and says **Ready**. If it says **No answer**, wait five minutes, since the worker asks again that often. Then look at the logs:
 
 ```sh
 docker compose ps

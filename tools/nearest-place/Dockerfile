@@ -1,4 +1,6 @@
-# Copy karta_tool.py into this folder first: ../karta_tool.py. Then: docker build -t nearest-place .
+# karta_tool.py must be in this folder too. It is one folder up in Karta's repository, and the
+# guide says how to get it: https://kartacms.com/docs/guides/write-a-custom-tool/
+#   docker build -t nearest-place .
 FROM ghcr.io/osgeo/gdal:ubuntu-small-3.13.4
 RUN useradd --system --uid 10010 --no-create-home tool
 WORKDIR /app

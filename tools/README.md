@@ -39,6 +39,8 @@ python tool.py run --input regions=a.gpkg --params p.json --out result.gpkg
 python tool.py check --input regions=a.gpkg --params p.json
 ```
 
+`check` needs GeoPackages. `ogr2ogr areas.gpkg areas.geojson` makes one from the sample of `nearest-place`.
+
 Good to know:
 
 - Files for the time of the run go to `job.folder`. The folder is deleted afterwards, and `/tmp` is the only place a tool can write in its container.

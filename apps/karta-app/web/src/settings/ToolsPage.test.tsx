@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installed } from "../recipes/fixtures.ts";
 import { renderAt, stubFetch } from "../test/utils.tsx";
@@ -26,11 +26,25 @@ describe("the installed tools (D-260)", () => {
         manifest: null,
       }),
     ]);
-    const [first, second] = await screen.findAllByRole("listitem");
+    const list = await screen.findByRole("list", { name: "Installed tools" });
+    const [first, second] = within(list).getAllByRole("listitem");
     expect(first).toHaveTextContent("Available land for wind or solarReady");
     expect(first).toHaveTextContent("version 0.1.0");
     expect(second).toHaveTextContent("brokenCan't be used");
     expect(second).toHaveTextContent("inputs: two have the same name");
+  });
+
+  it("is a tab of Integrations, beside Webhooks (D-269)", async () => {
+    show([]);
+    const tabs = await screen.findByRole("navigation", { name: "Integrations sections" });
+    expect(within(tabs).getByRole("link", { name: "Tools" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(tabs).getByRole("link", { name: "Webhooks" })).toHaveAttribute(
+      "href",
+      "/settings/webhooks",
+    );
   });
 
   it("says in one sentence that there are none", async () => {

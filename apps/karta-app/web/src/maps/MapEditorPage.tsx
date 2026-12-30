@@ -876,11 +876,13 @@ function MapEditor({
   const [part, setPart] = useState<string | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const paged = hasPage(draft.design) ? draft.design : null;
-  /** A look without a layout shows on the usual page. */
+  /** Without a layout, visitors get the usual page: with the map's look, if it has one. */
   const [usual] = useState(usualDesign);
   const design =
-    paged ?? (drawer === "look" ? { ...usual, ...draft.design, panels: usual.panels } : null);
-  const arranging = drawer === "layout" && !readOnly;
+    paged ??
+    (pageOpen || drawer === "look" ? { ...usual, ...draft.design, panels: usual.panels } : null);
+  // The usual page is only looked at. Its parts can be moved once Layout has made it the map's own.
+  const arranging = drawer === "layout" && paged !== null && !readOnly;
   const framed = design !== null && (pageOpen || drawer === "layout" || drawer === "look");
   const page = useDraftPage({
     draft,
@@ -1085,7 +1087,7 @@ function MapEditor({
           </div>
           <MapReadout map={canvasMap} />
         </div>
-        {!readOnly && paged && framed && (
+        {!readOnly && framed && (
           <div className={cx(GLASS, "pointer-events-auto shrink-0 rounded-lg p-1")}>
             <ToggleGroup
               aria-label="Show the page as on"
@@ -1112,23 +1114,19 @@ function MapEditor({
             )}
           >
             {/* What changes the view or a step is an icon; what acts on the map is a word. */}
-            {paged && (
-              <>
-                <IconButton
-                  label="Show the visitor's page"
-                  tooltipSide="bottom"
-                  aria-pressed={framed}
-                  className={framed ? "bg-primary-50 text-primary-700" : undefined}
-                  onClick={() => {
-                    if (framed && (drawer === "layout" || drawer === "look")) setDrawer(null);
-                    setPageOpen(!framed);
-                  }}
-                >
-                  <PiTelevision className="size-4" aria-hidden />
-                </IconButton>
-                <span className="mx-1 h-5 w-px bg-neutral-300 max-md:hidden" aria-hidden />
-              </>
-            )}
+            <IconButton
+              label="Show the visitor's page"
+              tooltipSide="bottom"
+              aria-pressed={framed}
+              className={framed ? "bg-primary-50 text-primary-700" : undefined}
+              onClick={() => {
+                if (framed && (drawer === "layout" || drawer === "look")) setDrawer(null);
+                setPageOpen(!framed);
+              }}
+            >
+              <PiTelevision className="size-4" aria-hidden />
+            </IconButton>
+            <span className="mx-1 h-5 w-px bg-neutral-300 max-md:hidden" aria-hidden />
             <IconButton
               label="Undo"
               tooltipSide="bottom"

@@ -6,9 +6,14 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-30
+
+An example, a template and a guide for building custom tools of your own.
+
 ### Upgrading from 0.15.0
 
-- **If you use the custom tool `available-land`** (experimental): it now comes from [karta-energy](https://github.com/mikoding9/karta-energy). Take `deploy/compose.tool-available-land.yaml` out of `COMPOSE_FILE` and `KARTA_TOOL_AVAILABLE_LAND_IMAGE` out of `.env`, and add the files of karta-energy, as [Add a custom tool](https://kartacms.com/docs/operate/custom-tools/) says. Recipes with it go on working.
+- **If you use the custom tool `available-land`** (experimental): it now comes from [karta-energy](https://github.com/mikoding9/karta-energy). Take `deploy/compose.tool-available-land.yaml` out of `COMPOSE_FILE` and `KARTA_TOOL_AVAILABLE_LAND_IMAGE` out of `.env`, and add the files of karta-energy, as [Add a custom tool](https://kartacms.com/docs/operate/custom-tools/) says. Recipes with it go on working. Without it there is nothing to do.
+- There is no migration and no new setting.
 
 ### Added
 
@@ -17,6 +22,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Changed
 
+- **Show the visitor's page** is in the editor of every map. Before, a map without a design of its own had no such button. It shows the standard page then, as on a desktop or a phone, and changes nothing.
+- **Webhooks and Tools share one page, Integrations** (D-269), with a tab for each. Their addresses stay the same.
 - **Releases have no image of `available-land` any more** (D-268). It has releases of its own, in karta-energy.
 - **A tool whose name differs from the one in `KARTA_TOOLS`** is shown with a message that says so.
 
@@ -888,7 +895,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/mikoding9/kartacms/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/mikoding9/kartacms/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/mikoding9/kartacms/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/mikoding9/kartacms/compare/v0.12.0...v0.13.0
