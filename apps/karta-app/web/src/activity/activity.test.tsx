@@ -307,6 +307,25 @@ describe("JobsPage", () => {
 describe("JobDetailPage", () => {
   const layerA = makeLayer({ id: "la", title: "Roads", sourceType: "upload", uploadId: "up1" });
 
+  it.each([
+    ["running", [], null],
+    ["succeeded", [{ id: "la", slug: "roads", title: "Roads" }], "/maps/m1?add=la"],
+    ["failed", [], "/maps/m1"],
+  ] as const)(
+    "leads back to the map it was started from, when %s (D-267)",
+    async (status, layers, href) => {
+      stubFetch({
+        "GET /api/jobs/job1": { body: { job: makeJob({ status }), layers } },
+        "GET /api/uploads/up1": { body: { upload: makeUpload(), jobs: [], layers: [] } },
+      });
+      renderAt("/jobs/job1?map=m1", <JobDetailPage id="job1" />);
+      await screen.findByRole("heading", { name: "Load data" });
+      const back = screen.queryByRole("link", { name: "Back to your map" });
+      if (href) expect(back).toHaveAttribute("href", href);
+      else expect(back).toBeNull();
+    },
+  );
+
   it("shows a finished ingest with its upload and layers", async () => {
     stubFetch({
       "GET /api/jobs/job1": {

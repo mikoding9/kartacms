@@ -26,10 +26,13 @@ import {
   LuSearch,
   LuTrash2,
   LuUngroup,
+  LuUpload,
   LuX,
   LuZoomIn,
 } from "react-icons/lu";
 import type { Layer, MapGroup, MapLayerInput, Style, StyleLayer } from "../api/types.ts";
+import { canAddData } from "../auth/can.ts";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { conditionCount } from "../layers/filters.ts";
 import { LargeLayerHint } from "../layers/LargeLayerHint.tsx";
 import { isLargeLive } from "../layers/largeLayer.ts";
@@ -41,6 +44,7 @@ import {
   ActionsMenu,
   Badge,
   Button,
+  ButtonLink,
   Checkbox,
   Collapsible,
   FormDialog,
@@ -128,9 +132,11 @@ export function MapLayersPanel({
   disabled = false,
   basemapHasNames = false,
   map = null,
+  mapId,
   openIds,
   onOpenIds,
 }: {
+  mapId: string;
   /** The layers whose settings are shown; kept by the page, as the drawer closes. */
   openIds: ReadonlySet<string>;
   onOpenIds: (ids: ReadonlySet<string>) => void;
@@ -352,6 +358,7 @@ export function MapLayersPanel({
       </p>
       {picking && (
         <AddLayersDialog
+          mapId={mapId}
           allLayers={allLayers}
           onMap={new Set(layers.map((layer) => layer.layerId))}
           room={MAX_MAP_LAYERS - layers.length}
@@ -892,18 +899,21 @@ function LayerRow({
 }
 
 function AddLayersDialog({
+  mapId,
   allLayers,
   onMap,
   room,
   onClose,
   onAdd,
 }: {
+  mapId: string;
   allLayers: Layer[] | undefined;
   onMap: Set<string>;
   room: number;
   onClose: () => void;
   onAdd: (layerIds: string[]) => void;
 }) {
+  const canUpload = canAddData(useCurrentUser());
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const matches = useMemo(() => {
@@ -993,6 +1003,15 @@ function AddLayersDialog({
             );
           })}
         </ul>
+      )}
+      {canUpload && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-3">
+          <p className="text-sm text-neutral-600">Is your data not here yet?</p>
+          <ButtonLink href={`/layers/new?source=upload&map=${encodeURIComponent(mapId)}`}>
+            <LuUpload className="size-4" aria-hidden />
+            Upload data
+          </ButtonLink>
+        </div>
       )}
       {tooMany && (
         <p className="text-xs text-red-600">

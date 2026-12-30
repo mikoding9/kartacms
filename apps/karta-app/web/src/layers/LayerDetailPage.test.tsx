@@ -1034,21 +1034,22 @@ describe("Deleting an upload layer and its file (D-156, D-258)", () => {
   const replaced = { ...uploaded, uploadId: "up2", sourceTable: "roads_cd34" };
 
   it("names the new file, and asks again, when the data was replaced meanwhile", async () => {
+    // Replaced as the delete arrives: the panel may read the file again until then.
     let current = uploaded;
     const { dialog, submit, deletes, location } = await openDelete({
       [`GET ${PATH}`]: () => ({ body: { layer: current } }),
       "GET /api/uploads/up1": () => uploadReply(current === uploaded ? [self] : []),
       "GET /api/uploads/up2": uploadReply([self], "up2", "new.gpkg"),
-      [`DELETE ${PATH}`]: ({ url }) =>
-        url.endsWith("=up2")
-          ? { body: { uploadDeleted: true } }
-          : {
-              status: 409,
-              body: { error: "upload_changed", message: "The layer's data has been replaced." },
-            },
+      [`DELETE ${PATH}`]: ({ url }) => {
+        if (url.endsWith("=up2")) return { body: { uploadDeleted: true } };
+        current = replaced;
+        return {
+          status: 409,
+          body: { error: "upload_changed", message: "The layer's data has been replaced." },
+        };
+      },
     });
     await within(dialog).findByRole("checkbox", { name: OPTION });
-    current = replaced;
     await submit();
     // Nothing was deleted: the dialog stays, and names the file that would go now.
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("has been replaced");

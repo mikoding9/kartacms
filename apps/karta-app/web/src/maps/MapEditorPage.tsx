@@ -39,7 +39,7 @@ import {
 import { PiTelevision } from "react-icons/pi";
 import { TbLiveView } from "react-icons/tb";
 import useSWR, { useSWRConfig } from "swr";
-import { Link, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type {
   Basemap,
@@ -86,6 +86,7 @@ import {
   basemapValue,
   draftFromMap,
   type Extent,
+  MAX_MAP_LAYERS,
   type MapDraft,
   mapStyleUrl,
   sameDraft,
@@ -124,7 +125,8 @@ import { useServerDraft } from "./editor/useServerDraft.ts";
 import { useSharedCamera } from "./editor/useSharedCamera.ts";
 import { ViewSettings } from "./editor/ViewSettings.tsx";
 import { leftOutLines, versionLabel, versionUrl } from "./editor/versions.ts";
-import { layersOf, updateLayer } from "./items.ts";
+import { addLayers, layersOf, updateLayer } from "./items.ts";
+import { forgetLastMap, useLastMap, useRememberedMap } from "./lastMap.ts";
 import { drawnFilter } from "./layerFilter.ts";
 import { layerNames, UNSEEN_LAYER } from "./layerNames.ts";
 import { isMapsList } from "./list.ts";
@@ -200,6 +202,15 @@ export function MapEditorPage({ id }: { id: string }) {
   const { data, error, isLoading, mutate } = useSWR<{ map: KartaMap }, ApiError>(key);
   // Bumped by "Reload" after a conflict, to start a fresh editor on the latest map.
   const [generation, setGeneration] = useState(0);
+  // The sidebar led here, and the map is gone meanwhile: the list is what helps.
+  const [, navigate] = useLocation();
+  const remembered = useMemo(() => useLastMap.getState().last?.mapId === id, [id]);
+  const gone = error?.status === 404;
+  useEffect(() => {
+    if (!gone || !remembered) return;
+    forgetLastMap();
+    navigate("/maps", { replace: true });
+  }, [gone, remembered, navigate]);
 
   let content: React.ReactNode;
   if (isLoading) {
@@ -232,6 +243,7 @@ export function MapEditorPage({ id }: { id: string }) {
       <MapEditor
         key={`${data.map.id}:${generation}`}
         initial={data.map}
+        userId={user.id}
         canAdminister={can(user, "administer")}
         canWithdraw={canWithdrawMap(data.map, user)}
         readOnly={!canEditMap(data.map, user) && !data.map.canEditWithoutClosed}
@@ -247,8 +259,15 @@ export function MapEditorPage({ id }: { id: string }) {
   return <div className="p-6 md:p-8">{content}</div>;
 }
 
+/** The layers that the address asks to put on the map. */
+function useAddedLayers(): string[] | null {
+  const ids = new URLSearchParams(useSearch()).get("add");
+  return useMemo(() => ids?.split(",") ?? null, [ids]);
+}
+
 function MapEditor({
   initial,
+  userId,
   canAdminister,
   canWithdraw,
   readOnly,
@@ -257,6 +276,7 @@ function MapEditor({
   onReload,
 }: {
   initial: KartaMap;
+  userId: string;
   /** Admins share every way; owners as the Share dialog allows (D-133, D-170). */
   canAdminister: boolean;
   /** The caller may make it private or delete it, even when they may not change it (D-170). */
@@ -269,7 +289,9 @@ function MapEditor({
   onReload: () => Promise<void>;
 }) {
   const { mutate: globalMutate } = useSWRConfig();
-  const { data: layersData } = useSWR<{ layers: Layer[] }, ApiError>("/api/layers");
+  const { data: layersData, isValidating: layersLoading } = useSWR<{ layers: Layer[] }, ApiError>(
+    "/api/layers",
+  );
   const { data: basemapsData } = useSWR<{ basemaps: Basemap[] }, ApiError>("/api/basemaps");
   const basemaps = basemapsData?.basemaps;
   const defaultBasemap = basemaps?.find((basemap) => basemap.isDefault);
@@ -361,6 +383,52 @@ function MapEditor({
   );
   const getImage = useMapImages(canvasMap);
   useSharedCamera(canvasMap, following ? kept.id : null);
+  useRememberedMap(initial.id, userId, canvasMap);
+
+  // Back in the tab that made these changes: on with them. Undo leads to the saved map.
+  const own = kept.offer?.own ? kept.offer.draft : null;
+  const { change } = history;
+  const { settle } = kept;
+  useEffect(() => {
+    if (!own) return;
+    change(() => own);
+    settle();
+  }, [own, change, settle]);
+
+  // `?add=` brings the layers of an upload that was started here (D-267), once.
+  const [, navigate] = useLocation();
+  const toAdd = useAddedLayers();
+  useEffect(() => {
+    if (!toAdd || readOnly || !kept.ready || !layersData || layersLoading) return;
+    navigate(`/maps/${encodeURIComponent(initial.id)}`, { replace: true });
+    const onMap = new Set(draftLayers.map(({ layerId }) => layerId));
+    const found = layersData.layers.filter(({ id }) => toAdd.includes(id) && !onMap.has(id));
+    const added = found.slice(0, Math.max(0, MAX_MAP_LAYERS - onMap.size));
+    if (added.length > 0) {
+      change((current) => ({
+        ...current,
+        items: addLayers(
+          current.items,
+          added.map(({ id }) => id),
+        ),
+      }));
+      const what = added.length === 1 ? `“${added[0]?.title}” is` : `${added.length} layers are`;
+      toast.success(`${what} on the map. Save to keep ${added.length === 1 ? "it" : "them"}.`);
+    }
+    if (added.length < found.length) {
+      toast.warning(`A map holds at most ${MAX_MAP_LAYERS} layers, so not all could be added.`);
+    }
+  }, [
+    toAdd,
+    readOnly,
+    kept.ready,
+    layersData,
+    layersLoading,
+    draftLayers,
+    initial.id,
+    change,
+    navigate,
+  ]);
 
   const infoById = useMemo(() => {
     const info = new Map<string, LayerInfo>();
@@ -1142,6 +1210,7 @@ function MapEditor({
           >
             {drawer === "layers" && (
               <MapLayersPanel
+                mapId={initial.id}
                 disabled={readOnly}
                 items={draft.items}
                 infoById={infoById}
@@ -1281,7 +1350,7 @@ function MapEditor({
       )}
 
       <ConfirmDialog
-        open={kept.offer !== null}
+        open={kept.offer !== null && !kept.offer.own}
         // Closing it any other way starts from the saved map; undo brings the changes back.
         onOpenChange={(open) => {
           if (open || !kept.offer) return;

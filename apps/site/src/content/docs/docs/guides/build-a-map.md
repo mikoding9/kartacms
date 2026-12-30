@@ -8,9 +8,11 @@ Put layers together over a background and save the result. Everyone who can sign
 ## Make a map
 
 1. Go to **Maps** and choose **New map**. Give it a title.
-2. Choose **Add layers** and pick what you need.
+2. Choose **Add layers** and pick what you need. If your data isn't in Karta yet, choose **Upload data** there. When the upload is done, **Back to your map** puts the new layer on it.
 3. Put the layers in order. The top of the list is the top of the map.
 4. Choose **Save**.
+
+You can leave the map for another page at any time. **Maps** in the menu brings you back to it, with the changes you haven't saved. To see the list of maps, choose **Maps** once more.
 
 ## Set up each layer
 

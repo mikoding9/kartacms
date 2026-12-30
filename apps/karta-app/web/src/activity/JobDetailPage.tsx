@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { LuRotateCcw, LuX } from "react-icons/lu";
+import { LuMap, LuRotateCcw, LuX } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { ApiError, api, NO_DATA } from "../api/client.ts";
 import type { Job, Layer, LayerRef, LayerSchedule, UploadDetail } from "../api/types.ts";
 import { LargeLayerHint } from "../layers/LargeLayerHint.tsx";
@@ -12,6 +12,7 @@ import { type LayerRecipe, recipeKey } from "../recipes/api.ts";
 import {
   Alert,
   Button,
+  ButtonLink,
   ConfirmDialog,
   EmptyState,
   PageHeader,
@@ -108,6 +109,35 @@ function ComesBack({ layerId }: { layerId: string }) {
   );
 }
 
+/** For an upload that was started in a map's editor (`?map=`): back to it, with the new layers (D-267). */
+function BackToMap({ job, layers }: JobAnswer) {
+  const mapId = new URLSearchParams(useSearch()).get("map");
+  if (!mapId) return null;
+  const done = job.status === "succeeded" && layers.length > 0;
+  const add = done ? `?add=${layers.map(({ id }) => encodeURIComponent(id)).join(",")}` : "";
+  const what = layers.length === 1 ? "The new layer" : "The new layers";
+  return (
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-surface p-4">
+      <p className="text-sm text-neutral-700">
+        {done
+          ? `${what} can go on your map now.`
+          : isJobActive(job)
+            ? "When this is done, you can go back to your map with the new layer."
+            : "There is no new layer for your map."}
+      </p>
+      {!isJobActive(job) && (
+        <ButtonLink
+          href={`/maps/${encodeURIComponent(mapId)}${add}`}
+          variant={done ? "primary" : "secondary"}
+        >
+          <LuMap className="size-4" aria-hidden />
+          Back to your map
+        </ButtonLink>
+      )}
+    </div>
+  );
+}
+
 function JobDetail({ job, layers }: JobAnswer) {
   const { mutate } = useSWRConfig();
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -167,6 +197,7 @@ function JobDetail({ job, layers }: JobAnswer) {
           ) : undefined
         }
       />
+      <BackToMap job={job} layers={layers} />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Status">
           <dl className="divide-y divide-neutral-100 text-sm">

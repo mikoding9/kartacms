@@ -7,7 +7,7 @@
 import { type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { LuFileUp } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { ApiError, NO_DATA } from "../api/client.ts";
 import type { UploadSettings } from "../api/types.ts";
 import { can } from "../auth/can.ts";
@@ -65,6 +65,8 @@ export function UploadPanel() {
 
 function Uploader({ settings, options }: { settings: UploadSettings; options: TeamOptions }) {
   const [, navigate] = useLocation();
+  /** The map whose editor sent the person here: the job's page leads back to it (D-267). */
+  const forMap = new URLSearchParams(useSearch()).get("map");
   const { mutate } = useSWRConfig();
   const inputId = useId();
   const helpId = useId();
@@ -145,7 +147,7 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
         mutate(`/api/uploads/${upload.id}`),
       ]);
       reloadStorage();
-      navigate(`/jobs/${job.id}`);
+      navigate(`/jobs/${job.id}${forMap ? `?map=${encodeURIComponent(forMap)}` : ""}`);
     } catch (error) {
       controller.current = null;
       reloadStorage();
