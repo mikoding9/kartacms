@@ -194,7 +194,7 @@ COMPOSE_FILE=deploy/compose.yaml:deploy/compose.tool-measure-area.yaml
 KARTA_TOOL_MEASURE_AREA_IMAGE=measure-area
 ```
 
-Start it with `docker compose up -d`. **Measure areas** is then among the steps of a recipe, and under **Settings**, **Tools**.
+Start it with `docker compose up -d`. **Measure areas** is then among the steps of a recipe, and under **Integrations**, **Tools**.
 
 This works where you built the image. For a server elsewhere, push the image to a registry that the server can reach, and name it with its digest.
 

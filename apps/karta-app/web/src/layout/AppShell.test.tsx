@@ -96,8 +96,7 @@ describe("AppShell", () => {
       "Audit log",
       "API keys",
       "Catalogue",
-      "Webhooks",
-      "Tools",
+      "Integrations",
       "Account",
       "API reference",
     ]);
@@ -292,7 +291,7 @@ describe("AppShell", () => {
       within(settings)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Catalogue", "Webhooks", "Tools", "Account"]);
+    ).toEqual(["Catalogue", "Integrations", "Account"]);
   });
 
   it("gives other users a Settings section with Account only", async () => {

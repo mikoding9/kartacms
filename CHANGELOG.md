@@ -17,6 +17,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Changed
 
+- **Webhooks and Tools share one page, Integrations** (D-269), with a tab for each. Their addresses stay the same.
 - **Releases have no image of `available-land` any more** (D-268). It has releases of its own, in karta-energy.
 - **A tool whose name differs from the one in `KARTA_TOOLS`** is shown with a message that says so.
 

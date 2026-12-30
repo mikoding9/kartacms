@@ -172,7 +172,7 @@ If a run fails, the layer keeps the data it had. The reason is under **Made from
 | A raster can't be used | It must be of the kind **Data**, and not hold class codes such as land cover: their numbers are names, not measurements. If yours are measurements, choose **Reprocess** on the raster's page and untick **Categories**. The file you uploaded must still be there |
 | The raster is too wide for its steepness | It may reach over 20 degrees at most. Use a part of it |
 | Too many levels | Choose a larger distance between the values. There can be 200 |
-| The tool doesn't answer, or failed | The message has the tool's own reason, if it gave one. Ask whoever runs your Karta to look at **Settings › Tools** |
+| The tool doesn't answer, or failed | The message has the tool's own reason, if it gave one. Ask whoever runs your Karta to look at **Integrations › Tools** |
 | Fewer features than you expect | Features without a shape are left out |
 
 Unless the operator changed it, a recipe can read layers of up to a million features each and a raster of up to 250 million cells, and a run may take 15 minutes. The [settings](/docs/operate/settings/#uploads-and-files) have all limits. Where people have a storage limit, the new layer counts for the person whose recipe it is.

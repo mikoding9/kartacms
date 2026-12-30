@@ -1,5 +1,5 @@
 /**
- * Settings › Webhooks (/settings/webhooks, admins, D-177): the addresses that
+ * Integrations › Webhooks (/settings/webhooks, admins, D-177): the addresses that
  * are told what changed, each with its state and last delivery. Adding one shows
  * its signing secret once. The list shows an address's host only.
  */
@@ -22,6 +22,7 @@ import {
   type TableFilter,
   useTableView,
 } from "../ui/index.tsx";
+import { IntegrationsTabs } from "./IntegrationsTabs.tsx";
 import { SecretsKeyHelp } from "./SecretsKeyHelp.tsx";
 import { SetUpBy } from "./SetUpBy.tsx";
 import { WebhookDialog, WebhookSecretDialog } from "./webhookDialogs.tsx";
@@ -146,7 +147,7 @@ export function WebhooksPage() {
   return (
     <div>
       <PageHeader
-        title="Webhooks"
+        title="Integrations"
         description={`Tell other systems when layers and maps change, so they don't have to ask ${APP_NAME}.`}
         actions={
           <Button variant="primary" disabled={noKey} onClick={() => setAdding(true)}>
@@ -155,6 +156,7 @@ export function WebhooksPage() {
           </Button>
         }
       />
+      <IntegrationsTabs current="webhooks" />
       {noKey && (
         <div className="mb-4">
           <SecretsKeyHelp what="Each webhook has a secret that proves its messages are real." />

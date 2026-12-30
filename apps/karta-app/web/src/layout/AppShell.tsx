@@ -6,6 +6,7 @@ import { Suspense, useEffect, useId, useState } from "react";
 import type { IconType } from "react-icons";
 import {
   LuArrowUpRight,
+  LuBlocks,
   LuBookOpen,
   LuCompass,
   LuFolder,
@@ -23,8 +24,6 @@ import {
   LuType,
   LuUserRound,
   LuUsers,
-  LuWebhook,
-  LuWrench,
   LuX,
 } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
@@ -141,17 +140,10 @@ const NAV: NavSection[] = [
         needs: "administer",
       },
       {
-        label: "Webhooks",
+        label: "Integrations",
         href: "/settings/webhooks",
-        icon: LuWebhook,
-        isActive: under("/settings/webhooks"),
-        needs: "administer",
-      },
-      {
-        label: "Tools",
-        href: "/settings/tools",
-        icon: LuWrench,
-        isActive: under("/settings/tools"),
+        icon: LuBlocks,
+        isActive: (path) => under("/settings/webhooks")(path) || under("/settings/tools")(path),
         needs: "administer",
       },
       { label: "Account", href: "/account", icon: LuUserRound, isActive: under("/account") },

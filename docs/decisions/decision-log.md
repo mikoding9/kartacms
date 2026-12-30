@@ -3037,3 +3037,12 @@ Reason: an early tester lost their map each time they needed new data for it, an
 - **One container for each publisher,** later: when karta-energy has a second tool, both share an image and a container. `karta_tool.py` must learn to offer several. It isn't built yet, because nobody needs it yet.
 
 Reason: a tool for energy planning has other people, other releases and other tests than a CMS. An example has to be short enough to read whole, and that one was not.
+
+<a id="d-269"></a>
+**D-269. Webhooks and Tools share one page, Integrations. Changes the sidebar of [D-177](#d-177) and [D-260](#d-260).**
+
+- **One sidebar item with two tabs,** as People has for users and teams. Both connect Karta with something outside it, only admins see them, and most open them rarely. Many servers have no tools at all.
+- **Two tabs, not one list:** webhooks are added and changed in the panel, tools are installed on the server and only shown.
+- **The addresses stay,** `/settings/webhooks` and `/settings/tools`, so links in notifications, the audit log and bookmarks go on working. The command palette finds both by their names.
+
+Reason: the owner asked for it, and the sidebar is shorter by an item that is empty for most.
