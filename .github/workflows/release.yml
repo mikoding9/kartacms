@@ -1,8 +1,7 @@
 name: Release
 
-# For a version tag (vX.Y.Z): publishes the images of karta-app, karta-worker and the
-# custom tool available-land (experimental, D-260) to GHCR, each built natively on amd64 and arm64 and joined into one
-# multi-arch tag, then creates the GitHub Release from the tag's CHANGELOG
+# For a version tag (vX.Y.Z): publishes the images of karta-app and karta-worker to
+# GHCR, each built natively on amd64 and arm64 and joined into one multi-arch tag, then creates the GitHub Release from the tag's CHANGELOG
 # section, with the deploy bundle attached (D-147).
 #
 # Everything published carries a signed statement of where it was built, and
@@ -68,7 +67,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        image: [karta-app, karta-worker, karta-tool-available-land]
+        image: [karta-app, karta-worker]
         arch: [amd64, arm64]
         include:
           - image: karta-app
@@ -83,12 +82,6 @@ jobs:
             target: prod
             description: kartaCMS worker (GDAL, tippecanoe, spreet, build_pbf_glyphs)
             licenses: AGPL-3.0-only
-          - image: karta-tool-available-land
-            context: tools
-            file: tools/available-land/Dockerfile
-            target: ""
-            description: "Experimental custom tool for kartaCMS: available land for wind or solar"
-            licenses: MIT
           - arch: amd64
             runner: ubuntu-24.04
           - arch: arm64
@@ -149,9 +142,6 @@ jobs:
       - name: Check the worker's tools
         if: matrix.image == 'karta-worker'
         run: docker run --rm "$BUILT" python -m karta_worker --check-tools
-      - name: Check the custom tool's manifest and protocol
-        if: matrix.image == 'karta-tool-available-land'
-        run: docker run --rm --network none "$BUILT" python3 tool.py check
       - name: List what is in the image (SBOM)
         run: |
           syft="$(sed -n 's/^FROM \(.*@sha256:.*\) AS syft$/\1/p' .github/tools/Dockerfile)"
@@ -204,12 +194,6 @@ jobs:
             for i in karta-app karta-worker; do echo "$IMAGE_PREFIX/$i:$VERSION"; done
             echo '```'
             echo
-            echo "Experimental, a custom tool that only runs if you add it:"
-            echo
-            echo '```'
-            echo "$IMAGE_PREFIX/karta-tool-available-land:$VERSION"
-            echo '```'
-            echo
             echo "### Deploy bundle"
             echo
             echo "\`kartacms-deploy-$VERSION.tar.gz\` runs this version from the images above without the source: the Compose presets, the files they mount, the backup and setup scripts, and an \`.env.example\` set to this version. Unpack it, follow its README, or see [Published images](https://github.com/$GITHUB_REPOSITORY/blob/$REF/docs/architecture/05-deployment.md#published-images)."
@@ -245,7 +229,7 @@ jobs:
       packages: write # the statements are kept beside the image too
     strategy:
       matrix:
-        image: [karta-app, karta-worker, karta-tool-available-land]
+        image: [karta-app, karta-worker]
         arch: [amd64, arm64]
     env:
       IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.image }}
@@ -295,9 +279,6 @@ jobs:
           - image: karta-worker
             description: kartaCMS worker (GDAL, tippecanoe, spreet, build_pbf_glyphs)
             licenses: AGPL-3.0-only
-          - image: karta-tool-available-land
-            description: "Experimental custom tool for kartaCMS: available land for wind or solar"
-            licenses: MIT
     env:
       IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.image }}
       VERSION: ${{ needs.check.outputs.version }}

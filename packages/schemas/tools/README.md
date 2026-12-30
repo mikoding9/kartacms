@@ -113,7 +113,7 @@ A field that a tool keeps goes through two files, and comes back in the type it 
 
 ```json
 {
-  "result": {"href": "http://tool-available-land:8080/jobs/…/results/result", "type": "application/geopackage+sqlite3"},
+  "result": {"href": "http://tool-nearest-place:8080/jobs/…/results/result", "type": "application/geopackage+sqlite3"},
   "report": {"value": {"used": {"mw_per_km2": 3}, "notes": ["…"]}}
 }
 ```

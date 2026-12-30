@@ -109,11 +109,11 @@ Experimental: these can change in any version. [Add a custom tool](/docs/operate
 
 | Setting | Default | What it is |
 |---|---|---|
-| `KARTA_TOOLS` | None | The name and address of each tool, with commas between: `available-land=http://tool-available-land:8080`. The same for every worker |
+| `KARTA_TOOLS` | None | The name and address of each tool, with commas between: `measure-area=http://tool-measure-area:8080`. The same for every worker |
 | `KARTA_TOOL_MAX_BYTES` | 2 GiB | The largest file that a tool gets or gives |
-| `KARTA_TOOL_AVAILABLE_LAND_IMAGE` | None | The image of the tool that comes with Karta. Its Compose file needs it |
-| `KARTA_TOOL_AVAILABLE_LAND_MEMORY` | `1g` | The memory of this tool's container |
-| `KARTA_TOOL_AVAILABLE_LAND_RUNS` | 1 | How many of its runs may go on at once |
+| `KARTA_TOOL_<NAME>_IMAGE` | None | The image of a tool, with its name in capitals: `KARTA_TOOL_MEASURE_AREA_IMAGE`. For Compose files made from Karta's template |
+| `KARTA_TOOL_<NAME>_MEMORY` | `1g` | The memory of this tool's container |
+| `KARTA_TOOL_<NAME>_RUNS` | 1 | How many of its runs may go on at once |
 
 ## Exports
 

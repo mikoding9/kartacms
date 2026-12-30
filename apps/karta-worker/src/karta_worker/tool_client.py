@@ -432,10 +432,16 @@ def read_tool(name: str, url: str) -> Tool:
             log.warning("%s", e)
             raise BadManifest(str(e)) from e
     if answer.status == 404:
-        log.warning("tool %s has no process %s: is it from before the last upgrade?", name, name)
+        log.warning(
+            "tool %s at %s has no process %s: is its name in KARTA_TOOLS the one in its "
+            "manifest? A tool from before Karta 0.15.0 needs an update.",
+            name,
+            url,
+            name,
+        )
         raise BadManifest(
-            f'The tool "{name}" doesn\'t fit this version of Karta. Whoever runs this server has '
-            "to update the tool too."
+            f'The tool that runs as "{name}" has another name itself, or is too old for this '
+            "version of Karta. Whoever runs this server has to correct the name or update the tool."
         )
     if answer.status != 200:
         log.warning("tool %s: status %s for its process description", name, answer.status)

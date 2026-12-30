@@ -1,0 +1,5 @@
+{"type": "FeatureCollection", "features": [
+{"type": "Feature", "properties": {"name": "Harbour"}, "geometry": {"type": "Point", "coordinates": [0.2, 0]}},
+{"type": "Feature", "properties": {"name": "Hill"}, "geometry": {"type": "Point", "coordinates": [0.2, 0.4]}},
+{"type": "Feature", "properties": {"name": "Lake"}, "geometry": {"type": "Point", "coordinates": [1, 0.1]}}
+]}

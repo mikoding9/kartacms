@@ -67,7 +67,7 @@ One task per page, in five groups in the sidebar: Add data, Edit data, Make and 
 | Single sign-on with OpenID Connect | `05-deployment.md` (D-137) |
 | Backup, restore and upgrade | Adapted from `docs/operations.md` |
 | Monitoring | Adapted from `docs/operations.md` ("Monitor") |
-| Add a custom tool | New (D-260), from `05-deployment.md` and `tools/available-land/README.md`. The panel links to its address, `operate/custom-tools` |
+| Add a custom tool | New (D-260), from `05-deployment.md` and the README of karta-energy (D-268). The panel links to its address, `operate/custom-tools` |
 | Known limitations | Adapted from `docs/status.md` ("Known limitations and open items") |
 
 ### Reference

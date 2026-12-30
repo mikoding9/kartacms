@@ -1,9 +1,11 @@
-# EXPERIMENTAL: the custom tool "available-land" beside karta-worker. Not a preset of its own:
-# add it to one that runs karta-worker, in .env:
-#   COMPOSE_FILE=deploy/compose.yaml:deploy/compose.tool-available-land.yaml
-#   KARTA_TOOL_AVAILABLE_LAND_IMAGE=<the tool's image, by its digest: name@sha256:…>
-# Build the image from source: tools/available-land/README.md. For another tool, copy this
-# file, change its name everywhere, and name every tool in KARTA_TOOLS.
+# EXPERIMENTAL: a template to run a custom tool beside karta-worker. Make a copy for your tool,
+# with its name instead of "example". It must be the name in the tool's manifest:
+#   sed -e 's/example/my-tool/g' -e 's/EXAMPLE/MY_TOOL/g' \
+#     deploy/compose.tool-example.yaml > deploy/compose.tool-my-tool.yaml
+# Then add the copy to a preset that runs karta-worker, in .env:
+#   COMPOSE_FILE=deploy/compose.yaml:deploy/compose.tool-my-tool.yaml
+#   KARTA_TOOL_MY_TOOL_IMAGE=<its image, from a registry best by digest: name@sha256:…>
+# With several tools, name all of them in KARTA_TOOLS in .env: each file knows only its own.
 #
 # A tool opens files from strangers with large libraries, and its code isn't Karta's. So it
 # gets no secret, it runs with the fewest rights, and it is alone with the worker in a network
@@ -14,18 +16,18 @@ services:
   karta-worker:
     environment:
       # Name and address of every tool, with commas between them.
-      KARTA_TOOLS: ${KARTA_TOOLS:-available-land=http://tool-available-land:8080}
-    networks: [default, tool-available-land]
+      KARTA_TOOLS: ${KARTA_TOOLS:-example=http://tool-example:8080}
+    networks: [default, tool-example]
 
-  tool-available-land:
-    image: ${KARTA_TOOL_AVAILABLE_LAND_IMAGE:?set it to the image of the tool, by its digest}
+  tool-example:
+    image: ${KARTA_TOOL_EXAMPLE_IMAGE:?set it to the image of the tool, by its digest}
     environment:
       # Shown with the layers it makes. What is stated here; nothing can verify it.
-      KARTA_TOOL_IMAGE: ${KARTA_TOOL_AVAILABLE_LAND_IMAGE}
-      # Runs at once. One needs 0.25 GB of memory, or 0.6 GB with small cells and long distances.
-      KARTA_TOOL_RUNS: ${KARTA_TOOL_AVAILABLE_LAND_RUNS:-1}
+      KARTA_TOOL_IMAGE: ${KARTA_TOOL_EXAMPLE_IMAGE}
+      # Runs at once. Give it more memory if it may do several.
+      KARTA_TOOL_RUNS: ${KARTA_TOOL_EXAMPLE_RUNS:-1}
       KARTA_TOOL_MAX_BYTES: ${KARTA_TOOL_MAX_BYTES:-2147483648}
-    networks: [tool-available-land]
+    networks: [tool-example]
     # Collects what a killed job leaves; without it, dead programs use up pids_limit.
     init: true
     read_only: true
@@ -35,7 +37,7 @@ services:
     volumes:
       # On disk, not in memory. Only files in the making, deleted with their run.
       - /tmp
-    mem_limit: ${KARTA_TOOL_AVAILABLE_LAND_MEMORY:-1g}
+    mem_limit: ${KARTA_TOOL_EXAMPLE_MEMORY:-1g}
     # When the whole machine runs out of memory, a tool goes before the worker and PostgreSQL.
     oom_score_adj: 600
     healthcheck:
@@ -55,7 +57,7 @@ services:
 
 networks:
   # Named after the tool: tools in one network could reach each other.
-  tool-available-land:
+  tool-example:
     internal: true
     driver_opts:
       # Without an address of the machine itself in this network: `internal` alone leaves one,

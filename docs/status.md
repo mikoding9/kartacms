@@ -16,7 +16,7 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - Remote layers: raster XYZ, WMS, vector tiles, TileJSON and PMTiles, as they are or through a guarded proxy with an encrypted secret (D-091 to D-096).
 - Make a layer from other layers with a recipe of up to 10 steps: filter, select by place, join, buffer, clip, erase, dissolve. Karta makes it again when a source changes. Its API is experimental (D-253, D-254).
 - Start a recipe from a raster of values: work out the slope, draw areas or lines at certain values, and add numbers from a raster to areas (D-261). Save a recipe as a file and open it in another Karta (D-262).
-- Custom tools, experimental: an operator can add calculations of their own as steps of a recipe. The first, `available-land`, comes with each release and is off unless it is added (D-260).
+- Custom tools, experimental: an operator can add calculations of their own as steps of a recipe. Karta has an example and a template for them. The first real one, `available-land`, is in [karta-energy](https://github.com/mikoding9/karta-energy) (D-260, D-268).
 - Sample data: one click makes a finished map, one click removes it (D-219).
 
 **Layers and their fields**

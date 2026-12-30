@@ -6,6 +6,20 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Upgrading from 0.15.0
+
+- **If you use the custom tool `available-land`** (experimental): it now comes from [karta-energy](https://github.com/mikoding9/karta-energy). Take `deploy/compose.tool-available-land.yaml` out of `COMPOSE_FILE` and `KARTA_TOOL_AVAILABLE_LAND_IMAGE` out of `.env`, and add the files of karta-energy, as [Add a custom tool](https://kartacms.com/docs/operate/custom-tools/) says. Recipes with it go on working.
+
+### Added
+
+- **An example of a custom tool to copy** (experimental, D-268): `tools/nearest-place` finds the nearest point for each area. `deploy/compose.tool-example.yaml` is a template to install a tool of your own.
+- **The guide [Write a custom tool](https://kartacms.com/docs/guides/write-a-custom-tool/) has a part for building one with an AI agent,** with a text to give to the agent, and sample data to try a tool on.
+
+### Changed
+
+- **Releases have no image of `available-land` any more** (D-268). It has releases of its own, in karta-energy.
+- **A tool whose name differs from the one in `KARTA_TOOLS`** is shown with a message that says so.
+
 ### Fixed
 
 - **A GeoJSON file that mixes areas of one part and of several is a layer of areas**, and the same for lines and points. It was taken as a layer of mixed shapes, which custom tools and some other places refuse. A layer loaded before stays as it is, also with new data: upload the file as a new layer to change it.

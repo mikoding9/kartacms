@@ -11,7 +11,7 @@ How tools work can change in any version, also a small one. The changelog says h
 
 This page is for whoever runs the server. Only you can install a tool: nobody can do it in the panel, an admin neither. After that, everyone who may make layers can use it.
 
-A tool comes with Karta to start with: **Available land for wind or solar**. To make one of your own, see [Write a custom tool](/docs/guides/write-a-custom-tool/).
+Tools are made and released apart from Karta. The first is **Available land for wind or solar**, from [karta-energy](https://github.com/mikoding9/karta-energy), and this page installs it as the example. To make one of your own, see [Write a custom tool](/docs/guides/write-a-custom-tool/).
 
 ## Before you start
 
@@ -24,12 +24,19 @@ A tool comes with Karta to start with: **Available land for wind or solar**. To 
 
 - 1 GB of memory more. That is the most the tool may use, unless you change it.
 
-## 1. Choose the image
+## 1. Get its Compose file
 
-Each release has an image of the tool, beside those of Karta. [Check it](/docs/operate/check-a-release/) as you check the others. Then ask for its digest, a fingerprint that belongs to exactly this image:
+Choose the newest version on the [releases page](https://github.com/mikoding9/karta-energy/releases). Then, in Karta's folder, with that version in place of `X.Y.Z`:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/mikoding9/kartacms/karta-tool-available-land:KARTA_RELEASE
+curl -fL -o deploy/compose.karta-energy.yaml \
+  https://raw.githubusercontent.com/mikoding9/karta-energy/vX.Y.Z/deploy/compose.karta-energy.yaml
+```
+
+The image has a digest, a fingerprint that belongs to exactly this image. The releases page names it, and this asks for it:
+
+```sh
+docker buildx imagetools inspect ghcr.io/mikoding9/karta-energy:X.Y.Z
 ```
 
 ## 2. Add it to `.env`
@@ -37,8 +44,8 @@ docker buildx imagetools inspect ghcr.io/mikoding9/kartacms/karta-tool-available
 Add the tool's file to `COMPOSE_FILE`, with a colon before it, and name the image. Put the digest from step 1 at its end:
 
 ```ini
-COMPOSE_FILE=deploy/compose.yaml:deploy/compose.tool-available-land.yaml
-KARTA_TOOL_AVAILABLE_LAND_IMAGE=ghcr.io/mikoding9/kartacms/karta-tool-available-land:KARTA_RELEASE@sha256:…
+COMPOSE_FILE=deploy/compose.yaml:deploy/compose.karta-energy.yaml
+KARTA_ENERGY_IMAGE=ghcr.io/mikoding9/karta-energy:X.Y.Z@sha256:…
 ```
 
 If your `COMPOSE_FILE` has other files, keep them, and add the new one at the end.
@@ -57,10 +64,10 @@ As an admin, open **Settings**, then **Tools**. The tool is there and says **Rea
 
 ```sh
 docker compose ps
-docker compose logs tool-available-land karta-worker
+docker compose logs karta-energy karta-worker
 ```
 
-**Can't be used** means that the tool answers, but describes itself in a way that this version of Karta doesn't understand. The worker's log says what is wrong.
+**Can't be used** means that the tool answers, but Karta can't work with it. Its name in `KARTA_TOOLS` may differ from the one that it gives itself, or it doesn't fit this version of Karta. The worker's log says what is wrong.
 
 ## Use it
 
@@ -82,7 +89,7 @@ Three things to know about this tool:
 - **Never add the results for wind and solar.** Both can count the same land.
 - **The settings are made for one land cover map and for Europe.** The class numbers are those of the Copernicus Global Land Cover map. For another map, fill in the allowed classes and the settlement classes. Outside Europe, write `auto` as the coordinate system.
 
-The raster must be of the kind **Data**. If Karta took it for a picture, choose **Reprocess** on its page, and then **Data**. The [tool's own page](https://github.com/mikoding9/kartacms/blob/release/tools/available-land/README.md) says how it counts, and where its numbers come from.
+The raster must be of the kind **Data**. If Karta took it for a picture, choose **Reprocess** on its page, and then **Data**. The [tool's own page](https://github.com/mikoding9/karta-energy/blob/main/available-land/README.md) says how it counts, and where its numbers come from.
 
 On the new layer's page, **Made from** has a line for the tool. Open it to see its version, what it was given, and what it reported.
 
@@ -109,19 +116,23 @@ Each tool has a network of its own with the worker, so tools can't reach each ot
 
 ## Several tools, or several workers
 
-**Several tools:** each needs its own Compose file. For another tool, copy `deploy/compose.tool-available-land.yaml` and change the name in it everywhere, also that of the network. Two tools in one network could reach each other. Then name all tools in `.env`, because each file knows only its own:
+**Several tools:** each has its own Compose file and its own network. Two tools in one network could reach each other. For a tool that comes without a Compose file, [make one from Karta's template](/docs/guides/write-a-custom-tool/#5-install-it). Then name all tools in `.env`, because each file knows only its own:
 
 ```ini
-KARTA_TOOLS=available-land=http://tool-available-land:8080,measure-area=http://tool-measure-area:8080
+KARTA_TOOLS=available-land=http://karta-energy:8080,measure-area=http://tool-measure-area:8080
 ```
+
+Before the equals sign stands the name that the tool gives itself, and after it the address of its container.
 
 **Several workers:** give each of them the same `KARTA_TOOLS`. A worker without it empties the list of tools, and recipes that need one stop. If a worker runs on another machine, start the tool there too.
 
-By default a tool works on one run at a time. Another run waits two minutes for its turn, then it fails and says that the tool is busy. `KARTA_TOOL_AVAILABLE_LAND_RUNS` allows more, and `KARTA_TOOL_AVAILABLE_LAND_MEMORY` gives it more memory. The [settings](/docs/operate/settings/#custom-tools) have all of them.
+By default a tool works on one run at a time. Another run waits two minutes for its turn, then it fails and says that the tool is busy. The tool's Compose file has a setting for more, and one for its memory: here `KARTA_ENERGY_RUNS` and `KARTA_ENERGY_MEMORY`.
 
 ## Upgrade or remove it
 
 **Upgrade:** `KARTA_VERSION` doesn't choose the tool's image. When you upgrade Karta, put the new image and its digest in `.env` too. An old tool may not understand the new version. It then says **Can't be used**, and recipes with it fail until you update it. Layers that were made with the old version stay as they are until they are made again. If the new version needs other settings, their recipes stop, and **Made from** says what to do.
+
+**From Karta 0.15 or older:** the tool came with Karta then, as `deploy/compose.tool-available-land.yaml`. Take that file out of `COMPOSE_FILE`, and the line `KARTA_TOOL_AVAILABLE_LAND_IMAGE` out of `.env`. Then follow the steps above. The tool keeps its name and its settings, so the recipes with it go on working.
 
 **Remove:** take the tool's file out of `COMPOSE_FILE` and its lines out of `.env`. Then:
 
