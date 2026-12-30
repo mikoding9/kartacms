@@ -1,6 +1,6 @@
-# Custom tools (experimental)
+# Custom tools
 
-A custom tool is your own calculation as a step of a kartaCMS recipe: Karta sends it layers and parameters, it gives back one new layer. It runs in a container of its own, without internet and without Karta's passwords. **This is experimental: how tools work can change in any release.**
+A custom tool is your own calculation as a step of a kartaCMS recipe: Karta sends it layers and parameters, it gives back one new layer. It runs in a container of its own, without internet and without Karta's passwords. **How tools work can still change before 1.0:** the changelog says how.
 
 - [`nearest-place/`](nearest-place/tool.py): an example to copy. For each area it finds the nearest point of another layer.
 - [`karta_tool.py`](karta_tool.py): one file that makes a Python script a tool. Copy it beside yours. It needs only Python's standard library, and Python 3.11 or newer.

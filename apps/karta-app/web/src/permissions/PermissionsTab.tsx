@@ -78,7 +78,7 @@ export const ROW_RULES_REASON: Record<RowRulesReason, string> = {
   remote: "Row rules do not apply to remote layers.",
 };
 
-/** `write` on a permission (D-125); absent from older servers. */
+/** `write` on a permission (D-125). */
 const writeOf = (permission: PermissionJson | undefined): boolean => permission?.write === true;
 
 /**

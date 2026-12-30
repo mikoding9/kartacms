@@ -252,7 +252,7 @@ function readOnlyText(layer: Layer, user: CurrentUser): string {
       ? "You're not in a team yet, so you can't change this layer."
       : "None of your teams manages this layer, so you can't change it."
     : "Only admins and the publishers of a team that manages this layer can change it.";
-  return layer.canEdit === true ? `${why} You can edit its features under Data.` : why;
+  return layer.canEdit ? `${why} You can edit its features under Data.` : why;
 }
 
 const TAB_LABEL: Record<LayerTab, string> = {
@@ -432,7 +432,7 @@ function LayerHeader({
   const kind = rasterKind(layer);
   // Maps take vector, remote and raster layers (D-095, D-105).
   const mappable = layer.kind === "vector" || remote || raster;
-  const exportable = layerExportable(layer, canManage);
+  const exportable = layerExportable(layer);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<unknown>(null);
@@ -910,7 +910,7 @@ function DetailsSection({ layer, canManage }: { layer: Layer; canManage: boolean
     licence: layer.licence ?? "",
     contact: layer.contact ?? "",
   });
-  const [keywords, setKeywords] = useState<string[]>(layer.keywords ?? []);
+  const [keywords, setKeywords] = useState<string[]>(layer.keywords);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [titleError, setTitleError] = useState<string | undefined>();
@@ -923,7 +923,7 @@ function DetailsSection({ layer, canManage }: { layer: Layer; canManage: boolean
     changes.attribution = optional(form.attribution);
   if (optional(form.licence) !== layer.licence) changes.licence = optional(form.licence);
   if (optional(form.contact) !== (layer.contact ?? null)) changes.contact = optional(form.contact);
-  if (!sameKeywords(keywords, layer.keywords ?? [])) changes.keywords = keywords;
+  if (!sameKeywords(keywords, layer.keywords)) changes.keywords = keywords;
   const dirty = Object.keys(changes).length > 0;
   const guard = useUnsavedChangesGuard(
     dirty && !busy,
@@ -957,7 +957,7 @@ function DetailsSection({ layer, canManage }: { layer: Layer; canManage: boolean
         licence: updated.licence ?? "",
         contact: updated.contact ?? "",
       });
-      setKeywords(updated.keywords ?? []);
+      setKeywords(updated.keywords);
       toast.success("Saved.");
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "invalid_title") {

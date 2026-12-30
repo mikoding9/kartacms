@@ -79,6 +79,8 @@ function renderDetail(routes: Parameters<typeof stubFetch>[0] = {}, tab: LayerTa
         timeAttribute: null,
         effectiveFeatureId: "id",
         idCandidates: ["id"],
+        searchAttributes: [],
+        searchCandidates: [],
         timeCandidates: [],
       },
     },

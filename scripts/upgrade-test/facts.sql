@@ -13,9 +13,5 @@ SELECT jsonb_build_object(
     ) t
   ),
   'migrations', (SELECT count(*) FROM karta.schema_migrations),
-  'names', (SELECT jsonb_object_agg(email, name) FROM karta.users),
-  'listedLayers', (SELECT jsonb_object_agg(id, to_jsonb(l) -> 'listed') FROM karta.layers l WHERE visibility = 'public'),
-  'listedMaps', (SELECT jsonb_object_agg(id, to_jsonb(m) -> 'listed') FROM karta.maps m WHERE visibility = 'public'),
-  'jobFailed', (SELECT jsonb_agg(payload -> 'data' ORDER BY created_at) FROM karta.webhook_deliveries WHERE event = 'job.failed'),
   'tablesOwnedByWorker', (SELECT count(*) FROM pg_tables WHERE schemaname = 'karta_data' AND tableowner = 'karta_worker')
 );

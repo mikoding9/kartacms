@@ -134,7 +134,7 @@ import type { MapCanvasController } from "./MapCanvas.tsx";
 import { type LayerInfo, MapLayersPanel } from "./MapLayersPanel.tsx";
 import { mapMessage } from "./messages.ts";
 import { chooseStyleLayers, type OverlayLayerInput } from "./overlay.ts";
-import { canEditMap, canWithdrawMap, lockedReason, mapOwnerId, mapOwnerName } from "./ownership.ts";
+import { canWithdrawMap, lockedReason, mapOwnerId, mapOwnerName } from "./ownership.ts";
 import { ShareDialog } from "./ShareDialog.tsx";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
@@ -246,7 +246,7 @@ export function MapEditorPage({ id }: { id: string }) {
         userId={user.id}
         canAdminister={can(user, "administer")}
         canWithdraw={canWithdrawMap(data.map, user)}
-        readOnly={!canEditMap(data.map, user) && !data.map.canEditWithoutClosed}
+        readOnly={!data.map.canEdit && !data.map.canEditWithoutClosed}
         ownMap={mapOwnerId(data.map) === user.id}
         onSaved={(map) => mutate({ map }, { revalidate: false })}
         onReload={async () => {

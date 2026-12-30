@@ -351,10 +351,11 @@ jobs:
             ogc-conformance-results/
             karta-app.log
 
-  # M46: an old installation upgrades by the written steps alone. A database as 0.6.0
-  # left it, made by 0.6.0's own code (scripts/upgrade-test/make-fixture.sh), gets this
+  # M46: an old installation upgrades by the written steps alone. A database as 0.13.0
+  # left it, made by 0.13.0's own code (scripts/upgrade-test/make-fixture.sh), gets this
   # commit's migrations, and karta-app from this commit is asked for all that was in it.
   # Without storage, Hatchet and a worker: check.py lists what that leaves out.
+  # Its name still says 0.6.0: the rules of `main` require it by this name.
   upgrade:
     name: Upgrade from 0.6.0 (its database, this commit's migrations and API)
     needs: changes

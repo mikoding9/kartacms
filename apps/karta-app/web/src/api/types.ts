@@ -102,8 +102,8 @@ export interface Layer {
   description: string | null;
   attribution: string | null;
   licence: string | null;
-  /** Catalogue keywords (D-122). Absent from older servers: read as []. */
-  keywords?: string[];
+  /** Catalogue keywords (D-122). */
+  keywords: string[];
   /** Who to ask about the data, free text (D-122). */
   contact?: string | null;
   /** "/pub/thumbnails/<id>", only while the layer is public; else null (D-123). */
@@ -121,25 +121,24 @@ export interface Layer {
    */
   access?: "whole" | "rows" | null;
   /**
-   * Whether the caller may export the layer (D-099). Absent from older servers:
-   * the panel then works it out from the user and the layer (exports/formats.ts).
+   * Whether the caller may export the layer (D-099).
    */
-  canExport?: boolean;
+  canExport: boolean;
   /** The admin's choice of feature id for OGC API Features; null: the primary key (D-089). */
   featureIdColumn?: string | null;
   /** The attribute `datetime` filters on; null: none (D-088). */
   timeAttribute?: string | null;
   /** Text attributes the shared map viewer searches; empty: not searched (D-134). */
-  searchAttributes?: string[];
+  searchAttributes: string[];
   /** The column features are identified by, or null when none is usable. */
   effectiveFeatureId?: string | null;
   /** Whether features can have photos and PDFs, and only for people who read the layer (D-186). */
   attachments?: { enabled: boolean; private: boolean };
   /**
    * Whether the caller may edit the layer's features now (D-125): an admin, or an Editor or
-   * Publisher in a team with `write`, and `editBlock` is null. Absent from older servers: no editing.
+   * Publisher in a team with `write`, and `editBlock` is null.
    */
-  canEdit?: boolean;
+  canEdit: boolean;
   /** Whether the caller may manage it (D-169): an admin, or a Publisher in a team with `manage`. */
   canManage: boolean;
   /** Whether the caller may make it public, or private again (D-170). */
@@ -150,11 +149,11 @@ export interface Layer {
   managedBy: TeamRef[];
   /**
    * The table's size as PostgreSQL last estimated it; null where there is no table or
-   * nothing is known. Absent from older servers.
+   * nothing is known.
    */
-  dataSize?: { features: number; bytes: number } | null;
-  /** It is made from other layers (D-253). Absent from older servers. */
-  hasRecipe?: boolean;
+  dataSize: { features: number; bytes: number } | null;
+  /** It is made from other layers (D-253). */
+  hasRecipe: boolean;
   /** A team has a row rule on it; only said to who manages the layer. */
   hasRowRules?: boolean;
   /** Why the layer cannot be edited now, for anyone; null when it can (D-125). */
@@ -429,10 +428,10 @@ export interface FeatureSettings {
   idCandidates: string[];
   /** Attributes of kind date, timestamp or timestamptz. */
   timeCandidates: string[];
-  /** The text attributes the viewer searches (D-134); absent from older servers. */
-  searchAttributes?: string[];
+  /** The text attributes the viewer searches (D-134). */
+  searchAttributes: string[];
   /** The layer's text attributes: those that can be searchable. */
-  searchCandidates?: string[];
+  searchCandidates: string[];
 }
 
 /**
@@ -459,8 +458,8 @@ export interface ItemRow {
   geometryType: string | null;
   /** [west, south, east, north] in WGS84. */
   bbox: [number, number, number, number] | null;
-  /** A hash of the whole row, for `If-Match` (D-125). Absent from older servers. */
-  etag?: string;
+  /** A hash of the whole row, for `If-Match` (D-125). */
+  etag: string;
   /** Whether the caller may edit this row (D-166): they may read rows they can't edit. */
   editable: boolean;
 }
@@ -607,9 +606,9 @@ export interface UploadSettings {
   partSize: number;
   /** Accepted extensions, lower case with the dot, e.g. ".gpkg". */
   extensions: string[];
-  /** The vector and raster sets (M12); absent from older servers. */
-  vectorExtensions?: string[];
-  rasterExtensions?: string[];
+  /** The vector and raster sets (M12). */
+  vectorExtensions: string[];
+  rasterExtensions: string[];
 }
 
 export type UploadStatus = "pending" | "uploaded" | "processing" | "done" | "failed" | "aborted";
@@ -1031,18 +1030,18 @@ export interface KartaMap {
   /** The owner; null once the owner was deleted (D-111). */
   owner: { id: string; name: string } | null;
   /** Whether the caller may edit the map (D-085): admins always, others their own maps. */
-  canEdit?: boolean;
+  canEdit: boolean;
   /** `canEdit` is false only because of `closed` layers: the owner may save without them (D-170). */
   canEditWithoutClosed: boolean;
   /** Whether the caller may make it public, or private again (D-170). */
   canMakePublic: boolean;
   /**
    * The teams it is shared with (D-133): all of them for admins and the owner,
-   * only the caller's own for another reader. Absent from older servers: [].
+   * only the caller's own for another reader.
    */
-  teams?: MapTeamRef[];
-  /** Catalogue keywords (D-122). Absent from older servers: read as []. */
-  keywords?: string[];
+  teams: MapTeamRef[];
+  /** Catalogue keywords (D-122). */
+  keywords: string[];
   /** "/pub/thumbnails/<id>", only while the map is public; else null (D-123). */
   thumbnailUrl?: string | null;
   /** The same picture for the panel, whatever the visibility (D-152); null for none. */

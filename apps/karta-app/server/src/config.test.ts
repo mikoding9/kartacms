@@ -708,13 +708,6 @@ describe("loadConfig", () => {
       );
     });
 
-    it("refuses the names of 0.5.0, and says the new ones", () => {
-      expect(() =>
-        loadConfig({ ...base, KARTA_OIDC_ISSUER: "https://x.example", KARTA_OIDC_NAME: "" }),
-      ).toThrow(/KARTA_OIDC_ISSUER is now KARTA_SSO_ISSUER[\s\S]*KARTA_SSO_TYPE=oidc/);
-      expect(loadConfig({ ...base, KARTA_OIDC_ISSUER: "" }).sso).toBeUndefined();
-    });
-
     it("never quotes the client secret in an error", () => {
       let message = "";
       try {

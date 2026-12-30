@@ -396,7 +396,6 @@ export function DataTable<T extends RowData>({
     rowCount: client ? (narrowedRows?.length ?? 0) : (total ?? rows?.length ?? 0),
   });
 
-  // A server answer without `total` (an older server) counts what it sent.
   const matches = client ? (narrowedRows?.length ?? 0) : (total ?? rows?.length ?? 0);
   const pageCount = Math.max(1, Math.ceil(matches / view.size));
 

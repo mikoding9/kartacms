@@ -16,7 +16,7 @@ import {
   LuWrench,
   LuX,
 } from "react-icons/lu";
-import { Badge, Button, IconButton } from "../ui/index.tsx";
+import { Button, IconButton } from "../ui/index.tsx";
 import { TOOLS, type Tool } from "./words.ts";
 
 export const TOOL_ICON: Record<Tool, IconType> = {
@@ -89,7 +89,7 @@ export function StepPicker({
         ))}
         {tools.map(({ name, title, description }) => (
           <Choice key={name} tool="custom" help={description} onPick={() => onPick("custom", name)}>
-            <span className="break-words">{title}</span> <Badge>Experimental</Badge>
+            <span className="break-words">{title}</span>
           </Choice>
         ))}
       </ul>

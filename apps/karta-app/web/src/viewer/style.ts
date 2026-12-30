@@ -58,7 +58,7 @@ export interface ViewerMeta {
   note: string | null;
   layers: ViewerLayer[];
   groups: ViewerGroup[];
-  /** What the search box offers (D-134, D-135); both false from older servers. */
+  /** What the search box offers (D-134, D-135); both false in a style without them. */
   search: { features: boolean; places: boolean };
   /** How the page looks (D-202); null: as a map without a design. */
   design: MapDesign | null;

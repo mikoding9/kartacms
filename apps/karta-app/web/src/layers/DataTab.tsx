@@ -154,7 +154,7 @@ export function readOnlyReason(
   if (editBlock && (mayEdit || (editBlock !== "locked" && editBlock !== "paused"))) {
     return EDIT_BLOCK_REASON[editBlock];
   }
-  if (layer.canEdit !== true) {
+  if (!layer.canEdit) {
     return mayEdit
       ? "Read-only: none of your teams may edit this layer."
       : "Read-only: editing needs the Editor role or above.";
@@ -295,7 +295,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   // The rows that break a field's rule (D-180), for whoever may edit them.
   const [wantsBroken, setWantsBroken] = useState(false);
   const hasRules = useMemo(
-    () => layer.canEdit === true && layerRules(layer, layer.effectiveFeatureId ?? null).size > 0,
+    () => layer.canEdit && layerRules(layer, layer.effectiveFeatureId ?? null).size > 0,
     [layer],
   );
   const broken = hasRules && wantsBroken;
@@ -426,7 +426,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   }, [selected, selectedFeature, featureId]);
 
   // Editing (D-125): only for editors, and only on a layer with a geometry to draw.
-  const canEdit = layer.canEdit === true;
+  const canEdit = layer.canEdit;
   const family = geometryFamily(layer.geometryType);
   const canAdd = canEdit && layer.editing?.add === true && drawModes(family).length > 0;
   const canReshape = layer.editing?.shape !== false;
@@ -735,7 +735,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
                   </Button>
                 )}
                 <CountRows layerId={layer.id} query={{ rule, bbox, broken }} />
-                {layerExportable(layer, canManage) && (
+                {layerExportable(layer) && (
                   <ExportButton
                     layer={layer}
                     filters={applied}

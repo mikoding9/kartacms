@@ -1,11 +1,9 @@
 import type { MapDesign } from "@karta/job-types/map-page";
 import { useState } from "react";
 import useSWR from "swr";
-import { useCurrentUser } from "../../auth/RequireSession.tsx";
 import { FormDialog, SelectField } from "../../ui/index.tsx";
 import { type MapList, mapsKey } from "../list.ts";
 import { mapMessage } from "../messages.ts";
-import { canEditMap } from "../ownership.ts";
 import { copyDesign } from "./copyDesign.ts";
 
 /** The most maps the list offers. */
@@ -22,13 +20,12 @@ export function CopyDesignDialog({
   onClose: () => void;
   onApply: (design: MapDesign) => void;
 }) {
-  const user = useCurrentUser();
   // The maps the person may change, by title; the server chooses them (D-226).
   const { data } = useSWR<MapList>(mapsKey({ editable: true, sort: "title", limit: MOST }));
   const [from, setFrom] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const maps = (data?.maps ?? []).filter((map) => map.id !== mapId && canEditMap(map, user));
+  const maps = (data?.maps ?? []).filter((map) => map.id !== mapId && map.canEdit);
   const more = data !== undefined && data.total > data.maps.length;
 
   async function copy() {

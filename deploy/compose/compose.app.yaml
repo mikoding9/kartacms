@@ -45,8 +45,6 @@ services:
       KARTA_SSO_ROLE_CLAIM: ${KARTA_SSO_ROLE_CLAIM:-}
       KARTA_SSO_ROLE_MAP: ${KARTA_SSO_ROLE_MAP:-}
       KARTA_SSO_TEAM_MAP: ${KARTA_SSO_TEAM_MAP:-}
-      # Its name before 0.6.0, passed on so that karta-app refuses to start and says the new ones.
-      KARTA_OIDC_ISSUER: ${KARTA_OIDC_ISSUER:-}
       KARTA_STORAGE_ENDPOINT: ${KARTA_STORAGE_ENDPOINT:-http://rustfs:9000}
       KARTA_STORAGE_BUCKET: ${KARTA_STORAGE_BUCKET}
       KARTA_STORAGE_PREFIX: ${KARTA_STORAGE_PREFIX}

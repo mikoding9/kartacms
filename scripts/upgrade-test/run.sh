@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# The upgrade test (M46): a database as kartaCMS 0.6.0 left it, the first version the
-# demo opened to visitors with, is upgraded to this checkout by the written steps alone,
+# The upgrade test (M46): a database as kartaCMS 0.13.0 left it, the oldest version
+# that can be upgraded to this one (D-270), is upgraded to this checkout by the written steps alone,
 # and asked for everything that was in it.
 #
 #   scripts/upgrade-test/run.sh [--keep]
 #
 # 1. An empty PostgreSQL + PostGIS in a container of its own (karta-upgrade-test-pg), and
-#    in it fixture/0.6.0.sql.gz with the roles of 0.6.0's setup. The fixture was made by
-#    0.6.0's own code: make-fixture.sh says how, and makes it again.
+#    in it fixture/0.13.0.sql.gz with the roles of 0.13.0's setup. The fixture was made by
+#    0.13.0's own code: make-fixture.sh says how, and makes it again.
 # 2. The migrations of this checkout, as karta_owner, as `db:migrate` and a starting
 #    karta-app run them. The settings are those of the old installation: an upgrade that
 #    needs a new one fails here.
@@ -23,7 +23,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 HERE="$PWD/scripts/upgrade-test"
-FROM=0.6.0
+FROM=0.13.0
 NAME=karta-upgrade-test-pg
 PG_PORT="${UPGRADE_TEST_PG_PORT:-55433}"
 APP_PORT="${UPGRADE_TEST_APP_PORT:-55431}"

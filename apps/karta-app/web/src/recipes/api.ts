@@ -19,7 +19,7 @@ export interface RecipeCheck {
 /** Why a made layer isn't made again by itself. */
 export type RecipeStopped = "row_rule" | "source_gone" | "no_access" | "tool_gone" | "tool_changed";
 
-/** GET /api/tools: the custom tools of this Karta (D-260, experimental). */
+/** GET /api/tools: the custom tools of this Karta (D-260). */
 export interface InstalledTool {
   name: string;
   /** With the version, null until the tool has answered once. */
@@ -73,8 +73,8 @@ export interface LayerRecipe {
   madeAt: string;
   /** Features of the source, then after each step. */
   stepCounts: number[];
-  /** Empty without tools. Absent from older servers. */
-  usedTools?: UsedTool[];
+  /** Empty without tools. */
+  usedTools: UsedTool[];
 }
 
 /** A layer made from another one: those the reader may see. */
@@ -110,7 +110,7 @@ const usable = (layer: Layer): boolean =>
   layer.sourceType !== "remote" &&
   layer.access !== "rows" &&
   layer.hasRowRules !== true &&
-  layerExportable(layer, layer.canManage);
+  layerExportable(layer);
 
 /** Why it can't be used, or its manifest. One that can't be reached may be back for the run. */
 const manifestOf = ({ state, message, manifest }: InstalledTool): ToolManifest | string =>

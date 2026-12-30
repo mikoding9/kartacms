@@ -33,7 +33,7 @@ export function draftFromMap(map: KartaMap): MapDraft {
     title: map.title,
     slug: map.slug,
     description: map.description ?? "",
-    keywords: map.keywords ?? [],
+    keywords: map.keywords,
     basemapId: map.basemapId,
     noBasemap: map.noBasemap,
     view: map.view,

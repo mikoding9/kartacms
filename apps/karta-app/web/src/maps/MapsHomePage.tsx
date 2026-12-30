@@ -67,7 +67,7 @@ import { toast } from "../ui/toast.tsx";
 import { forgetLastMap } from "./lastMap.ts";
 import { MAPS, type MapList, type MapsQuery, mapsKey } from "./list.ts";
 import { duplicateMessage, mapMessage } from "./messages.ts";
-import { canEditMap, canWithdrawMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
+import { canWithdrawMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
 
 const LIST = MAPS;
 
@@ -96,7 +96,7 @@ export function sharingLabel(
     return map.listed === false && !listsAll ? "Public · not listed" : "Public";
   }
   const parts: string[] = [];
-  const teams = map.teams ?? [];
+  const { teams } = map;
   if (teams.length > 0) {
     parts.push(
       teams.length <= 2
@@ -506,7 +506,7 @@ interface MapActions {
 /** The ⋯ menu of a map: what this user may do with it. */
 function MapMenu({ map, actions }: { map: MapSummary; actions: MapActions }) {
   const user = useCurrentUser();
-  const editable = canEditMap(map, user);
+  const editable = map.canEdit;
   const viewer = `/m/${encodeURIComponent(map.slug)}`;
   const items: PageMenuItem[] = [];
   if (map.visibility === "public") {

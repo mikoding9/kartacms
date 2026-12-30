@@ -200,7 +200,7 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
 
   const accepted = acceptedExtensions(settings);
   const formats = accepted.join(", ");
-  const rasters = (settings.rasterExtensions?.length ?? 0) > 0;
+  const rasters = settings.rasterExtensions.length > 0;
   // A .zip is vector unless the user says it holds a raster.
   const askKind = (file: File) => rasters && extensionOf(file.name) === ".zip";
 

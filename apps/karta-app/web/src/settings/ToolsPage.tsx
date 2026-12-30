@@ -30,7 +30,7 @@ export function ToolsPage() {
     <div>
       <PageHeader
         title="Integrations"
-        description="Experimental. Extra steps for making a layer from other layers. Whoever runs the server installs them."
+        description="Extra steps for making a layer from other layers. Whoever runs the server installs them."
       />
       <IntegrationsTabs current="tools" />
       {error ? (

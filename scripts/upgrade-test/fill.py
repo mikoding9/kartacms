@@ -1,16 +1,16 @@
-"""Fills a running kartaCMS 0.6.0 with content of every kind it had, through its own API
+"""Fills a running kartaCMS 0.13.0 with content of every kind it had, through its own API
 (M46). scripts/upgrade-test/make-fixture.sh runs it; the database is then dumped as the
 upgrade test's fixture.
 
-    python3 -I fill-0.6.0.py main APP_URL SOURCE_DIR MANIFEST    with the worker running
-    python3 -I fill-0.6.0.py last APP_URL SOURCE_DIR MANIFEST    with the worker stopped
+    python3 -I fill.py main APP_URL SOURCE_DIR MANIFEST    with the worker running
+    python3 -I fill.py last APP_URL SOURCE_DIR MANIFEST    with the worker stopped
 
-SOURCE_DIR is the checkout of the tag v0.6.0: its smoke test's raster maker and its
+SOURCE_DIR is the checkout of the tag v0.13.0: its smoke test's raster maker and its
 worker's test font are used. MANIFEST is written by `main` and read by `last`: what the
 test must know of the fixture (people and their throwaway passwords, keys, ids).
 
 It signs in as KARTA_ADMIN_EMAIL / KARTA_ADMIN_PASSWORD from the environment, and serves
-on 127.0.0.1:STUB_PORT what 0.6.0 fetches: a schedule's file, a remote layer's tiles, a
+on 127.0.0.1:STUB_PORT what 0.13.0 fetches: a schedule's file, a remote layer's tiles, a
 basemap's tiles and the address of a webhook. The server must allow that address
 (KARTA_PROXY_ALLOW_PRIVATE, KARTA_OUTBOUND_ALLOW_PRIVATE).
 
@@ -143,7 +143,7 @@ STOPS_CSV = (
 
 
 class Stub(http.server.BaseHTTPRequestHandler):
-    """What 0.6.0 fetches from elsewhere: a file, tiles, and a webhook's address."""
+    """What 0.13.0 fetches from elsewhere: a file, tiles, and a webhook's address."""
 
     def log_message(self, *args) -> None:
         pass
@@ -331,12 +331,6 @@ def main(app: str, source: str, manifest_file: str) -> None:
     invited = person(
         admin, "Ina Invited", "invited@example.test", "editor", [roads_team], accept=False
     )
-    # 0.6.0 let a person give themselves a name of any length through the sign-in library;
-    # migration 0063 shortens it to 100 characters.
-    long_name = person(admin, "Lena Long", "long-name@example.test", "viewer", [])
-    lena = Client(app).sign_in(long_name["email"], PASSWORD)
-    long_name["name"] = "Lena " + "Long " * 30 + "Name"
-    lena.do("POST", "/api/auth/update-user", {"name": long_name["name"]})
     as_publisher = Client(app).sign_in(publisher["email"], PASSWORD)
     as_editor = Client(app).sign_in(editor["email"], PASSWORD)
     as_viewer = Client(app).sign_in(viewer["email"], PASSWORD)
@@ -443,7 +437,7 @@ def main(app: str, source: str, manifest_file: str) -> None:
     # Edits, as an editor: a change, a new tree, a deleted one.
     admin.do("PATCH", f"/api/layers/{trees['id']}", {"attachments": {"enabled": True}})
     items = as_editor.do("GET", f"/api/layers/{trees['id']}/items?limit=5")
-    first, second = items["rows"][0], items["rows"][1]
+    first, second = items["items"][0], items["items"][1]
     as_editor.do(
         "PATCH",
         f"/api/layers/{trees['id']}/items/{first['id']}",
@@ -513,6 +507,8 @@ def main(app: str, source: str, manifest_file: str) -> None:
         {"title": "Parks", "mode": "cached", "cacheMaxAgeSeconds": 3600},
     )
     as_publisher.do("PATCH", f"/api/layers/{parks['id']}", {"visibility": "public"})
+    # What a publisher makes public is listed once an admin says so (D-208).
+    admin.do("PUT", f"/api/layers/{parks['id']}/listing", {"listed": True})
     # A cached tile, read by nobody in particular.
     Client(app).do(
         "GET",
@@ -546,7 +542,7 @@ def main(app: str, source: str, manifest_file: str) -> None:
         f"/api/layers/{benches['id']}/permissions/{roads_team}",
         {"rowFilter": None, "write": True},
     )
-    bench = as_editor.do("GET", f"/api/layers/{benches['id']}/items?limit=1")["rows"][0]
+    bench = as_editor.do("GET", f"/api/layers/{benches['id']}/items?limit=1")["items"][0]
     as_editor.do(
         "PATCH",
         f"/api/layers/{benches['id']}/items/{bench['id']}",
@@ -650,9 +646,7 @@ def main(app: str, source: str, manifest_file: str) -> None:
             "contentType": "application/zip",
         },
     )
-    Client(app).do(
-        "PUT", started["upload"]["url"], raw=photos, headers=started["upload"]["headers"]
-    )
+    Client(app).do("PUT", started["url"], raw=photos, headers=started["headers"])
     imports += f"/{started['import']['id']}"
     as_publisher.do("POST", f"{imports}/complete", {})
 
@@ -674,6 +668,22 @@ def main(app: str, source: str, manifest_file: str) -> None:
     )
     if import_status("preview", "importing") != "done":
         raise Unexpected(f"the photos were not added: {as_publisher.do('GET', imports)['import']}")
+
+    # A layer made from another one, by a recipe (D-253).
+    near_paths = admin.layer_of(
+        admin.do(
+            "POST",
+            "/api/recipes",
+            {
+                "title": "Near a path",
+                "recipe": {
+                    "version": 1,
+                    "source": paths["id"],
+                    "steps": [{"tool": "buffer", "distance": 50}],
+                },
+            },
+        )["job"]
+    )
 
     # 8. A CSV with coordinates, its data replaced once, and a schedule that fetched once.
     stops = admin.layer_of(admin.upload("stops.csv", "text/csv", STOPS_CSV))
@@ -851,6 +861,7 @@ def main(app: str, source: str, manifest_file: str) -> None:
         "POST", "/api/maps", {"title": "Parks of the city", "layerIds": [parks["id"], notes["id"]]}
     )["map"]
     as_publisher.do("POST", f"/api/maps/{own['id']}/visibility", {"visibility": "public"})
+    admin.do("PUT", f"/api/maps/{own['id']}/listing", {"listed": True})
     copy = as_publisher.do("POST", f"/api/maps/{own['id']}/duplicate", {"title": "Parks, a draft"})[
         "map"
     ]
@@ -915,7 +926,7 @@ def main(app: str, source: str, manifest_file: str) -> None:
         raise Unexpected(f"no job.failed message was sent: {[d['event'] for d in deliveries]}")
 
     def brief(layer: dict, kind: str, **more) -> dict:
-        """What the test asks of a layer again, as 0.6.0 itself answers now."""
+        """What the test asks of a layer again, as 0.13.0 itself answers now."""
         now = admin.do("GET", f"/api/layers/{layer['id']}")["layer"]
         told = {
             "id": now["id"],
@@ -925,7 +936,7 @@ def main(app: str, source: str, manifest_file: str) -> None:
             "visibility": now["visibility"],
             **more,
         }
-        if kind in ("upload", "registered"):
+        if kind in ("upload", "made", "registered"):
             told["features"] = admin.do("GET", f"/api/layers/{layer['id']}/items/count")["count"]
         return told
 
@@ -935,9 +946,9 @@ def main(app: str, source: str, manifest_file: str) -> None:
         for name, layer in [("trees", trees), ("parks", parks)]
     }
     manifest = {
-        "from": "0.6.0",
+        "from": "0.13.0",
         "admin": {"id": admin_id, "email": admin_email},
-        "users": [publisher, editor, viewer, second_admin, disabled, invited, long_name],
+        "users": [publisher, editor, viewer, second_admin, disabled, invited],
         "teams": {"parks": parks_team, "roads": roads_team, "west": west_team, "empty": empty_team},
         "layers": {
             "trees": brief(
@@ -950,6 +961,7 @@ def main(app: str, source: str, manifest_file: str) -> None:
             ),
             "parks": brief(parks, "upload"),
             "paths": brief(paths, "upload"),
+            "nearPaths": brief(near_paths, "made", madeFrom=paths["id"]),
             "benches": brief(benches, "registered"),
             "imagery": brief(imagery, "raster"),
             "elevation": brief(elevation, "raster"),

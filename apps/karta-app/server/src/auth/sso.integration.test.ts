@@ -11,7 +11,7 @@ import { startTestProvider, type TestProvider } from "../testing/sso-provider.js
 import { type Auth, createAuth } from "./auth.js";
 import { ensureFirstAdmin } from "./bootstrap.js";
 import { MAX_TEAMS_PER_USER, type UserRole } from "./roles.js";
-import { nameAccountOrigins, type SignOnChange } from "./sso.js";
+import type { SignOnChange } from "./sso.js";
 
 const APP_URL = "http://localhost:5173";
 const ADMIN = { email: "admin@example.test", password: "correct horse battery" };
@@ -880,28 +880,6 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
       } finally {
         await narrow.$client.end();
       }
-    });
-
-    it("keeps an account from before 0.6.0 for the person it was made for", async () => {
-      await addUser("boss@x.test", "admin");
-      await testDb.query(
-        "superuser",
-        `insert into karta.accounts (provider_id, account_id, user_id)
-         select 'oidc', '0.5 old-boss', id from karta.users where email = 'boss@x.test'`,
-      );
-      await nameAccountOrigins(db, settings());
-      await nameAccountOrigins(db, settings());
-      provider.user = { sub: "newcomer", email: "boss@x.test", email_verified: true };
-      expect(errorOf(await ssoSignIn(authWith()))).toBe("account_not_linked");
-      // Known by the id, whatever the address is now.
-      provider.user = { sub: "old-boss", email: "moved@x.test", email_verified: false };
-      const auth = authWith();
-      const { cookie } = await ssoSignIn(auth);
-      const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
-      expect(session?.user.email).toBe("boss@x.test");
-      expect(await accountsOf("boss@x.test")).toMatchObject([
-        { account_id: `${provider.issuer} old-boss` },
-      ]);
     });
 
     it("never logs what a failed request said", async () => {

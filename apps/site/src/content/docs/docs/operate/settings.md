@@ -105,7 +105,7 @@ The limit for each person counts the original files, and the tables of layers ma
 
 ## Custom tools
 
-Experimental: these can change in any version. [Add a custom tool](/docs/operate/custom-tools/) explains them.
+These can still change before version 1.0. [Add a custom tool](/docs/operate/custom-tools/) explains them.
 
 | Setting | Default | What it is |
 |---|---|---|

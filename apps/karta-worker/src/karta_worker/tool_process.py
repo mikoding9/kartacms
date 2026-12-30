@@ -1,4 +1,4 @@
-"""Reads the manifest of a custom tool out of its process description (D-266, experimental).
+"""Reads the manifest of a custom tool out of its process description (D-266).
 
 A tool offers one process of OGC API - Processes 1.0. What Karta needs and the standard has
 no word for stands in ``additionalParameters``, under names that begin with ``karta-``. The

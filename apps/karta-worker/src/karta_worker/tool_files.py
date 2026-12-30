@@ -1,4 +1,4 @@
-"""Offers the files of one run to one custom tool, by link (D-266, experimental).
+"""Offers the files of one run to one custom tool, by link (D-266).
 
 A process of OGC API - Processes gets a large file as a link. So for each run the worker
 listens at a free port of the address it calls the tool from, in the network that it shares

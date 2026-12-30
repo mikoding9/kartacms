@@ -12,7 +12,6 @@ import { createAuditService } from "./audit/service.js";
 import { createAuth } from "./auth/auth.js";
 import { ensureFirstAdmin } from "./auth/bootstrap.js";
 import { sessionResolver } from "./auth/guard.js";
-import { nameAccountOrigins } from "./auth/sso.js";
 import { startHatchetWorker } from "./background/hatchet.js";
 import { type Background, MAX_RUNS, startBackground, uploadCleanup } from "./background/service.js";
 import { createBackgroundStatusService, recordRound, recordStart } from "./background/status.js";
@@ -134,7 +133,6 @@ async function main(): Promise<void> {
 
   // The audit log (D-145): changes through /api, and sign-ins.
   const audit = createAuditService(db);
-  if (config.sso) await nameAccountOrigins(db, config.sso);
   const auth = createAuth({
     db,
     secret: config.authSecret,

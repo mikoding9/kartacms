@@ -72,11 +72,7 @@ type Phase =
 
 /** The extensions a layer of this kind takes; a .zip is allowed for both (its kind is sent). */
 export function replaceExtensions(settings: UploadSettings, kind: Layer["kind"]): string[] {
-  const own =
-    kind === "raster"
-      ? (settings.rasterExtensions ?? [])
-      : (settings.vectorExtensions ??
-        settings.extensions.filter((ext) => !(settings.rasterExtensions ?? []).includes(ext)));
+  const own = kind === "raster" ? settings.rasterExtensions : settings.vectorExtensions;
   return [...new Set([...own, ".zip"])];
 }
 

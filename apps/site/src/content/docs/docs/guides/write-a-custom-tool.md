@@ -1,14 +1,14 @@
 ---
 title: Write a custom tool
-description: "Turn a Python script of your own into a step for making layers in Karta. Experimental."
+description: "Turn a Python script of your own into a step for making layers in Karta."
 ---
 
 You have a calculation that Karta doesn't have, and you can write a little Python, or have an AI agent that does. This page turns it into a **custom tool**: a step that people can choose when they [make a layer from other layers](/docs/guides/make-a-layer-from-other-layers/).
 
 It is for a Karta that you run yourself. The public demo doesn't take tools from visitors. If an agent does the work, begin at [Build it with an AI agent](#build-it-with-an-ai-agent).
 
-:::caution[Experimental]
-How tools work can change in any version, also a small one. A tool you write today may need changes for the next release.
+:::note[Before version 1.0]
+How Karta speaks with a tool can still change until version 1.0. The [changelog](/docs/project/changelog/) says how each time. A tool you write today may need a small change then.
 :::
 
 The example is small. After a cut, a field such as `area` still has the size of the whole feature. This tool measures each area again and adds a field with its size.

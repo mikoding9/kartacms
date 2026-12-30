@@ -1,4 +1,4 @@
-/** Custom tools, experimental (D-260): tools/tool_manifest.schema.json, and README.md there. */
+/** Custom tools (D-260): tools/tool_manifest.schema.json, and README.md there. */
 import { isRecord } from "./json.ts";
 
 export type ToolFieldType = "text" | "integer" | "number" | "boolean" | "date" | "timestamp";

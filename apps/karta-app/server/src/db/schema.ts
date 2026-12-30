@@ -1485,7 +1485,7 @@ export interface RecipeLastRun {
   }[];
 }
 /**
- * The custom tools of this Karta, as the worker found them (D-260, experimental). Only the
+ * The custom tools of this Karta, as the worker found them (D-260). Only the
  * operator installs one, with KARTA_TOOLS; karta-app reads this and never calls a tool.
  */
 export const tools = karta.table(

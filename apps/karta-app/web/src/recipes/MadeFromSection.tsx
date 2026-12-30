@@ -332,7 +332,7 @@ function RecipeDetails({
           </ol>
         </div>
       )}
-      {data.usedTools?.map((tool) => (
+      {data.usedTools.map((tool) => (
         <ToolReport
           key={tool.step}
           tool={tool}
