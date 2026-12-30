@@ -190,6 +190,9 @@ function ruleProblems({ inputs, params, output }: ToolManifest): string[] {
     problems.push("output.keepsFieldsOf: must be a vector input");
   }
   for (const [name, param] of Object.entries(params.properties)) {
+    if (inputs.some((input) => input.name === name)) {
+      problems.push(`params.properties.${name}: an input has this name`);
+    }
     const at = `params.properties.${name}`;
     const field = fieldParam(param);
     const input = field && vector(field.input);

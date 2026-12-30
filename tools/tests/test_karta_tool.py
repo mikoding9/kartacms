@@ -405,7 +405,7 @@ def by_link(tool: Tool, giver: Giver) -> str:
             b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1/\r\nContent-Length: 0\r\n\r\n",
             "could not get the file areas (status 302)",
         ),
-        (b"HTTP/1.1 200 OK\r\n\r\nSQLite", "could not get the file areas (status 200)"),
+        (b"HTTP/1.1 200 OK\r\n\r\nSQLite", "the file areas answers without its length"),
     ],
 )
 def test_a_link_that_gives_no_file(tool: Tool, given: bytes, words: str) -> None:
@@ -428,6 +428,37 @@ def test_a_link_that_always_breaks_off(tool: Tool) -> None:
     status = tool.finished(by_link(tool, giver))
     assert status["message"] == "The tool could not get the file areas from Karta."
     assert len(giver.asked) == karta_tool.TRIES
+
+
+def test_a_link_without_a_path(tool: Tool) -> None:
+    for end, path in (("", b"/"), ("?a=1", b"/?a=1"), ("//b/c", b"//b/c")):
+        giver = Giver(answer(tool.areas))
+        giver.link["href"] = giver.link["href"].removesuffix("/file?a=1#b") + end
+        job = by_link(tool, giver)
+        assert tool.finished(job)["status"] == "successful"
+        assert giver.asked[0].startswith(b"GET " + path + b" HTTP/1.1\r\n")
+        tool.ask("DELETE", job)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may write everywhere")
+def test_a_disk_that_refuses(tool: Tool) -> None:
+    go = threading.Event()
+
+    def later(connection: socket.socket) -> None:
+        go.wait(10)
+        connection.sendall(answer(tool.areas))
+
+    giver = Giver(later)
+    job = by_link(tool, giver)
+    (folder,) = tool.files()
+    folder.chmod(0o500)
+    go.set()
+    try:
+        status = tool.finished(job)
+    finally:
+        folder.chmod(0o700)
+    assert status["message"] == "The tool can't store the files it gets."
+    assert len(giver.asked) == 1
 
 
 def test_a_job_deleted_while_a_file_arrives(tool: Tool) -> None:
@@ -621,6 +652,7 @@ def test_ids_cannot_be_guessed_and_are_not_paths(two: Tool) -> None:
         ("wrong type", "the field doubled is TEXT, not number"),
         ("nested", "job.used must be flat"),
         ("large", "The result is larger than 200000 bytes."),
+        ("folder", "the tool wrote no result"),
     ],
 )
 def test_a_job_that_goes_wrong(tool: Tool, label: str, message: str) -> None:

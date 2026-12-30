@@ -111,14 +111,22 @@ def test_a_slow_reader_does_not_outlive_the_run(tmp_path: Path) -> None:
 
 
 def test_silent_connections(files: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(tool_files._Handler, "timeout", 0.5)
+    monkeypatch.setattr(tool_files._Handler, "timeout", 3)
+
+    def answered() -> bool:
+        with contextlib.suppress(OSError, http.client.HTTPException):
+            return ask(links["areas"])[0] == 200
+        return False
+
     with offered("127.0.0.1", files) as links:
-        silent = [socket.create_connection(door(links["areas"])) for _ in range(40)]
-        time.sleep(0.2)
-        with pytest.raises((OSError, http.client.HTTPException)):
-            ask(links["areas"])
-        time.sleep(0.6)
-        assert ask(links["areas"])[0] == 200
+        places = range(tool_files.CONNECTIONS)
+        silent = [socket.create_connection(door(links["areas"])) for _ in places]
+        # They came first, so they have the places until they are cut.
+        assert not answered()
+        end = time.monotonic() + 20
+        while not answered():
+            assert time.monotonic() < end
+            time.sleep(0.1)
         for one in silent:
             one.close()
 

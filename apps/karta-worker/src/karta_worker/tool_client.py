@@ -270,6 +270,16 @@ class _Socket(socket.socket):
             left = left[self._wait(send) :]
 
 
+class _Response(http.client.HTTPResponse):
+    """Python takes a chunk of a size below 0 for all that comes, whatever limit we read with."""
+
+    def _read_next_chunk_size(self) -> int:
+        size = super()._read_next_chunk_size()
+        if size < 0:
+            raise http.client.IncompleteRead(b"")
+        return size
+
+
 @dataclass(frozen=True, slots=True)
 class _Answer:
     status: int
@@ -330,6 +340,7 @@ class _Line:
         except (OSError, UnicodeError) as e:  # an impossible name is a UnicodeError
             raise _Lost(e, sent=False) from e
         connection = http.client.HTTPConnection(*self._address)
+        connection.response_class = _Response
         connection.sock = _Socket(plain, self.check, within)
         try:
             with contextlib.closing(self._exchange(connection, method, path, value)) as got:
@@ -643,7 +654,7 @@ def _own_path(line: _Line, job: str, href: str) -> str:
         same = False
     if not same:
         raise _failed(line.name, "sends Karta to another address, which isn't allowed")
-    return there._replace(scheme="", netloc="", fragment="").geturl() or "/"
+    return (there.path or "/") + (f"?{there.query}" if there.query else "")
 
 
 def _fetch(line: _Line, path: str, result: Path, max_bytes: int) -> None:

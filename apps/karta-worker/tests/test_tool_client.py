@@ -16,7 +16,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
-from urllib.request import urlopen
+from urllib.request import ProxyHandler, build_opener
 
 import pytest
 
@@ -284,6 +284,11 @@ def test_protocol(echo: Echo, scenario: dict[str, Any], tmp_path: Path) -> None:
 
 # --- Against a tool that lies -------------------------------------------------------------
 
+
+def fetch(url: str) -> Any:
+    return build_opener(ProxyHandler({})).open(url, timeout=5)
+
+
 Act = Callable[[socket.socket, bytes], None]
 DONE = {"status": "successful", "progress": 100, "message": ""}
 RESULTS = {
@@ -396,7 +401,7 @@ class Liar:
                 self.orders.append(json.loads(body))
                 for one, value in self.orders[-1]["inputs"].items():
                     if act is self.good["create"] and isinstance(value, dict):
-                        with urlopen(value["href"]) as file:  # noqa: S310
+                        with fetch(value["href"]) as file:
                             self.received[one] = file.read()
             act(connection, body)
 
@@ -418,6 +423,7 @@ def liar() -> Iterator[Callable[..., Liar]]:
 
 
 OK = b"HTTP/1.1 200 OK\r\n"
+CHUNKED = OK + b"Transfer-Encoding: chunked\r\n\r\n"
 
 
 def test_what_the_client_sends(liar: Callable[..., Liar], work: Work) -> None:
@@ -442,7 +448,7 @@ def test_what_the_client_sends(liar: Callable[..., Liar], work: Work) -> None:
     # They work for this run only.
     for link in links:
         with pytest.raises(OSError):
-            urlopen(link["href"], timeout=2)  # noqa: S310
+            fetch(link["href"])
     assert one.received == {"areas": GEOPACKAGE, "grid": TIFF}
     assert work.result.read_bytes() == GEOPACKAGE
     assert work.progress == [0.2, 0.6]
@@ -478,6 +484,9 @@ def test_what_the_client_sends(liar: Callable[..., Liar], work: Work) -> None:
         ("result", raw(OK + b"Content-Length: 99999999999\r\n\r\n", endless(b"\0")), "over 1 MB"),
         ("result", raw(OK + b"Content-Length: 5000\r\n\r\nSQLite"), "broke off"),
         ("result", raw(OK + b"Transfer-Encoding: chunked\r\n\r\n9\r\nSQL"), "broke off"),
+        ("result", raw(CHUNKED + b"-1\r\n", endless(b"\0" * 65536)), "broke off"),
+        ("result", raw(CHUNKED + b"-5\r\n", endless(b"\0" * 65536)), "broke off"),
+        ("state", raw(CHUNKED + b"-1\r\n", endless(b" " * 65536)), "doesn't answer"),
         ("result", hang, "doesn't answer"),
         ("result", says(410, {"detail": "Gone."}), "It says: Gone"),
         ("results", says(500, {"detail": "Oh."}), "It says: Oh"),

@@ -66,7 +66,6 @@ import argparse
 import base64
 import binascii
 import contextlib
-import errno
 import fcntl
 import http.client
 import ipaddress
@@ -891,6 +890,25 @@ def _check_link(url: Any, name: str, peer: str) -> str:
     return url
 
 
+def _delete(path: Path) -> None:
+    """A file or a folder: a tool can leave either under any name."""
+    shutil.rmtree(path, ignore_errors=True)
+    with contextlib.suppress(OSError):
+        path.unlink(missing_ok=True)
+
+
+class _Unstored(Exception):
+    """The disk is full, or refuses for another reason."""
+
+
+@contextlib.contextmanager
+def _storing():
+    try:
+        yield
+    except OSError as error:
+        raise _Unstored(str(error)) from None
+
+
 class _Run:
     def __init__(self, job_id: str, folder: Path, order: _Order) -> None:
         self.id = job_id
@@ -992,9 +1010,7 @@ class _Runs:
         # Only the result is still needed.
         for path in run.folder.iterdir():
             if path != run.result:
-                shutil.rmtree(path, ignore_errors=True)
-                with contextlib.suppress(OSError):
-                    path.unlink(missing_ok=True)
+                _delete(path)
         if "done" in outcome:
             try:
                 if run.result.stat().st_size > self.max_bytes:
@@ -1002,7 +1018,7 @@ class _Runs:
             except OSError:
                 outcome = {"failed": "The result is gone."}
         if "failed" in outcome:
-            run.result.unlink(missing_ok=True)
+            _delete(run.result)
         with self._lock:
             if "done" in outcome:
                 run.report = outcome["done"]
@@ -1035,7 +1051,7 @@ class _Runs:
                     raise Wrong(f"what the link of {name} leads to isn't JSON") from None
             if order.linked_params:
                 order.params = check_params(self.manifest, order.params)
-        except OSError as error:
+        except (OSError, _Unstored) as error:
             if run.deleted:
                 raise _Gone from None
             print(f"An input could not be stored: {error}", file=sys.stderr, flush=True)
@@ -1048,8 +1064,6 @@ class _Runs:
             except (OSError, http.client.HTTPException) as error:
                 if run.deleted:
                     raise _Gone from None
-                if isinstance(error, OSError) and error.errno in (errno.ENOSPC, errno.EDQUOT):
-                    raise
                 print(f"The file {name} did not arrive: {error}", file=sys.stderr, flush=True)
                 if not left:
                     raise ToolError(f"The tool could not get the file {name} from Karta.") from None
@@ -1067,27 +1081,37 @@ class _Runs:
                     raise _Gone
                 run.fetching = connection.sock
             # http.client follows no redirect and knows no proxy.
-            target = parts._replace(scheme="", netloc="", fragment="").geturl() or "/"
+            target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
             connection.request("GET", target, headers={"Connection": "close"})
             with contextlib.closing(connection.getresponse()) as response:
-                if response.status != HTTPStatus.OK or response.length is None:
+                if response.status != HTTPStatus.OK:
                     raise ToolError(
                         f"The tool could not get the file {name} (status {response.status})."
                     )
+                if response.length is None:
+                    raise ToolError(f"The link of the file {name} answers without its length.")
                 if response.length > longest:
                     raise ToolError(str(_too_large(longest)))
-                left = response.length
-                with open(path, "wb") as file:
-                    # A connection that breaks off looks like the end of the file.
-                    while left:
-                        chunk = response.read(min(CHUNK, left))
-                        if not chunk:
-                            raise ConnectionError("it was cut off")
-                        file.write(chunk)
-                        left -= len(chunk)
-                        run.seen = time.monotonic()
-                        if run.deleted:
-                            raise _Gone
+                self._store(run, response, path)
+
+    def _store(self, run: _Run, response: http.client.HTTPResponse, path: Path) -> None:
+        left = response.length or 0
+        with _storing():
+            file = open(path, "wb", buffering=0)
+        with file:
+            # A connection that breaks off looks like the end of the file.
+            while left:
+                chunk = response.read(min(CHUNK, left))
+                if not chunk:
+                    raise ConnectionError("it was cut off")
+                left -= len(chunk)
+                with _storing():
+                    rest = memoryview(chunk)
+                    while rest:
+                        rest = rest[file.write(rest) :]
+                run.seen = time.monotonic()
+                if run.deleted:
+                    raise _Gone
 
     def status(self, job_id: str) -> dict[str, Any]:
         with self._lock:
