@@ -1,4 +1,4 @@
-# EXPERIMENTAL: runs the custom tool "example" beside karta-worker. As it comes with Karta, this
+# Runs the custom tool "example" beside karta-worker. As it comes with Karta, this
 # file is a template: copy it, and put the name of your tool in place of that word everywhere.
 # https://kartacms.com/docs/guides/write-a-custom-tool/#5-install-it has the command.
 # In .env, COMPOSE_FILE names this file after a preset that runs karta-worker, and

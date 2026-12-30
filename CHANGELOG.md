@@ -6,6 +6,19 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Upgrading from 0.16.0
+
+- **The oldest version that can be upgraded is now 0.13.0** (D-270). From an older one, upgrade to 0.16.0 first and start it once. The old setting names `KARTA_OIDC_*`, from before 0.6.0, are no longer recognised, so single sign-on would be off without a message: use `KARTA_SSO_*`.
+
+### Changed
+
+- **Custom tools are no longer marked "Experimental" in the panel.** How Karta speaks with a tool can still change before 1.0, and the API of recipes and tools stays experimental.
+- **The image of `karta-app` is 7.5 MB smaller.** It no longer has files that only developers need.
+
+### Removed
+
+- Code for accounts, settings and answers of versions before 0.13.0 (D-270).
+
 ## [0.16.0] - 2026-12-30
 
 An example, a template and a guide for building custom tools of your own.

@@ -49,7 +49,7 @@ export type RecipeStep =
   | { tool: "slope"; unit: "degree" | "percent" }
   | { tool: "contours"; interval?: number; levels?: number[]; as: "lines" | "areas" }
   | { tool: "zonal"; layer: string; measure: RecipeMeasure; stats: RecipeRasterStat[] }
-  /** Experimental: a tool that the operator installed (tool.ts). */
+  /** A tool that the operator installed (tool.ts). */
   | {
       tool: "custom";
       name: string;

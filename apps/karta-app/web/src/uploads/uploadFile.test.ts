@@ -41,6 +41,8 @@ const SETTINGS: UploadSettings = {
   multipartThreshold: 50,
   partSize: 4,
   extensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
+  vectorExtensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
+  rasterExtensions: [],
 };
 
 const file = (size: number, name = "roads.gpkg") => new File(["x".repeat(size)], name);

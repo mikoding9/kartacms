@@ -1,12 +1,12 @@
 ---
 title: Add a custom tool
-description: "Run a calculation of your own beside Karta, and use it as a step when you make a layer from other layers. Experimental."
+description: "Run a calculation of your own beside Karta, and use it as a step when you make a layer from other layers."
 ---
 
 A **custom tool** is a calculation that Karta doesn't have. It becomes one more step when people [make a layer from other layers](/docs/guides/make-a-layer-from-other-layers/). Karta sends it layers and settings, and it gives back a new layer.
 
-:::caution[Experimental]
-How tools work can change in any version, also a small one. The changelog says how. Try them, but don't build on them something that must not stop.
+:::note[Before version 1.0]
+How Karta speaks with a tool can still change until version 1.0. The [changelog](/docs/project/changelog/) says how each time, and whether you need a new version of a tool.
 :::
 
 This page is for whoever runs the server. Only you can install a tool: nobody can do it in the panel, an admin neither. After that, everyone who may make layers can use it.
@@ -74,12 +74,12 @@ docker compose logs karta-energy karta-worker
 Say you have a layer of areas called **Regions**, and a land cover map as a raster.
 
 1. Go to **Layers**, **Add layer**, **From other layers**. Start with **Regions**.
-2. Under **Steps**, choose **Available land for wind or solar**. It is marked **Experimental**.
+2. Under **Steps**, choose **Available land for wind or solar**.
 3. For **Land cover**, choose the raster. Add **Excluded areas**, such as nature reserves, if you have them. **Without them, the result is too high.**
 4. Choose the technology, and the field that names a region. The other settings are under **More settings**.
 5. Give the layer a title and a team, and choose **Create layer**.
 
-![The tool as a step of a recipe, marked Experimental: the land cover, flood zones as the excluded areas, solar as the technology, and the field name. What you get lists the new fields.](../../../../assets/screens/screen-recipe-tool.webp)
+![The tool as a step of a recipe: the land cover, flood zones as the excluded areas, solar as the technology, and the field name. What you get lists the new fields.](../../../../assets/screens/screen-recipe-tool.webp)
 
 The new layer has your regions with more fields, such as the land that is left in km² and the megawatts that fit on it.
 

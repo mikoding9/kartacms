@@ -372,14 +372,13 @@ describe("an installed tool in a recipe (D-260)", () => {
     setup({}, EVERYTHING);
     await chooseOption(await box("Layer"), "Districts");
     expect(await screen.findByRole("button", { name: /^Clip/ })).toBeInTheDocument();
-    expect(screen.queryByText("Experimental")).toBeNull();
     expect(screen.queryByText(/tool/i)).toBeNull();
   });
 
   it("is filled in from its manifest, with mistakes beside their fields", async () => {
     const { calls } = setup({ ...TOOLS, ...created }, EVERYTHING);
     await chooseOption(await box("Layer"), "Districts");
-    await press(/^Available land for wind or solar Experimental/);
+    await press(/^Available land for wind or solar/);
     const card = () => within(step(/Available land/));
     expect(card().getByText(/Without it: Protected areas count as available/)).toBeInTheDocument();
     await press("Create layer");

@@ -21,6 +21,8 @@ const settings = (overrides: Partial<FeatureSettings> = {}): FeatureSettings => 
   effectiveFeatureId: "id",
   idCandidates: ["id", "code"],
   timeCandidates: ["observed"],
+  searchAttributes: [],
+  searchCandidates: [],
   ...overrides,
 });
 

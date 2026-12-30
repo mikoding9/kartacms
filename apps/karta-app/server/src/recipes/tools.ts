@@ -1,5 +1,5 @@
 /**
- * The custom tools that the operator installed (D-260, experimental), as the worker found
+ * The custom tools that the operator installed (D-260), as the worker found
  * them. Read only: karta-app never calls a tool, and never gives out its address.
  */
 import type { ToolManifest } from "@karta/job-types/tool";

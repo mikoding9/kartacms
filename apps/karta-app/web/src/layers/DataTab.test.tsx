@@ -84,6 +84,7 @@ const ITEMS = `/api/layers/${layer.id}/items`;
 
 const row = (gid: number, overrides: Partial<ItemRow> = {}): ItemRow => ({
   id: gid,
+  etag: `etag-${gid}`,
   properties: { name: `Place ${gid}`, gid, open: true, tags: { a: 1 } },
   geometryType: "Point",
   bbox: [gid, gid, gid, gid],
@@ -703,21 +704,21 @@ describe("DataTab", () => {
     });
 
     it("says why nothing on the layer can be edited", () => {
-      const none = { canEdit: false, editBlock: null };
+      const none = { canEdit: false, editBlock: null, hasRecipe: false };
       expect(readOnlyReason(none, { abilities: [] }, false)).toMatch(/needs the Editor role/);
       expect(readOnlyReason(none, EDITOR, false)).toMatch(/none of your teams/);
-      expect(readOnlyReason({ canEdit: false, editBlock: "not_upload" }, ADMIN, false)).toMatch(
+      expect(readOnlyReason({ ...none, editBlock: "not_upload" }, ADMIN, false)).toMatch(
         /no features to edit/,
       );
-      const locked = { canEdit: false, editBlock: "locked" as const };
+      const locked = { ...none, editBlock: "locked" as const };
       expect(readOnlyReason(locked, EDITOR, false)).toMatch(/locked\. An admin can allow them/);
       expect(readOnlyReason({ ...locked, editBlock: "paused" }, EDITOR, false)).toMatch(
         /paused\. An admin can see why/,
       );
       // Someone who couldn't edit without the lock hears what keeps them from it.
       expect(readOnlyReason(locked, { abilities: [] }, false)).toMatch(/needs the Editor role/);
-      expect(readOnlyReason({ canEdit: true, editBlock: null }, EDITOR, true)).toBeNull();
-      expect(readOnlyReason({ canEdit: true, editBlock: null }, EDITOR, undefined)).toBeNull();
+      expect(readOnlyReason({ ...none, canEdit: true }, EDITOR, true)).toBeNull();
+      expect(readOnlyReason({ ...none, canEdit: true }, EDITOR, undefined)).toBeNull();
     });
 
     it("says editing waits while the data is being replaced", async () => {

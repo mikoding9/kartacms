@@ -3046,3 +3046,15 @@ Reason: a tool for energy planning has other people, other releases and other te
 - **The addresses stay,** `/settings/webhooks` and `/settings/tools`, so links in notifications, the audit log and bookmarks go on working. The command palette finds both by their names.
 
 Reason: the owner asked for it, and the sidebar is shorter by an item that is empty for most.
+
+<a id="d-270"></a>
+**D-270. Upgrades start from 0.13.0, and the panel expects a server of its own version. Custom tools are no longer called experimental in the panel. Changes [D-194](#d-194), [D-254](#d-254) and [D-260](#d-260).**
+
+- **0.13.0 is the oldest version that can be upgraded** to the versions after 0.16.0. An older one goes to 0.16.0 first. The upgrade test begins with a database of 0.13.0.
+- **Gone with it:** the start's rename of single sign-on accounts from before 0.6.0, and the refusal of the old setting names `KARTA_OIDC_*`.
+- **The panel no longer allows for answers of an older server.** The two come in one image. What the server always sends is no longer optional in the panel's types.
+- **The app image leaves out the snapshots of the migrations,** 7.5 MB that only drizzle-kit reads. **The migrations themselves stay as they are:** one file for all of them would save next to nothing, and every database that exists would need a repair by hand.
+- **Custom tools lose the mark "Experimental" in the panel and in the guides.** They work, and the mark only made people doubt them. The pages for operators and authors of tools say that the protocol can still change before 1.0.
+- **The API of recipes and tools stays `experimental`** (D-254) until 1.0: that mark is about the promise not to change it.
+
+Reason: Karta had no users before the launch, so nothing needs these paths. Every one of them is code to read and to test. From the launch on, others upgrade, so the upgrade test stays.

@@ -145,7 +145,7 @@ export function RasterProcessingSection({
   const [cancelError, setCancelError] = useState<string | null>(null);
   const job = builds.data?.activeJob ?? null;
   const building = job !== null && isJobActive(job);
-  const canDownload = layerExportable(layer, canManage);
+  const canDownload = layerExportable(layer);
   const settings = layer.raster?.settings;
   const proposed = layer.raster?.proposed;
   const sizes = layer.build?.sizes;

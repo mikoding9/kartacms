@@ -108,7 +108,7 @@ Two more steps work on a raster that you start with. They come before all others
 
 A recipe always ends in points, lines or areas. So after a raster you need **Areas or lines by value**, before you can filter or cut.
 
-If whoever runs your Karta installed [custom tools](/docs/operate/custom-tools/), they stand at the end of the list, marked **Experimental**.
+If whoever runs your Karta installed [custom tools](/docs/operate/custom-tools/), they stand at the end of the list.
 
 **Select or clip?** Select keeps a road whole when it touches the town. Clip cuts it at the border.
 

@@ -1,4 +1,4 @@
-"""What a custom tool says about itself, and the parameters it takes (D-260, experimental).
+"""What a custom tool says about itself, and the parameters it takes (D-260).
 
 The rules are those of ``packages/schemas/tools/README.md``: the manifest's shape as
 ``tool_manifest.schema.json`` has it, then what a JSON Schema can't express. Its fixtures

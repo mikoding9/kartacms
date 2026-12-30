@@ -16,7 +16,7 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - Remote layers: raster XYZ, WMS, vector tiles, TileJSON and PMTiles, as they are or through a guarded proxy with an encrypted secret (D-091 to D-096).
 - Make a layer from other layers with a recipe of up to 10 steps: filter, select by place, join, buffer, clip, erase, dissolve. Karta makes it again when a source changes. Its API is experimental (D-253, D-254).
 - Start a recipe from a raster of values: work out the slope, draw areas or lines at certain values, and add numbers from a raster to areas (D-261). Save a recipe as a file and open it in another Karta (D-262).
-- Custom tools, experimental: an operator can add calculations of their own as steps of a recipe. Karta has an example and a template for them. The first real one, `available-land`, is in [karta-energy](https://github.com/mikoding9/karta-energy) (D-260, D-268).
+- Custom tools: an operator can add calculations of their own as steps of a recipe. Karta has an example and a template for them. The first real one, `available-land`, is in [karta-energy](https://github.com/mikoding9/karta-energy) (D-260, D-268).
 - Sample data: one click makes a finished map, one click removes it (D-219).
 
 **Layers and their fields**
@@ -69,7 +69,7 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - Backup, restore and upgrade scripts ([`operations.md`](operations.md), D-130, D-131). Metrics for Prometheus (D-183).
 - Several instances can share one PostgreSQL server (D-209, D-210), and one can be removed from it (D-255). They can share one Hatchet Lite too, each in a tenant of its own (D-256).
 - Images and deploy bundles are signed from 0.9.0, and the storage keys of the app, the worker and the backup can be separate (D-221, D-222).
-- How much memory it needs is measured in [`benchmarks.md`](benchmarks.md), and how fast it is in [`speed.md`](speed.md). CI upgrades a 0.6.0 database to the current version for every change.
+- How much memory it needs is measured in [`benchmarks.md`](benchmarks.md), and how fast it is in [`speed.md`](speed.md). CI upgrades a 0.13.0 database, the oldest that can be upgraded (D-270), to the current version for every change.
 - A new installation gets its `KARTA_SECRETS_KEY` from `scripts/fill-secrets.sh`.
 
 ## Known limitations and open items

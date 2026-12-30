@@ -50,8 +50,8 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
     draft === "" || (draft !== null && candidates.includes(draft)) ? draft : (saved ?? "");
   const idColumn = chosen(idDraft, settings.featureIdColumn, settings.idCandidates);
   const time = chosen(timeDraft, settings.timeAttribute, settings.timeCandidates);
-  const savedSearch = settings.searchAttributes ?? [];
-  const searchCandidates = settings.searchCandidates ?? [];
+  const savedSearch = settings.searchAttributes;
+  const searchCandidates = settings.searchCandidates;
   const [searchDraft, setSearch] = useState<string[] | null>(null);
   const search = searchDraft ?? savedSearch;
   const [busy, setBusy] = useState(false);

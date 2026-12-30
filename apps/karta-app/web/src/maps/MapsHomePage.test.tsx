@@ -37,6 +37,9 @@ function summary(overrides: Partial<MapSummary> = {}): MapSummary {
     activeKeyCount: 0,
     canMakePublic: true,
     canEditWithoutClosed: false,
+    canEdit: true,
+    teams: [],
+    keywords: [],
     view: null,
     revision: 1,
     owner: { id: "u1", name: "A" },
@@ -313,8 +316,8 @@ function renderAtHome(routes: Parameters<typeof stubFetch>[0]) {
 describe("sharingLabel (D-133)", () => {
   const team = (name: string) => ({ id: `r-${name}`, name, grants: false });
   it("names up to two teams, counts more, and adds the keys", () => {
-    const base = { visibility: "private" as const, activeKeyCount: 0 };
-    expect(sharingLabel({ ...base, teams: [] })).toBeNull();
+    const base = { visibility: "private" as const, activeKeyCount: 0, teams: [] };
+    expect(sharingLabel(base)).toBeNull();
     expect(sharingLabel({ ...base, teams: [team("Planning")] })).toBe("Shared with Planning");
     expect(sharingLabel({ ...base, teams: [team("Field"), team("Planning")] })).toBe(
       "Shared with Field and Planning",

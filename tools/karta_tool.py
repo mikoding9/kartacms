@@ -19,7 +19,7 @@
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
-"""Makes a Python script a custom tool for kartaCMS. EXPERIMENTAL: it can change in any release.
+"""Makes a Python script a custom tool for kartaCMS. It can still change before 1.0.
 
 Copy this file beside your script. It needs Python 3.11 or newer on Linux or macOS, and
 nothing else::

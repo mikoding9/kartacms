@@ -1,4 +1,4 @@
-"""Asks custom tools for their work (D-260, experimental).
+"""Asks custom tools for their work (D-260).
 
 A tool is a small HTTP service that the operator runs beside the worker, named in
 ``KARTA_TOOLS``. The protocol is OGC API - Processes 1.0 (D-266), with the additions in

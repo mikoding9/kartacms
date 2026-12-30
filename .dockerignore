@@ -20,6 +20,8 @@ apps/site
 graphify-out
 # Built locally by scripts/build-glyphs.sh; the image builds its own (D-064).
 apps/karta-app/server/glyphs
+# Only drizzle-kit reads these, to make the next migration.
+apps/karta-app/server/migrations/meta/*_snapshot.json
 .browser-tests
 .map-tools
 .two-tenants

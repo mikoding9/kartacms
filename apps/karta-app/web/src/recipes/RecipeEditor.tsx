@@ -19,7 +19,6 @@ import { Card } from "../layers/shared.tsx";
 import { RuleBuilder } from "../permissions/RuleBuilder.tsx";
 import { newRule } from "../permissions/ruleDraft.ts";
 import {
-  Badge,
   Button,
   Checkbox,
   Fieldset,
@@ -396,7 +395,6 @@ function StepCard({
               className="mx-2 hidden size-4 align-[-0.2em] text-neutral-500 sm:inline"
               aria-hidden
             />
-            {step.tool === "custom" && <Badge>Experimental</Badge>}
           </h3>
           {help && <p className="text-xs break-words text-neutral-600">{help}</p>}
         </div>

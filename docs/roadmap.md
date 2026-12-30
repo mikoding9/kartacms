@@ -2,7 +2,7 @@
 
 What version 1 needed is built, in 47 milestones up to 0.10.0. What each of them set out to do is in [this page as it was in 0.10.2](https://github.com/mikoding9/kartacms/blob/v0.10.2/docs/roadmap.md), what each release changed in the [changelog](../CHANGELOG.md), and why in the [decision log](decisions/decision-log.md).
 
-The part that was planned as version 2, **derive**, is built too, with 0.13.0: new layers made from existing ones by a recipe that is kept and run again when a source changes ([D-253](decisions/decision-log.md#d-253)), steps for rasters ([D-261](decisions/decision-log.md#d-261)), recipes as files to share ([D-262](decisions/decision-log.md#d-262)) and, still experimental, custom tools ([D-260](decisions/decision-log.md#d-260)). So the later versions below have moved up by one.
+The part that was planned as version 2, **derive**, is built too, with 0.13.0: new layers made from existing ones by a recipe that is kept and run again when a source changes ([D-253](decisions/decision-log.md#d-253)), steps for rasters ([D-261](decisions/decision-log.md#d-261)), recipes as files to share ([D-262](decisions/decision-log.md#d-262)) and custom tools ([D-260](decisions/decision-log.md#d-260)). So the later versions below have moved up by one.
 
 ## Before version 1
 

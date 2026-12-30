@@ -104,8 +104,8 @@ export function acceptedExtensions(settings: UploadSettings): string[] {
   return [
     ...new Set([
       ...settings.extensions,
-      ...(settings.vectorExtensions ?? []),
-      ...(settings.rasterExtensions ?? []),
+      ...settings.vectorExtensions,
+      ...settings.rasterExtensions,
     ]),
   ];
 }

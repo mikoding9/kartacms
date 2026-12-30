@@ -19,7 +19,7 @@ export const LARGE_LAYER_BYTES = 32 * 1024 * 1024;
 
 export const buildsKey = (layerId: string) => `/api/layers/${layerId}/builds`;
 
-/** What the rule reads of a layer; all of it may be missing (an older server, the map's own copy). */
+/** What the rule reads of a layer; all of it may be missing (the map's own copy). */
 export type LargeLayerFacts = {
   [K in "kind" | "sourceType" | "mode" | "canManage" | "dataSize" | "hasRowRules"]?:
     | Layer[K]

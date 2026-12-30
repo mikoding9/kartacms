@@ -24,6 +24,8 @@ const SETTINGS: UploadSettings = {
   multipartThreshold: 500,
   partSize: 100,
   extensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
+  vectorExtensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
+  rasterExtensions: [],
 };
 
 const UPLOAD: Upload = {

@@ -482,15 +482,6 @@ function checkSsoType(
   }
 }
 
-/** The settings of 0.5.0, before there were other kinds: refused, or sign-in would be off unnoticed. */
-function refuseOldSsoNames(env: Record<string, string | undefined>): void {
-  const old = Object.keys(env).filter((k) => k.startsWith("KARTA_OIDC_") && emptyAsUnset(env[k]));
-  if (old.length === 0) return;
-  throw new Error(
-    `Invalid configuration:\n${old.map((k) => `✖ ${k} is now ${k.replace("KARTA_OIDC_", "KARTA_SSO_")}`).join("\n")}\nRename every KARTA_OIDC_ setting and add KARTA_SSO_TYPE=oidc (D-194).`,
-  );
-}
-
 const EnvSchema = z
   .object({
     KARTA_SERVER_ROLE: z
@@ -919,7 +910,6 @@ export function parseTeamMap(text: string): [string, string][] {
 
 /** Reads the configuration from the environment; throws one error listing every problem. */
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
-  refuseOldSsoNames(env);
   const parsed = EnvSchema.safeParse(env);
   if (!parsed.success) {
     throw new Error(`Invalid configuration:\n${z.prettifyError(parsed.error)}`);
