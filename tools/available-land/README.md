@@ -67,7 +67,7 @@ A region smaller than a cell gets no result (empty, not 0), and a note says so. 
 - **Cells of 100 m miss scattered houses.** The land cover map shows towns, not every farm, so in the countryside the distance rule finds too little.
 - **Unknown land counts as unavailable.** Look at `unknown_pct`: where it is high, the result is too low. A town outside the raster isn't seen at all.
 - **A missing layer of excluded areas raises the result**, and nothing in the numbers shows it. The notes do.
-- **It differs a little from a PyPSA run.** PyPSA's own step (atlite) measures the distance to settlement as a diamond, not a circle, unless told otherwise, and doesn't see towns outside the region it works on. On our test country it gave 0.4 to 0.9 % more land for wind. With circles and a margin around the regions, atlite and this tool agreed cell for cell on a raster in the same grid, and within 0.02 % on one in longitude and latitude.
+- **It differs from a PyPSA run.** PyPSA's own step (atlite) measures the distance to settlement as a diamond, not a circle, unless told otherwise, and doesn't see towns outside the region it works on. In four countries it gave 0.5 to 22 % more land for wind, the most where towns are close together (the Netherlands). For solar the difference was under 0.1 %. With the same settings, atlite and this tool counted the same cells. [The comparison](https://github.com/mikoding9/karta-energy/blob/main/available-land/README.md#compared-with-atlite) has the numbers.
 
 It refuses a coordinate system in which areas are not true. That includes `ESRI:54009` (Mollweide), PyPSA-Earth's choice: as GDAL calculates it, areas are up to 0.7 % off.
 
