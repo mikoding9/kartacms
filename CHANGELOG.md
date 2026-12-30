@@ -6,6 +6,11 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Added
+
+- **The way back to the map you work on** (D-267). **Maps** in the menu leads back to the map that was open last in this browser tab, with its unsaved changes and the same part of the map on the screen. In a map, **Maps** leads to the list.
+- **Upload data from the map editor** (D-267). **Add layers** has **Upload data**, and when the upload is done, **Back to your map** puts the new layer on the map, as a change to save.
+
 ### Security
 
 - **A CSV export no longer carries formulas** (D-265). A spreadsheet can run text that starts with `=`, `+`, `-` or `@` when it opens the file, so someone could hide a formula in a public layer for the people who export it. Such text, and such a column name, now gets an apostrophe in front. Numbers, also negative ones, stay as they are. For the exact text choose GeoPackage, GeoJSON or another format. Files exported before are not changed: they are deleted after seven days, unless the operator changed that.

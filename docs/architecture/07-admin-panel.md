@@ -325,7 +325,7 @@ Milestone 13 adds the API reference (D-108 to D-110).
 
 ### Navigation, overview and live updates (D-145)
 
-- **Sidebar**: Maps leads the top items; Access gains Audit log (admins). The dashboard has no item: the logo leads to it, named "Dashboard" with a tooltip, and marked as the current page on `/` (D-146). A "Search… ⌘K" button sits under the logo and the notification bell beside the collapse button; both are also in the narrow screens' top bar.
+- **Sidebar**: Maps leads the top items, and leads back to the map that was open last in the tab (D-267, `web/src/maps/lastMap.ts`); Access gains Audit log (admins). The dashboard has no item: the logo leads to it, named "Dashboard" with a tooltip, and marked as the current page on `/` (D-146). A "Search… ⌘K" button sits under the logo and the notification bell beside the collapse button; both are also in the narrow screens' top bar.
 - **Command palette** (`web/src/palette/`): Ctrl+K / ⌘K, or `/` outside a field. Pages, actions and live results (layers, maps, users, teams, jobs), the last 5 picks first.
 - **Page header**: breadcrumbs on nested pages (Layers › layer › tab, Jobs › job, Files › Uploads › file, People › Teams › team, Maps › map in the editor's bar), status badges beside the title, a "⋯ More actions" menu for destructive and secondary actions.
 - **Dashboard** (`web/src/dashboard/`) over `GET /api/stats` and the D-143 lists; the getting-started checklist reads its `firstSteps` and is dismissed per user (`karta.dashboard.checklist.dismissed.<user id>`), by hand or once all four steps are done.

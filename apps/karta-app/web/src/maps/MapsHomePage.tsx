@@ -64,6 +64,7 @@ import {
 } from "../ui/index.tsx";
 import { RunningTitle } from "../ui/RunningTitle.tsx";
 import { toast } from "../ui/toast.tsx";
+import { forgetLastMap } from "./lastMap.ts";
 import { MAPS, type MapList, type MapsQuery, mapsKey } from "./list.ts";
 import { duplicateMessage, mapMessage } from "./messages.ts";
 import { canEditMap, canWithdrawMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
@@ -128,6 +129,8 @@ export function MapsHomePage() {
   const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / view.size));
   // A page past the end (maps deleted) moves to the last page.
   const pastEnd = data !== undefined && view.page > pageCount;
+  // Whoever went to the list is done with the map: Maps leads here again.
+  useEffect(forgetLastMap, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `update` is new at each render.
   useEffect(() => {
     if (pastEnd) update({ page: pageCount });
