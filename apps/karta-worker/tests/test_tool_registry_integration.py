@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from recipe_env import needs_database
-from test_tool_client import MANIFEST, Liar, hang, liar, nothing, says
+from test_tool_client import MANIFEST, PROCESS, Liar, hang, liar, nothing, says
 
 from karta_worker import tool_client, tool_registry
 from karta_worker.db import Database
@@ -40,8 +40,8 @@ def setting(**tools: Liar) -> dict[str, str]:
 
 
 def test_found_unreachable_wrong_and_gone(db: Database, liar: Callable[..., Liar]) -> None:
-    good = liar(manifest=[says(200, MANIFEST), nothing, nothing, nothing, says(200, {})])
-    env = setting(echo=good, away=liar(manifest=nothing))
+    good = liar(process=[says(200, PROCESS), nothing, nothing, nothing, says(200, {})])
+    env = setting(echo=good, away=liar(process=nothing))
     tool_registry.refresh(db, env)
     found = rows(db)
     first = found["echo"]
@@ -60,7 +60,7 @@ def test_found_unreachable_wrong_and_gone(db: Database, liar: Callable[..., Liar
         assert (now["manifest_hash"], now["seen_at"]) == (first["manifest_hash"], first["seen_at"])
         assert now["message"]
 
-    good.lies["manifest"] = [says(200, {**MANIFEST, "title": "It's \0 new"})]
+    good.lies["process"] = [says(200, {**PROCESS, "title": "It's \0 new"})]
     tool_registry.refresh(db, setting(echo=good))
     assert list(rows(db)) == ["echo"]
     assert rows(db)["echo"]["manifest"]["title"] == "It's  new"
@@ -73,7 +73,7 @@ def test_a_tool_that_hangs_holds_up_nobody(
     db: Database, liar: Callable[..., Liar], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(tool_client, "MANIFEST_SECONDS", 4.0)
-    env = setting(slow=liar(manifest=hang), echo=liar())
+    env = setting(slow=liar(process=hang), echo=liar())
     monkeypatch.setenv("KARTA_TOOLS", env["KARTA_TOOLS"])
     began = time.monotonic()
     tool_registry.start()
@@ -88,7 +88,7 @@ def test_a_tool_that_hangs_holds_up_nobody(
 
 
 def test_several_workers_at_once(db: Database, liar: Callable[..., Liar]) -> None:
-    env = setting(echo=liar(), away=liar(manifest=nothing))
+    env = setting(echo=liar(), away=liar(process=nothing))
     workers = [threading.Thread(target=tool_registry.refresh, args=(db, env)) for _ in range(6)]
     for worker in workers:
         worker.start()

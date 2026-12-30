@@ -73,6 +73,10 @@ def run(job: karta_tool.Job) -> None:
                 job.progress(number / 20_000, "\udc80" * 600)
         case "nothing":
             return
+        case "folder":
+            job.result.mkdir()
+            (job.result / "a").write_text("a")
+            return
         case "not a file":
             job.result.write_text("hello")
             return

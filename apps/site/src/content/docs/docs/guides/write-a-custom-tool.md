@@ -15,7 +15,7 @@ You need Docker, and a terminal in a new, empty folder.
 
 ## 1. Get the helper
 
-`karta_tool.py` is one file that speaks with Karta for you. It needs nothing but Python, and its licence (MIT) lets you copy it.
+`karta_tool.py` is one file that speaks with Karta for you. The two use a published standard, [OGC API - Processes](https://ogcapi.ogc.org/processes/), and you don't need to know it. It needs nothing but Python, and its licence (MIT) lets you copy it.
 
 ```sh
 curl -LO https://raw.githubusercontent.com/mikoding9/kartacms/vKARTA_RELEASE/tools/karta_tool.py
@@ -168,6 +168,7 @@ This works where you built the image. For a server elsewhere, push the image to 
 
 - **Change the version in the manifest** when the same data can give another result. Karta keeps the version with each layer, so that people can see what made it.
 - **Changing the settings or fields can stop recipes** that use the tool. Someone then has to fill in that step again.
+- **Another language than Python** works too. The [protocol](https://github.com/mikoding9/kartacms/blob/release/packages/schemas/tools/README.md) says what a tool must answer.
 - **Write files only in `job.folder`.** It is deleted after the run. Nearly everything else in the container is read-only.
 - **A run can be stopped at any time.** The helper ends your script, and every program it started.
 - **Tell how far you are** with `job.progress(0.5, "Counting")` if the work takes long.

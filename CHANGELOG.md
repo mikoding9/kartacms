@@ -6,6 +6,13 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Changed
+
+- **Custom tools speak a published standard,** OGC API - Processes 1.0, instead of requests of our own (experimental, D-266). They also fetch their files from the worker now, at a port that is open for one run. **Upgrade the tools together with the worker:** one from before says "Can't be used", and recipes with it fail until it is updated.
+  - `available-land`: put its new image in `.env`, and take the new `deploy/compose.tool-available-land.yaml`.
+  - A tool of your own in Python: copy the new `karta_tool.py` beside it and build its image again. In its Compose file, the health check asks for `/processes`, not `/manifest`. A parameter can no longer have the name of an input.
+  - In another language: [the protocol](packages/schemas/tools/README.md) is new.
+  - Recipes stay as they are.
 ### Added
 
 - **The way back to the map you work on** (D-267). **Maps** in the menu leads back to the map that was open last in this browser tab, with its unsaved changes and the same part of the map on the screen. In a map, **Maps** leads to the list.

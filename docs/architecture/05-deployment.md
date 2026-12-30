@@ -181,9 +181,10 @@ CI checks every preset and the combinations above with `docker compose config`, 
 Experimental (D-260). `deploy/compose.tool-available-land.yaml` is not a preset of its own: it is added in `COMPOSE_FILE` to one that runs `karta-worker`. It takes the tool's image from `KARTA_TOOL_AVAILABLE_LAND_IMAGE`, which has no default, and sets `KARTA_TOOLS` for this one tool. `KARTA_TOOL_AVAILABLE_LAND_MEMORY` (1g) and `KARTA_TOOL_AVAILABLE_LAND_RUNS` (1) are its limits.
 
 - Each tool shares a network with the worker only, named after the tool, so that tools can't reach each other. It is `internal`, in Docker's isolated gateway mode, so the tool reaches neither the internet nor a port of the machine. That needs Docker 28.
+- **The tool fetches the files of a run from the worker** (D-266), at a free port of the worker's address in that network, open for that run only. So a tool must reach the worker at the address that the worker's request comes from. In one Docker network, or one Kubernetes cluster without network policies between them, it does.
 - The container is read-only, without capabilities or new privileges, with at most 256 processes. It writes to a volume at `/tmp`. **Docker sets no limit on that volume, so a tool can fill the disk.**
 - For another tool, copy the file and change the name everywhere. With several, `.env` must have `KARTA_TOOLS` with all of them, since each file knows only its own.
-- A worker on another machine needs the tool beside it there: the connection is plain HTTP without a password.
+- A worker on another machine needs the tool beside it there: the connection is plain HTTP without a password, and goes both ways.
 - It doesn't combine with `compose.dev.yaml`, whose worker has another name.
 - CI checks for every service whose name starts with `tool-` that it gets no secret, publishes no port, has a memory limit and is in such a network only, with nothing but the worker (`scripts/ci-compose-check.py`).
 

@@ -2904,7 +2904,7 @@ Reason: the person who installs Karta is often not the person who will run it. W
 - **A command inside the worker.** It would run beside the keys of the database and the storage.
 - **Addresses of the storage for the tool.** It would need a way to the storage. A folder shared with the worker would let one tool read another's files.
 - **Several results, or a raster as the result.** One recipe makes one vector layer.
-- **OGC API Processes.** It needs an answer to who may start what from outside. It is on the roadmap for later.
+- **OGC API Processes** for other software to run the tools of a Karta. It needs an answer to who may start what from outside. It is on the roadmap for later. Between the worker and a tool it is spoken since [D-266](#d-266).
 
 Reason: each field of work has calculations of its own, and Karta can't have them all. One service for each tool costs a little memory all the time, and keeps other people's code away from Karta's keys.
 
@@ -2992,6 +2992,29 @@ Reason: a script that uploads should be able to learn the room left before it se
 
 Reason: people open a CSV without a second thought, and changing a few values visibly is better than running a stranger's formula.
 
+<a id="d-266"></a>
+**D-266. The worker and a custom tool speak OGC API - Processes 1.0. Changes the protocol of [D-260](#d-260). Experimental.**
+
+- **Instead of requests of our own.** A tool offers one process. The worker asks for a job, asks for its status, takes the results and deletes it. Karta needs no words for that any more which nobody else knows.
+- **The manifest stays,** and with it the panel, the API, the database and the recipes. It travels as a process description: `tools/karta_tool.py` writes it, and `tool_process.py` in the worker reads the manifest out of it. What the standard has no word for, such as the fields of the result, stands in `additionalParameters`, which the standard has for this, under names that begin with `karta-`. A tool in Python needs the new `karta_tool.py` and no change of its own. The hash of its manifest stays too, as that of `available-land` does, unless the manifest says something twice or in an order of its own.
+- **One new rule for a manifest:** a parameter can't have the name of an input, because both are inputs in the standard.
+- **Files go by link.** The standard has no upload. For each run the worker listens at a free port, on the address that it calls the tool from. Each file has a random address of 256 bits, and can be fetched three times. The listener takes four connections at once, cuts one that is silent for 10 seconds, and is gone when the run ends.
+- **A tool fetches only from the one who asks:** the address in a link must be the one the request came from. So a tool can't be sent elsewhere.
+- **What a tool can reach grows by that one port,** and nothing else of the worker. Another tool has no route to it. What a tool says is trusted as little as before.
+- **Results:** a small JSON document with a link to the GeoPackage, and in it what the tool reports. The link must lead to the tool itself.
+- **One switch, without support for both.** It is experimental, and says so everywhere. A tool with the old `karta_tool.py` is shown as **Can't be used**, and recipes with it fail with a message that says why. They go on when the tool is updated.
+
+**What it doesn't give:**
+- **Any process of any server.** A process must fetch links, take and give the right files, and have Karta's additions. The standard makes it easier to write one with known software, no more.
+- **A tool that can't reach the worker,** behind a firewall or an address translation. The upload before needed only the other direction.
+- **A proof that it conforms.** `karta_tool.py` answers all that the core of the standard asks for, and was compared with its published schemas. The official test suite was not run.
+
+**Not done, and why:**
+- **Its names with our upload.** Then it would not be the standard, and nobody's software would fit.
+- **Version 2.0.** It is a draft, and differs in how a request asks for its outputs.
+- **A setting for the address in a link.** Nobody needs it yet, and it would open a port to more than the tool's own network.
+
+Reason: a protocol of our own has to be explained, kept and changed by us alone. This one is published, has software in several languages, and is what Karta will speak when other software runs its tools.
 <a id="d-267"></a>
 **D-267. The panel leads back to the map someone works on. Extends [D-207](#d-207).**
 

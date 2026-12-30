@@ -7,7 +7,8 @@
 #
 # A tool opens files from strangers with large libraries, and its code isn't Karta's. So it
 # gets no secret, it runs with the fewest rights, and it is alone with the worker in a network
-# without a way out: no internet, no PostgreSQL, storage or Hatchet.
+# without a way out: no internet, no PostgreSQL, storage or Hatchet. It fetches the files of a
+# run from the worker, at a port that is open for that run only.
 
 services:
   karta-worker:
@@ -42,7 +43,7 @@ services:
         - CMD
         - python3
         - -c
-        - import urllib.request as r; r.urlopen('http://127.0.0.1:8080/manifest', timeout=5)
+        - import urllib.request as r; r.urlopen('http://127.0.0.1:8080/processes', timeout=5)
       interval: 30s
       timeout: 10s
       retries: 3

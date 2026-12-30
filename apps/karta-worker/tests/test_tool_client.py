@@ -15,10 +15,12 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+from urllib.request import ProxyHandler, build_opener
 
 import pytest
 
-from karta_worker import tool_client
+from karta_worker import tool_client, tool_files
 from karta_worker.job_run import Stopped
 from karta_worker.tool_client import (
     BadManifest,
@@ -36,6 +38,7 @@ ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = ROOT / "packages/schemas/tools/fixtures"
 MANIFEST = json.loads((FIXTURES / "manifests.json").read_text(encoding="utf-8"))["manifest"]
 PROTOCOL = json.loads((FIXTURES / "protocol.json").read_text(encoding="utf-8"))
+PROCESS = json.loads((FIXTURES / "process.json").read_text(encoding="utf-8"))
 GEOPACKAGE = b"SQLite format 3\0" + b"\1" * 3000
 TIFF = b"II*\0" + b"\0" * 100
 MB = 1024 * 1024
@@ -232,52 +235,70 @@ def test_a_tool_that_restarts_has_lost_the_run(echo: Echo, work: Work) -> None:
 
 @pytest.mark.parametrize("scenario", PROTOCOL["scenarios"], ids=lambda one: one["name"])
 def test_protocol(echo: Echo, scenario: dict[str, Any], tmp_path: Path) -> None:
-    """The client's requests and what it reads, by the exchanges that both sides share."""
+    """What the client reads, by the exchanges that both sides share."""
     line = tool_client._Line("echo", echo.tool().url)
     files = {name: tmp_path / name for name in ("geopackage", "geotiff", "text")}
     files["geopackage"].write_bytes(GEOPACKAGE)
     files["geotiff"].write_bytes(TIFF)
     files["text"].write_bytes(b"hello")
-    run_id = ""
 
-    def ask(asked: dict[str, Any], path: str) -> tuple[int, Any]:
-        name = asked.get("file")
-        with (
-            files[name].open("rb") if name else contextlib.nullcontext() as file,
-            line.request(asked["method"], path, value=asked.get("json"), file=file) as response,
-        ):
+    def fits(found: Any, wanted: Any) -> bool:
+        if isinstance(wanted, dict) and isinstance(found, dict):
+            return found.keys() == wanted.keys() and all(
+                fits(found[name], wanted[name]) for name in wanted
+            )
+        return wanted in ("*", found)
+
+    def ask(asked: dict[str, Any]) -> tuple[int, Any]:
+        with line.request(asked["method"], asked["path"], value=asked.get("json")) as response:
             if response.headers.get_content_type() == "application/geopackage+sqlite3":
                 return response.status, response.read()
             answer = line.read(response)
             return answer.status, answer.body
 
-    for exchange in scenario["exchanges"]:
-        asked = exchange["request"]
-        path = asked["path"].replace("{id}", run_id)
-        status, body = ask(asked, path)
-        while "until" in exchange and body["state"] == "running":
-            time.sleep(0.02)
-            status, body = ask(asked, path)
-        assert status == exchange["status"], asked
-        match exchange["body"]:
-            case "*":
-                pass
-            case None:
-                assert body is None
-            case "manifest":
-                assert body == MANIFEST
-            case "geopackage":
-                assert body.startswith(b"SQLite format 3\0")
-            case wanted:
-                assert body.keys() == wanted.keys()
-                assert all(value in ("*", body[name]) for name, value in wanted.items())
-        if status == 201:
-            run_id = body["id"]
+    with tool_files.offered(line.own_address(), files) as links:
+        known = {f"link to {name}": link for name, link in links.items()}
+        for exchange in scenario["exchanges"]:
+            if "file" in exchange["request"]:
+                continue  # The client sends nothing but JSON.
+            text = json.dumps(exchange["request"])
+            for name, value in known.items():
+                text = text.replace(f"{{{name}}}", value)
+            asked = json.loads(text)
+            status, body = ask(asked)
+            while "until" in exchange and body["status"] in ("accepted", "running"):
+                time.sleep(0.02)
+                status, body = ask(asked)
+            assert status == exchange["status"], (asked, body)
+            match exchange["body"]:
+                case "process":
+                    assert tool_client.manifest_of(body) == MANIFEST
+                case "geopackage":
+                    assert body.startswith(b"SQLite format 3\0")
+                case wanted:
+                    assert fits(body, wanted), (asked, body)
+                    known["id"] = body.get("jobID", known.get("id", ""))
+                    if "result" in body:
+                        known["result"] = urlsplit(body["result"]["href"]).path
 
 
 # --- Against a tool that lies -------------------------------------------------------------
 
+
+def fetch(url: str) -> Any:
+    return build_opener(ProxyHandler({})).open(url, timeout=5)
+
+
 Act = Callable[[socket.socket, bytes], None]
+DONE = {"status": "successful", "progress": 100, "message": ""}
+RESULTS = {
+    "result": {"href": "/jobs/abc/results/result", "type": "application/geopackage+sqlite3"},
+    "report": {"value": {"used": {}, "notes": []}},
+}
+
+
+def with_result(href: Any) -> dict[str, Any]:
+    return {**RESULTS, "result": {"href": href}}
 
 
 def says(status: int, body: Any = None, *headers: str) -> Act:
@@ -332,13 +353,12 @@ class Liar:
         self.received: dict[str, bytes] = {}
         self.orders: list[Any] = []
         self.good: dict[str, Act] = {
-            "manifest": says(200, MANIFEST),
-            "create": says(201, {"id": "abc"}),
-            "send": says(204),
-            "start": says(202, {}),
-            "state": says(200, {"state": "done", "progress": 1, "message": ""}),
+            "process": says(200, PROCESS),
+            "create": says(201, {"jobID": "abc", "status": "accepted", "type": "process"}),
+            "state": says(200, DONE),
+            "results": says(200, RESULTS),
             "result": says(200, GEOPACKAGE),
-            "delete": says(204),
+            "delete": says(200, {"jobID": "abc", "status": "dismissed", "type": "process"}),
         }
         self.server = socket.create_server(("127.0.0.1", 0))
         self.tool = Tool("echo", f"http://127.0.0.1:{self.server.getsockname()[1]}", MANIFEST, "")
@@ -359,14 +379,13 @@ class Liar:
                 head += more
             method, path, _ = head.decode().split(" ", 2)
             name = {
-                ("GET", 1): "manifest",
-                ("POST", 1): "create",
-                ("GET", 2): "state",
-                ("DELETE", 2): "delete",
-                ("POST", 3): "start",
-                ("GET", 3): "result",
-                ("PUT", 4): "send",
-            }[method, path.count("/")]
+                "GET /processes/echo": "process",
+                "POST /processes/echo/execution": "create",
+                "GET /jobs/abc": "state",
+                "GET /jobs/abc/results": "results",
+                "GET /jobs/abc/results/result": "result",
+                "DELETE /jobs/abc": "delete",
+            }.get(f"{method} {path}", "process")  # by whatever name it is asked for
             self.asked.append(name)
             acts = self.lies.get(name, [self.good[name]])
             act = acts.pop(0) if len(acts) > 1 else acts[0]
@@ -378,10 +397,12 @@ class Liar:
             if act not in self.unread:
                 while len(body) < length and (more := connection.recv(65536)):
                     body += more
-            if name == "send":
-                self.received[path.rsplit("/", 1)[1]] = body
             if name == "create" and body:
                 self.orders.append(json.loads(body))
+                for one, value in self.orders[-1]["inputs"].items():
+                    if act is self.good["create"] and isinstance(value, dict):
+                        with fetch(value["href"]) as file:
+                            self.received[one] = file.read()
             act(connection, body)
 
     def deleted(self) -> bool:
@@ -401,18 +422,33 @@ def liar() -> Iterator[Callable[..., Liar]]:
         one.server.close()
 
 
-DONE = {"state": "done", "progress": 1, "message": ""}
 OK = b"HTTP/1.1 200 OK\r\n"
 CHUNKED = OK + b"Transfer-Encoding: chunked\r\n\r\n"
 
 
 def test_what_the_client_sends(liar: Callable[..., Liar], work: Work) -> None:
-    states = [says(200, {"state": "running", "progress": p}) for p in (0.2, 0.1, 7, "x", 0.6)]
-    one = liar(state=[*states, says(200, DONE)])
+    states = [says(200, {"status": "running", "progress": p}) for p in (20, 10, 700, "x", 60)]
+    accepted = says(200, {"status": "accepted"})
+    one = liar(state=[accepted, *states, says(200, DONE)])
     work.run(one.tool, inputs={"areas": work.areas, "grid": work.grid})
-    assert one.orders == [
-        {"params": {"label": "hello", "count": 2, "size": "small"}, "inputs": ["areas", "grid"]}
+    (order,) = one.orders
+    links = [order["inputs"].pop(name) for name in ("areas", "grid")]
+    assert [link["type"] for link in links] == [
+        "application/geopackage+sqlite3",
+        "image/tiff; application=geotiff",
     ]
+    assert order == {
+        "inputs": {"label": "hello", "count": 2, "size": "small"},
+        "outputs": {
+            "result": {"transmissionMode": "reference"},
+            "report": {"transmissionMode": "value"},
+        },
+        "response": "document",
+    }
+    # They work for this run only.
+    for link in links:
+        with pytest.raises(OSError):
+            fetch(link["href"])
     assert one.received == {"areas": GEOPACKAGE, "grid": TIFF}
     assert work.result.read_bytes() == GEOPACKAGE
     assert work.progress == [0.2, 0.6]
@@ -426,12 +462,13 @@ def test_what_the_client_sends(liar: Callable[..., Liar], work: Work) -> None:
         ("state", says(200, b"[" * 200_000), "can't read"),
         ("state", says(200, b"{nonsense"), "can't read"),
         ("state", says(200, b"\xff\xfe"), "can't read"),
-        ("state", says(200, b'{"state": NaN}'), "can't read"),
+        ("state", says(200, b'{"status": NaN}'), "can't read"),
         ("state", says(200, []), "can't read"),
-        ("state", says(200, {"state": ["done"]}), "can't read"),
-        ("state", says(200, {"state": "resting"}), "can't read"),
-        ("state", says(500, {"error": "Oh."}), "It says: Oh"),
-        ("state", says(404, {"error": "x"}), "lost the run"),
+        ("state", says(200, {"status": ["successful"]}), "can't read"),
+        ("state", says(200, {"status": "resting"}), "can't read"),
+        ("state", says(500, {"detail": "Oh."}), "It says: Oh"),
+        ("state", says(404, {"detail": "x"}), "lost the run"),
+        ("state", says(200, {"status": "dismissed"}), "lost the run"),
         ("state", says(302, None, "Location: http://169.254.169.254/"), "another address"),
         ("state", nothing, "doesn't answer"),
         ("state", hang, "doesn't answer"),
@@ -451,12 +488,17 @@ def test_what_the_client_sends(liar: Callable[..., Liar], work: Work) -> None:
         ("result", raw(CHUNKED + b"-5\r\n", endless(b"\0" * 65536)), "broke off"),
         ("state", raw(CHUNKED + b"-1\r\n", endless(b" " * 65536)), "doesn't answer"),
         ("result", hang, "doesn't answer"),
-        ("result", says(409, {"error": "Not yet."}), "It says: Not yet"),
-        ("start", says(409, {"error": "Missing."}), "It says: Missing"),
-        ("start", says(301, None, "Location: /"), "another address"),
-        ("send", says(507, {"error": "Full."}), "It says: Full"),
-        ("send", nothing, "broke off"),
-        ("send", hang, "doesn't answer"),
+        ("result", says(410, {"detail": "Gone."}), "It says: Gone"),
+        ("results", says(500, {"detail": "Oh."}), "It says: Oh"),
+        ("results", hang, "doesn't answer"),
+        ("results", says(200, []), "can't read"),
+        ("results", says(200, {"result": {"value": "U1FM"}}), "can't read"),
+        ("results", says(200, with_result("/a b")), "can't read"),
+        ("results", says(200, with_result("http://169.254.169.254/x")), "another address"),
+        ("results", says(200, with_result("http://127.0.0.1:1/x")), "another address"),
+        ("results", says(200, with_result("//example.org/x")), "another address"),
+        ("results", says(200, with_result("file:///etc/passwd")), "another address"),
+        ("results", says(200, with_result("http://[/x")), "another address"),
     ],
 )
 def test_a_lie_fails_the_run_and_deletes_it(
@@ -473,10 +515,10 @@ def test_a_lie_fails_the_run_and_deletes_it(
 @pytest.mark.parametrize(
     ("act", "words"),
     [
-        (says(400, {"error": "Bad."}), "It says: Bad"),
+        (says(400, {"detail": "Bad."}), "It says: Bad"),
         (says(400), "status 400"),
-        (says(201, {"id": "../../manifest"}), "no usable id"),
-        (says(201, {"id": 7}), "no usable id"),
+        (says(201, {"jobID": "../../api"}), "no usable id"),
+        (says(201, {"jobID": 7}), "no usable id"),
         (says(201, ["x"]), "no usable id"),
         (says(303, None, "Location: /"), "another address"),
         (nothing, "doesn't answer"),
@@ -493,16 +535,15 @@ def test_a_run_that_never_began(
 
 def test_a_lost_answer_is_asked_for_again(liar: Callable[..., Liar], work: Work) -> None:
     one = liar(
-        send=[nothing, says(409, {"error": "Arriving."}), says(204)],
-        start=[nothing, says(202)],
         state=[nothing, says(200, DONE)],
+        results=[nothing, says(200, RESULTS)],
         result=[raw(OK + b"Content-Length: 5000\r\n\r\nSQLite"), says(200, GEOPACKAGE)],
         delete=[nothing, says(404)],
     )
     work.run(one.tool)
     assert work.result.read_bytes() == GEOPACKAGE
     assert one.received == {"areas": GEOPACKAGE}
-    assert [one.asked.count(name) for name in ("send", "start", "result", "delete")] == [3, 2, 2, 2]
+    assert [one.asked.count(name) for name in ("state", "results", "result", "delete")] == [2] * 4
 
 
 def test_a_tool_that_stays_busy(
@@ -510,7 +551,7 @@ def test_a_tool_that_stays_busy(
 ) -> None:
     """The run gives its place among the worker's heavy tasks to somebody else."""
     monkeypatch.setattr(tool_client, "BUSY_SECONDS", 0.2, raising=False)
-    one = liar(create=says(503, {"error": "Busy."}))
+    one = liar(create=says(503, {"detail": "Busy."}))
     late = after(5)
     work.fails(
         one.tool,
@@ -520,9 +561,9 @@ def test_a_tool_that_stays_busy(
 
 
 def test_a_busy_tool(liar: Callable[..., Liar], work: Work) -> None:
-    busy = says(503, {"error": "Busy."}, "Retry-After: 99999999999999999999")
+    busy = says(503, {"detail": "Busy."}, "Retry-After: 99999999999999999999")
     soon = says(503, None, "Retry-After: soon")
-    one = liar(create=[busy, says(503), soon, says(201, {"id": "a"})])
+    one = liar(create=[busy, says(503), soon, says(201, {"jobID": "abc"})])
     work.run(one.tool)
     assert one.asked.count("create") == 4
     one = liar(create=busy)
@@ -532,17 +573,16 @@ def test_a_busy_tool(liar: Callable[..., Liar], work: Work) -> None:
     work.fails(one.tool, "was busy", remaining=lambda: 0.0 if late() else 1.0)
 
 
-@pytest.mark.parametrize("name", ["send", "start", "state", "result"])
+@pytest.mark.parametrize("name", ["state", "results", "result"])
 def test_a_tool_that_hangs_does_not_hold_up_a_cancel(
     liar: Callable[..., Liar], work: Work, name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(tool_client, "SILENT_SECONDS", 60.0)
     monkeypatch.setattr(tool_client, "ASK_SECONDS", 60.0)
-    work.areas.write_bytes(b"\0" * 20 * MB)
     one = liar(**{name: hang})
     began = time.monotonic()
     with pytest.raises(Stopped):
-        work.run(one.tool, stop=after(0.5), max_bytes=30 * MB)
+        work.run(one.tool, stop=after(0.5))
     assert time.monotonic() - began < 2
     assert one.deleted()
 
@@ -553,19 +593,6 @@ def test_a_run_that_cannot_be_deleted_keeps_its_result(
     for act in (nothing, hang, says(500), says(302), says(200, b"[" * 200_000)):
         work.run(liar(delete=act).tool)
         assert work.result.read_bytes() == GEOPACKAGE
-
-
-def test_a_refusal_before_all_was_sent(liar: Callable[..., Liar], work: Work) -> None:
-    def refuse(connection: socket.socket, _: bytes) -> None:
-        says(413, {"error": "Too large."})(connection, b"")
-        connection.shutdown(socket.SHUT_WR)
-        time.sleep(0.3)
-
-    work.areas.write_bytes(b"\0" * 20 * MB)
-    one = liar(send=refuse)
-    one.unread.append(refuse)
-    work.fails(one.tool, "Too large", max_bytes=30 * MB, own_words=True)
-    assert one.deleted()
 
 
 def test_a_tool_that_is_away(work: Work) -> None:
@@ -579,7 +606,7 @@ def test_a_tool_that_is_away(work: Work) -> None:
         read_tool("echo", "http://a..b")
 
 
-def test_files_that_cannot_be_sent(liar: Callable[..., Liar], work: Work) -> None:
+def test_files_that_cannot_be_offered(liar: Callable[..., Liar], work: Work) -> None:
     one = liar()
     with pytest.raises(ToolError, match=r"Echo.*2\.9 KB.*1000 B\b.*KARTA_TOOL_MAX_BYTES"):
         work.run(one.tool, max_bytes=1000)
@@ -602,14 +629,14 @@ def test_a_proxy_of_the_environment_is_ignored(
 
 def test_a_message_is_cut_and_cleaned(liar: Callable[..., Liar], work: Work) -> None:
     nasty = "Bad\0 \x1b[31m\nnews \u202e\ud800<b>" + "x" * 9000
-    one = liar(state=says(200, {"state": "failed", "message": nasty}))
+    one = liar(state=says(200, {"status": "failed", "message": nasty}))
     text = str(work.fails(one.tool, "failed", own_words=True))
     start, sentence = text.split(" It says: ")
     assert start == 'The tool "Echo" failed.'
     assert sentence.startswith("Bad [31m news <b>xxx")
     assert len(sentence) == 500
     for message in (None, 7, "", "\0"):
-        one = liar(state=says(200, {"state": "failed", "message": message}))
+        one = liar(state=says(200, {"status": "failed", "message": message}))
         text = str(work.fails(one.tool, "failed"))
         assert text == 'The tool "Echo" failed and gave no reason.'
     # A title can't say where the tool's own words begin.
@@ -631,14 +658,15 @@ def test_what_a_report_may_hold(liar: Callable[..., Liar], work: Work) -> None:
         "last": None,
     }
     notes = ["a\nb", 7, "", *"cdefg", "x"]
-    body = json.dumps(DONE | {"used": used, "notes": notes})
+    body = json.dumps(RESULTS | {"report": {"value": {"used": used, "notes": notes}}})
     body = body.replace('"last"', '"infinite": 1e999, "last"')
-    report = work.run(liar(state=says(200, body.encode())).tool)
+    report = work.run(liar(results=says(200, body.encode())).tool)
     assert report.used == {"text": "ab", "name": 1.5, "list": [1, None, "x", True], "last": None}
     assert report.notes == ["a b", "c", "d", "e", "f"]
     for wrong in ([], None, "x", 7):
-        lie = DONE | {"used": wrong, "notes": wrong}
-        assert work.run(liar(state=says(200, lie)).tool).used == {}
+        for report in (wrong, {"value": wrong}, {"value": {"used": wrong, "notes": wrong}}):
+            lie = says(200, RESULTS | {"report": report})
+            assert work.run(liar(results=lie).tool) == ToolReport({}, [])
 
 
 # --- The manifest and the settings --------------------------------------------------------
@@ -647,19 +675,21 @@ def test_what_a_report_may_hold(liar: Callable[..., Liar], work: Work) -> None:
 @pytest.mark.parametrize(
     ("act", "words"),
     [
-        (says(200, {**MANIFEST, "name": "impostor"}), "describes itself"),
-        (says(200, {**MANIFEST, "contract": 2}), "describes itself"),
-        (says(200, {**MANIFEST, "description": "x" * 100_000}), "describes itself"),
+        (says(200, {**PROCESS, "id": "impostor"}), "describes itself"),
+        (says(200, {**PROCESS, "version": 2}), "describes itself"),
+        (says(200, MANIFEST), "describes itself"),
+        (says(200, {**PROCESS, "description": "x" * 100_000}), "describes itself"),
         (says(200, b" " * MB), "too long"),
         (says(200, b"[" * 100_000), "can't read"),
         (says(200, b'{"a":' * 400 + b"1" + b"}" * 400), "describes itself"),
         (says(200, b""), "describes itself"),
         (says(302, None, "Location: /"), "another address"),
-        (says(500, {"error": "x"}), "no manifest"),
+        (says(500, {"detail": "x"}), "say what it does"),
+        (says(404, {"error": "There is nothing here."}), "update the tool too"),
     ],
 )
 def test_a_wrong_manifest(liar: Callable[..., Liar], act: Act, words: str) -> None:
-    url = liar(manifest=act).tool.url
+    url = liar(process=act).tool.url
     with pytest.raises(BadManifest, match=words) as error:
         read_tool("echo", url)
     assert '"echo"' in str(error.value)
@@ -669,22 +699,28 @@ def test_a_wrong_manifest(liar: Callable[..., Liar], act: Act, words: str) -> No
 
 
 def test_a_manifest_is_cleaned_and_hashed(liar: Callable[..., Liar]) -> None:
-    dirty = {**MANIFEST, "title": "Ec\0ho\ud800"}
-    first = read_tool("echo", liar(manifest=[nothing, says(200, dirty)]).tool.url)
-    second = read_tool("echo", liar(manifest=says(200, dict(reversed(MANIFEST.items())))).tool.url)
+    dirty = {**PROCESS, "title": "Ec\0ho\ud800"}
+    first = read_tool("echo", liar(process=[nothing, says(200, dirty)]).tool.url)
+    second = read_tool("echo", liar(process=says(200, dict(reversed(PROCESS.items())))).tool.url)
     assert first.manifest == MANIFEST
     assert first.manifest_hash == second.manifest_hash
     assert len(first.manifest_hash) == 64
     # Escapes make 60 KB of text longer.
     fields = [{"name": f"f{n}", "type": "text", "description": "é" * 1000} for n in range(30)]
-    large = {**MANIFEST, "output": {"geometry": "polygon", "fields": fields}}
-    assert read_tool("echo", liar(manifest=says(200, large)).tool.url).manifest == large
+    layer = PROCESS["outputs"]["result"]
+    extras = {"karta-geometry": ["polygon"], "karta-fields": fields}
+    parameters = [{"name": name, "value": value} for name, value in extras.items()]
+    large_layer = {**layer, "additionalParameters": {"parameters": parameters}}
+    large = {**PROCESS, "outputs": {**PROCESS["outputs"], "result": large_layer}}
+    output = {"geometry": "polygon", "fields": fields}
+    found = read_tool("echo", liar(process=says(200, large)).tool.url).manifest
+    assert found == {**MANIFEST, "output": output}
 
 
 def test_a_manifest_that_drips(liar: Callable[..., Liar]) -> None:
     began = time.monotonic()
     with pytest.raises(ToolError, match="doesn't answer") as error:
-        read_tool("echo", liar(manifest=raw(OK, endless(b"a", 0.02))).tool.url)
+        read_tool("echo", liar(process=raw(OK, endless(b"a", 0.02))).tool.url)
     assert not isinstance(error.value, BadManifest)
     assert time.monotonic() - began < 3
 
