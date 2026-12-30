@@ -6,6 +6,21 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-30
+
+Custom tools speak a published standard, and a map leads back to where you were.
+
+### Upgrading from 0.14.0
+
+- **Security:** two fixes, named below. The one for CSV files concerns every installation.
+- **Custom tools: upgrade them together with the worker.** If you run `available-land`, put its new image in `.env` and take the new `deploy/compose.tool-available-land.yaml`. Your own tools need the new `karta_tool.py`; see Changed. Without custom tools there is nothing to do.
+- There is no migration and no new setting.
+
+### Added
+
+- **The way back to the map you work on** (D-267). **Maps** in the menu leads back to the map that was open last in this browser tab, with its unsaved changes and the same part of the map on the screen. In a map, **Maps** leads to the list.
+- **Upload data from the map editor** (D-267). **Add layers** has **Upload data**, and when the upload is done, **Back to your map** puts the new layer on the map, as a change to save.
+
 ### Changed
 
 - **Custom tools speak a published standard,** OGC API - Processes 1.0, instead of requests of our own (experimental, D-266). They also fetch their files from the worker now, at a port that is open for one run. **Upgrade the tools together with the worker:** one from before says "Can't be used", and recipes with it fail until it is updated.
@@ -13,10 +28,6 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
   - A tool of your own in Python: copy the new `karta_tool.py` beside it and build its image again. In its Compose file, the health check asks for `/processes`, not `/manifest`. A parameter can no longer have the name of an input.
   - In another language: [the protocol](packages/schemas/tools/README.md) is new.
   - Recipes stay as they are.
-### Added
-
-- **The way back to the map you work on** (D-267). **Maps** in the menu leads back to the map that was open last in this browser tab, with its unsaved changes and the same part of the map on the screen. In a map, **Maps** leads to the list.
-- **Upload data from the map editor** (D-267). **Add layers** has **Upload data**, and when the upload is done, **Back to your map** puts the new layer on the map, as a change to save.
 
 ### Security
 
@@ -859,7 +870,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/mikoding9/kartacms/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/mikoding9/kartacms/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/mikoding9/kartacms/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/mikoding9/kartacms/compare/v0.11.0...v0.12.0

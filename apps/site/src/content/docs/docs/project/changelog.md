@@ -5,6 +5,16 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.15.0
+
+30 December 2026. Custom tools speak a published standard, and a map leads back to where you were.
+
+- **Back to your map.** Maps in the menu brings you back to the map you were working on, with the changes you haven't saved.
+- **Upload data from the map editor.** Add layers has Upload data, and when the upload is done, one click puts the new layer on your map.
+- **Custom tools** (experimental) use OGC API - Processes, a published standard, to speak with Karta.
+- **Safer CSV files.** Text that a spreadsheet would run as a formula now gets an apostrophe in front.
+- **Before you upgrade:** if you use custom tools, upgrade them together with Karta. Without them there is nothing to do.
+
 ## 0.14.0
 
 30 December 2026. A storage limit for a whole installation.
