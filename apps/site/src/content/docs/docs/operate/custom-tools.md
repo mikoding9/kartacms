@@ -72,6 +72,8 @@ Say you have a layer of areas called **Regions**, and a land cover map as a rast
 4. Choose the technology, and the field that names a region. The other settings are under **More settings**.
 5. Give the layer a title and a team, and choose **Create layer**.
 
+![The tool as a step of a recipe, marked Experimental: the land cover, flood zones as the excluded areas, solar as the technology, and the field name. What you get lists the new fields.](../../../../assets/screens/screen-recipe-tool.webp)
+
 The new layer has your regions with more fields, such as the land that is left in km² and the megawatts that fit on it.
 
 Three things to know about this tool:

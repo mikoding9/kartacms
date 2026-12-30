@@ -37,6 +37,7 @@ export const feedback = {
 export const links = {
   feedback: "/feedback/",
   docs: "/docs/",
+  blog: "/blog/",
   concepts: "/docs/concepts/",
   getStarted: "/docs/quick-start/",
   github: REPOSITORY,
