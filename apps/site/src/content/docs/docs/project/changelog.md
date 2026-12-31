@@ -5,6 +5,15 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.17.0
+
+1 January 2027. Small fixes on the map, newer parts, and less old code.
+
+- **Popups on dark maps** have an arrow in their own colour. It was white.
+- **An area under the pointer is lit evenly,** without darker stripes inside it.
+- **Custom tools** are no longer marked "Experimental" in the panel. How Karta speaks with a tool can still change before 1.0.
+- **Before you upgrade:** if your version is older than 0.13.0, upgrade to 0.16.0 first and start it once. Otherwise there is nothing to do.
+
 ## 0.16.0
 
 30 December 2026. An example, a template and a guide for building custom tools of your own.
