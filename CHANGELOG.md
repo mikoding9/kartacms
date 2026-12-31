@@ -6,14 +6,22 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.17.0] - 2027-01-01
+
+Small fixes on the map, newer parts, and less old code.
+
 ### Upgrading from 0.16.0
 
 - **The oldest version that can be upgraded is now 0.13.0** (D-270). From an older one, upgrade to 0.16.0 first and start it once. The old setting names `KARTA_OIDC_*`, from before 0.6.0, are no longer recognised, so single sign-on would be off without a message: use `KARTA_SSO_*`.
+- The bundled Hatchet Lite goes from 0.126.8 to 0.126.10. Take the new files in `deploy/`.
+- There is no migration and no new setting.
 
 ### Changed
 
 - **Custom tools are no longer marked "Experimental" in the panel.** How Karta speaks with a tool can still change before 1.0, and the API of recipes and tools stays experimental.
 - **The image of `karta-app` is 7.5 MB smaller.** It no longer has files that only developers need.
+- Hatchet Lite 0.126.10 instead of 0.126.8.
+- Newer versions of four fonts for map pages (Nunito, Source Serif 4, Roboto Slab, JetBrains Mono). Text keeps its look and width.
 
 ### Fixed
 
@@ -913,7 +921,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/mikoding9/kartacms/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/mikoding9/kartacms/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/mikoding9/kartacms/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/mikoding9/kartacms/compare/v0.13.0...v0.14.0
