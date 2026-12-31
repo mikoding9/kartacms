@@ -37,6 +37,7 @@ export const feedback = {
 export const links = {
   /** Karta Cloud, before it opens: its page says "coming soon". No prices or dates here. */
   cloud: "https://cloud.kartacms.com",
+  cloudWaitlist: "https://cloud.kartacms.com/waitlist",
   feedback: "/feedback/",
   docs: "/docs/",
   blog: "/blog/",
