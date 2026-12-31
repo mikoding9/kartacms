@@ -104,6 +104,11 @@ describe("what lights up under the pointer", () => {
     });
   });
 
+  it("is lit once where a fill and its outline both draw it", () => {
+    const outline = feature(7, "line");
+    expect(point([feature(7, "fill")], [feature(7, "fill"), outline]).lit).toHaveLength(1);
+  });
+
   it("lies beside a line's place, with the offset of the line under the pointer (D-232)", () => {
     const beside = feature(7, "line", { "line-offset": -6 });
     expect(point([beside], [beside]).offset).toEqual(["viewer-hover-line", "line-offset", -6]);
