@@ -74,8 +74,8 @@ importers:
         specifier: ^6.3.1
         version: 6.3.1
       nodemailer:
-        specifier: ^11.4.0
-        version: 11.4.0
+        specifier: ^11.4.1
+        version: 11.4.1
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -129,14 +129,14 @@ importers:
         specifier: ^5.3.2
         version: 5.3.2
       '@fontsource-variable/jetbrains-mono':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.2
+        version: 6.0.2
       '@fontsource-variable/lora':
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource-variable/nunito':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.2
+        version: 6.0.2
       '@fontsource-variable/outfit':
         specifier: ^5.3.1
         version: 5.3.1
@@ -147,11 +147,11 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource-variable/roboto-slab':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.2
+        version: 6.0.2
       '@fontsource-variable/source-serif-4':
-        specifier: ^5.3.2
-        version: 5.3.2
+        specifier: ^6.0.3
+        version: 6.0.3
       '@fontsource-variable/space-grotesk':
         specifier: ^5.3.1
         version: 5.3.1
@@ -207,11 +207,11 @@ importers:
         specifier: ^2.5.1
         version: 2.5.1(react@19.3.1)
       terra-draw:
-        specifier: ^1.42.0
-        version: 1.42.0
+        specifier: ^1.42.1
+        version: 1.42.1
       terra-draw-maplibre-gl-adapter:
         specifier: ^1.5.0
-        version: 1.5.0(maplibre-gl@6.23.1(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(terra-draw@1.42.0)
+        version: 1.5.0(maplibre-gl@6.23.1(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(terra-draw@1.42.1)
       wouter:
         specifier: ^3.13.0
         version: 3.13.0(react@19.3.1)
@@ -1355,14 +1355,14 @@ packages:
   '@fontsource-variable/inter@5.3.2':
     resolution: {integrity: sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==}
 
-  '@fontsource-variable/jetbrains-mono@5.3.1':
-    resolution: {integrity: sha512-vMT6GZLekHGSS+WxmiIcIiA7rStudDPKVMNezDVonS/8cVB12vyF0bhGAHWWBJuTq4c8VYf36/N+eMLhlPsQBg==}
+  '@fontsource-variable/jetbrains-mono@6.0.2':
+    resolution: {integrity: sha512-ZtMKYw/1Ls+hGmccjoLraPvM+sYCSMZx5A57ULC6aQJ+ppp1QWZGbas/7rz6a9FOJb6f/FvQBf3rKf/N90eWxw==}
 
   '@fontsource-variable/lora@5.3.1':
     resolution: {integrity: sha512-kXjw7bJFMe0PThUQpjXZM7L5kX032oawElrlALrzLUSae7nVD3h0UDxDPjJXU/Cq5ZllGt04lrlIuSLdwk+KfQ==}
 
-  '@fontsource-variable/nunito@5.3.1':
-    resolution: {integrity: sha512-u19JtI1Qw2Hn0875WF1a3ggiLj+hy5pgS+/JDuYOh/YpzK9cOa4M+DyIWXveA23BMaPKXzacelgz7RSswOXjPQ==}
+  '@fontsource-variable/nunito@6.0.2':
+    resolution: {integrity: sha512-eGfJQv5VPjITzOCZk2kENATPr6mPXC42j45jrOyruEbJHS1Mg4Z3zp4lDSqu8lav058qSW+EjQS5zkKqqd8oSA==}
 
   '@fontsource-variable/outfit@5.3.1':
     resolution: {integrity: sha512-o4c2iq5H9aqz5Rwq+JIG+HWDWms24n1FBPsAFp8r5a02iez7e6OYfv5bjpopzeDEhm+UC2k4azdkyMyFlLNfxg==}
@@ -1373,11 +1373,11 @@ packages:
   '@fontsource-variable/plus-jakarta-sans@5.3.1':
     resolution: {integrity: sha512-gAU0yNCltN+rvUKNdc5KkVfI8fli4yNd9LFvxQd+EQ7qArbV9CmcfrrDQMZvKYQat6XDqpQSOVZr0OKOJopqEg==}
 
-  '@fontsource-variable/roboto-slab@5.3.1':
-    resolution: {integrity: sha512-W9QZZGzQsa+mcyrW46G3E40JefYtyqxIkIFnLO5NZknFKK4W6XrBCWaH4r8vADf0rNPhRXyy4zzZJulD+FVArw==}
+  '@fontsource-variable/roboto-slab@6.0.2':
+    resolution: {integrity: sha512-nqfQcPWS6mc5X8BwMw4snfEUkuWHwhLUptgE7HiOSfUCabE22H5Y285T4eEtKw+R/N+S3oj85owRHSkf7wJVmw==}
 
-  '@fontsource-variable/source-serif-4@5.3.2':
-    resolution: {integrity: sha512-Ln8jJcT7PsLnzDs2t3VdebJxi6VLGaRdHSpeuKq5rAj3i4hBLloJtC66t087eMi3SolETmmXKEh8XsmdmLopAg==}
+  '@fontsource-variable/source-serif-4@6.0.3':
+    resolution: {integrity: sha512-ZJvC+UPnoOwyH/4BUJwPMUK6n1/Ergkt/BrpLYbJnHw0pk7OAnKciGgje2mQ8jzyIvndylLT9szGLMS8XO+y9Q==}
 
   '@fontsource-variable/space-grotesk@5.3.1':
     resolution: {integrity: sha512-GhwnT6YFaclGwj/9pICM7l1TIXxlV1SH4m2hc0dFkkrmonervA/Hl88sMblYVYMFxfDVLaUQ7Hr4xw8lqM4+Dg==}
@@ -3902,8 +3902,8 @@ packages:
   node-mock-http@1.0.5:
     resolution: {integrity: sha512-KQyt/wLjG3TAc7DOUhpqWzgd4ERxR80JOlTK5VE5R1S12IaPVN5qkj4klBce9HPG1Njuup4Sb5bljaT34lIyjw==}
 
-  nodemailer@11.4.0:
-    resolution: {integrity: sha512-QBKGdTjfrPZQaqVYiq8fORsH4/kDb3gSoYtARkD0RPTP51OXm1eZdWW1lBapbTpHWq5vQrrL7vj60O3fYZzUSw==}
+  nodemailer@11.4.1:
+    resolution: {integrity: sha512-Vfj6SpGMgdMBoWm9YD3Z90aNNc8Aln5fUYFeaBebKzcAsgTJ1oBqqW/QqtQOHVbBlyMkl+6W/1ms2B7tz7K+zg==}
     engines: {node: '>=20.0.0'}
 
   normalize-path@3.0.0:
@@ -4417,8 +4417,8 @@ packages:
       maplibre-gl: '>=4'
       terra-draw: ^1.0.0
 
-  terra-draw@1.42.0:
-    resolution: {integrity: sha512-NYPc3z90v5R+vySAFOl/5WhL1xx0VubKgEFyeQ7Vr48kLVEYiVliEgePZWjZSeolGAsRsyLLDhDU9FvB/J23gw==}
+  terra-draw@1.42.1:
+    resolution: {integrity: sha512-FmmkWeNBOHBR4msXx49IFz0e533urma5Gc7359Pg1LognPZM5xCKHTbz3aaJcmVGNn6qu4FvdlHwBGIuhZtYZg==}
 
   tiny-inflate@1.0.3:
     resolution: {integrity: sha512-pkY1fj1cKHb2seWDy0B16HeWyczlJA9/WW3u3c4z/NiWDsO3DOU5D7nhTLE9CF0yXv/QZFY7sEJmj24dK+Rrqw==}
@@ -5790,11 +5790,11 @@ snapshots:
 
   '@fontsource-variable/inter@5.3.2': {}
 
-  '@fontsource-variable/jetbrains-mono@5.3.1': {}
+  '@fontsource-variable/jetbrains-mono@6.0.2': {}
 
   '@fontsource-variable/lora@5.3.1': {}
 
-  '@fontsource-variable/nunito@5.3.1': {}
+  '@fontsource-variable/nunito@6.0.2': {}
 
   '@fontsource-variable/outfit@5.3.1': {}
 
@@ -5802,9 +5802,9 @@ snapshots:
 
   '@fontsource-variable/plus-jakarta-sans@5.3.1': {}
 
-  '@fontsource-variable/roboto-slab@5.3.1': {}
+  '@fontsource-variable/roboto-slab@6.0.2': {}
 
-  '@fontsource-variable/source-serif-4@5.3.2': {}
+  '@fontsource-variable/source-serif-4@6.0.3': {}
 
   '@fontsource-variable/space-grotesk@5.3.1': {}
 
@@ -8671,7 +8671,7 @@ snapshots:
 
   node-mock-http@1.0.5: {}
 
-  nodemailer@11.4.0: {}
+  nodemailer@11.4.1: {}
 
   normalize-path@3.0.0: {}
 
@@ -9295,12 +9295,12 @@ snapshots:
 
   tapable@2.3.6: {}
 
-  terra-draw-maplibre-gl-adapter@1.5.0(maplibre-gl@6.23.1(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(terra-draw@1.42.0):
+  terra-draw-maplibre-gl-adapter@1.5.0(maplibre-gl@6.23.1(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(terra-draw@1.42.1):
     dependencies:
       maplibre-gl: 6.23.1(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
-      terra-draw: 1.42.0
+      terra-draw: 1.42.1
 
-  terra-draw@1.42.0: {}
+  terra-draw@1.42.1: {}
 
   tiny-inflate@1.0.3: {}
 
