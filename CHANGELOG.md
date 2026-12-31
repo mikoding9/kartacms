@@ -15,6 +15,11 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **Custom tools are no longer marked "Experimental" in the panel.** How Karta speaks with a tool can still change before 1.0, and the API of recipes and tools stays experimental.
 - **The image of `karta-app` is 7.5 MB smaller.** It no longer has files that only developers need.
 
+### Fixed
+
+- **On a map's page with a dark look, the arrow of a popup has the popup's colour.** It was white.
+- **An area under the pointer is lit evenly.** Where two map tiles meet, the highlight had a darker stripe. It is now as strong on an area without an outline as on one with an outline.
+
 ### Removed
 
 - Code for accounts, settings and answers of versions before 0.13.0 (D-270).

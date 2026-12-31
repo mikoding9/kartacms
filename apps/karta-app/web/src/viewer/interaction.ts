@@ -9,6 +9,7 @@ import type {
 import { fillText } from "../fields/fillText.ts";
 import { popupHeading } from "../fields/popup.ts";
 import { featuresAt } from "../map/featuresAt.ts";
+import { clipToTile } from "./clipToTile.ts";
 import { KARTA_PREFIX, layerOfStyleLayer, type ViewerLayer } from "./style.ts";
 
 interface Piece {
@@ -28,7 +29,7 @@ export const HOVER_LAYERS = [
     source: HOVER_SOURCE,
     filter: ["all", ["==", ["geometry-type"], "Polygon"], ["!", ["has", "height"]]],
     // Without an outline: the features come cut at the tiles' edges.
-    paint: { "fill-color": COLOR, "fill-opacity": 0.35, "fill-antialias": false },
+    paint: { "fill-color": COLOR, "fill-opacity": 0.55, "fill-antialias": false },
   },
   {
     id: "viewer-hover-line",
@@ -140,11 +141,22 @@ function whole(map: MapLibreMap, { feature, layer }: Hit): Piece[] {
           .filter((other) => other.id === feature.id);
   // A label or an outline of a raised shape lies on the ground: the shape itself is lit.
   const raised = all.filter((piece) => piece.layer.type === "fill-extrusion");
-  return (raised.length > 0 ? raised : all).map((piece) => ({
-    type: "Feature",
-    properties: raised.length > 0 ? heights(piece) : {},
-    geometry: piece.geometry,
-  }));
+  if (raised.length > 0)
+    return raised.map((piece) => ({
+      type: "Feature",
+      properties: heights(piece),
+      geometry: piece.geometry,
+    }));
+  // Once, and no more: the colour is see-through. A fill and its outline both answer with
+  // the same shape, and tiles overlap at their edges.
+  const pieces = new Map<string, Piece>();
+  for (const piece of all) {
+    const { _z: z, _x: x, _y: y } = piece;
+    const geometry = z === undefined ? piece.geometry : clipToTile(piece.geometry, z, x, y);
+    if (geometry)
+      pieces.set(JSON.stringify(geometry), { type: "Feature", properties: {}, geometry });
+  }
+  return [...pieces.values()];
 }
 
 /** From where to where a raised shape goes: the answer's paint holds its own values. */
