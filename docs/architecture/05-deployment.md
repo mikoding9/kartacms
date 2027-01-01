@@ -171,10 +171,11 @@ The same images, with some parts on other machines or from a provider (D-144). S
 - **Hatchet Lite speaks no TLS.** An instance on another machine needs a private network to it, and the three addresses: `HATCHET_CLIENT_HOST_PORT` (gRPC, port 7077), `HATCHET_CLIENT_SERVER_URL` (port 8888) and `HATCHET_CLIENT_TLS_STRATEGY=none`. Bind Hatchet's ports to the private address with `KARTA_BIND_ADDRESS`.
 - **No tenant has limits of its own** unless Hatchet's `SERVER_ENFORCE_LIMITS` is set: one instance's jobs can fill the queue and the database for all. The block doesn't set it. `KARTA_WORKER_SLOTS` limits what one instance runs at once.
 - Hatchet Lite held 25 to 62 connections to its database in our tests, with three tenants as with fifty. Count them in PostgreSQL's `max_connections` beside those of the instances. With two idle instances connected it took about 85 MB of memory.
+- **At rest, Hatchet Lite goes on asking its database for work,** about 49 transactions a second with one instance. The block makes it ask less often than Hatchet's own settings do (D-275). Hatchet copies its settings into the `hatchet-config` volume: to undo one, write its default in the block. Deleting the line changes nothing.
 - **To remove a tenant:** stop the instance, then `deploy/hatchet/create-token.sh --remove-tenant NAME`. It asks for the name; without a terminal, pass `--confirm NAME`. It revokes the tenant's tokens and marks the tenant as deleted in Hatchet's database. Hatchet refuses the tokens within a few minutes. The tenant's runs stay in the database until Hatchet's retention drops them (7 days in the block). The name is then free. Nothing brings a removed tenant back. The instance's database goes with `scripts/db-setup.sh --remove-instance NAME` ([Remove an instance](../operations.md#remove-an-instance-from-a-shared-postgresql-server)).
 - **What the tooling can't do:** Hatchet has no removal of a tenant at this version, by command or by API. The script runs Hatchet's own statement for it in Hatchet's database. Nothing renames a tenant, moves one to another Hatchet, or lists them: the dashboard shows them to the admin.
 
-`KARTA_LISTEN_DATABASE_URL` must reach PostgreSQL directly when the other URLs go through a transaction-mode pooler.
+`KARTA_LISTEN_DATABASE_URL` must reach PostgreSQL directly when the other URLs go through a transaction-mode pooler. Without it, no notification arrives: webhooks, for example, are then sent up to a minute late (D-274).
 
 **A provider's S3:** `KARTA_STORAGE_ENDPOINT`, the bucket, region and keys, and `KARTA_PUBLIC_STORAGE_URL` set to the address browsers use (for AWS, `https://s3.<region>.amazonaws.com`, the same as the endpoint). Leave the bucket out of it: Karta always puts the bucket after the host (D-271). The bucket needs CORS rules for the public app URL: set them in the provider's console, or run `scripts/storage-setup.sh`, which does `rustfs-init`'s work against `KARTA_STORAGE_ENDPOINT` (`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the environment replace `.env`'s key for this one run). [Storage keys](../operations.md#storage-keys) has the policies for a key for each part, and what R2 can do.
 
@@ -251,7 +252,7 @@ kartaCMS never needs superuser at runtime (D-047).
 - With several instances on a server, these names are groups, and each instance has logins of its own (D-209).
 - PostGIS must already be enabled. On a database someone else manages, `karta-app` checks for it at start and fails with a clear message.
 - The database owner grants USAGE and SELECT on user schemas and tables to `karta_app` and `karta_worker`. kartaCMS cannot grant itself access.
-- If the app's database URL points at a transaction-mode pooler, the catalog cache's LISTEN connection must still reach PostgreSQL directly.
+- If the app's database URL points at a transaction-mode pooler, the catalog cache's LISTEN connection must still reach PostgreSQL directly. Live tiles that nobody waits for any more are then drawn to the end, as `karta-app` can't stop a query through a pooler (D-250).
 
 ## Option B: Kubernetes (a sketch, not shipped)
 

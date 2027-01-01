@@ -10,7 +10,8 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { asker } from "../net/asker.js";
-import { FairQueue, type FairQueueObserver } from "../net/fair-queue.js";
+import { ClientGoneError, FairQueue, type FairQueueObserver } from "../net/fair-queue.js";
+import { Canceller } from "./cancel.js";
 import { type Db, poolSettings, surviveLostConnections } from "./client.js";
 import * as schema from "./schema.js";
 
@@ -26,6 +27,8 @@ export interface PublicDbOptions {
   /** KARTA_DB_STATEMENT_TIMEOUT, when that is shorter. */
   statementTimeout: string;
   queueObserver?: FairQueueObserver | undefined;
+  /** Another pool of the same role, to end the queries of clients that have gone (D-250). */
+  cancelOver?: pg.Pool | undefined;
 }
 
 const UNITS: Record<string, number> = { ms: 1, s: 1000, min: 60_000 };
@@ -37,11 +40,12 @@ function toMs(timeout: string): number {
 }
 
 /** Every way to a connection leads through `connect`: a query, a statement, a transaction. */
-function queueFor(pool: pg.Pool, queue: FairQueue): void {
+function queueFor(pool: pg.Pool, queue: FairQueue, canceller: Canceller | undefined): void {
   const open = pool.connect.bind(pool) as () => Promise<pg.PoolClient>;
   async function inTurn(): Promise<pg.PoolClient> {
     const who = asker();
-    const leave = await queue.enter(who?.address ?? "", who?.signal());
+    const signal = who?.signal();
+    const leave = await queue.enter(who?.address ?? "", signal);
     let client: pg.PoolClient;
     try {
       client = await open();
@@ -49,10 +53,27 @@ function queueFor(pool: pg.Pool, queue: FairQueue): void {
       leave();
       throw e;
     }
+    if (who?.stops && signal?.aborted) {
+      client.release();
+      leave();
+      throw new ClientGoneError();
+    }
     const release = client.release;
-    client.release = (e) => {
+    const giveBack = (e?: Error | boolean) => {
       release(e);
       leave();
+    };
+    let cancelled: Canceller | undefined;
+    const gone = () => {
+      cancelled = canceller;
+      canceller?.cancel(client);
+    };
+    if (canceller && who?.stops) signal?.addEventListener("abort", gone, { once: true });
+    client.release = (e) => {
+      signal?.removeEventListener("abort", gone);
+      if (!cancelled) return giveBack(e);
+      // The cancelled query is an error, but its connection is as good as before.
+      void cancelled.settled(client).then((known) => giveBack(!known));
     };
     return client;
   }
@@ -73,8 +94,12 @@ export function createPublicDb(url: string, options: PublicDbOptions): Db {
   const { max, timeoutMs, statementTimeout, queueObserver } = options;
   const queue = new FairQueue({ slots: max, maxWaitMs: timeoutMs, observer: queueObserver });
   const timeout = `${Math.min(timeoutMs, toMs(statementTimeout))}ms`;
-  const pool = new pg.Pool(poolSettings(url, timeout, max));
-  queueFor(pool, queue);
+  const canceller = options.cancelOver && new Canceller(options.cancelOver);
+  const pool = new pg.Pool({
+    ...poolSettings(url, timeout, max),
+    ...(canceller && { onConnect: (client) => canceller.meet(client) }),
+  });
+  queueFor(pool, queue, canceller);
   pool.on("error", (err) => {
     console.warn(`database: idle connection closed: ${err.message}`);
   });

@@ -2751,6 +2751,30 @@ Reason: on the development stack none of 544 sweeps in a week found anything, an
 
 Reason: the same tile was compressed again for each visitor, which was most of `karta-app`'s work for a busy map.
 
+<a id="d-250"></a>
+**D-250. A live tile that nobody waits for any more is stopped in PostgreSQL. Refines [D-223](#d-223).**
+
+- **What:** when a client closes its request, because the visitor zoomed on or left, `karta-app` cancels the tile's query. Before, only requests still in the queue were dropped, and a running query kept its connection and a processor core to its end, or for up to 15 seconds. Requests in the queue leave it as before, without a word to PostgreSQL.
+- **Only live tiles.** Each is drawn for one request. A tile for the cache is finished, because it is kept for the next visitor. Totals are shared between visitors. Pages of features and searches still run to their end: only tiles come by the dozen when someone zooms.
+- **It can't hit another request's query.** PostgreSQL cancels whatever a connection runs when the word arrives. So a connection is not given back before the word was withdrawn, or PostgreSQL has passed it on; one that waits for its next query ignores it. A test lets queries end at about the moment they are cancelled, beside visitors who stay. It fails when the connection is given back at once.
+- **No connection more.** `pg_cancel_backend` goes over the other pool, the one for the panel and sign-in: one statement at a time, for all that have gathered. The driver's own way opens a new connection for each cancel, without TLS.
+- **When the cancel fails,** the query runs to its own limit, as before. If it isn't known whether PostgreSQL got the word, the connection is closed instead of used again.
+- **Not through a pooler.** A pooler such as PgBouncer makes up the process id, which may be that of another connection. Each new connection is asked once for its id, and is left alone when the two differ. That is one short query for each new connection, none for a tile. A pooler that passes on the real id and still changes the connection behind it would not be noticed: then a cancel could end another live query, which answers 503.
+- **Through Caddy too,** with HTTP/2 and HTTP/1.1: it closes its own request to `karta-app` when the browser drops one. Another proxy in front must do the same, or the tiles are drawn to the end.
+- **A 503 to a client that has gone counts as 499** in the metrics, so impatient visitors don't set off the alert for server errors.
+- **Measured on a laptop** that did other work too, so before and after took turns with the same tiles. 200,704 polygons, live, PostgreSQL with two processor cores, zoom 5 to 8. A visitor moves on five times, with six tiles each time, and waits for the sixth view.
+
+  | | PostgreSQL's processor time | The view that is waited for |
+  |---|---|---|
+  | One visitor, moves on after 200 ms (12 pairs) | 6.9 s, now 4.5 s | 2.6 s, now 1.3 s |
+  | One visitor, moves on after 500 ms (8 pairs) | 10.1 s, now 7.6 s | 2.6 s, now 1.4 s |
+  | Three visitors, move on after 200 ms (8 pairs) | 10.9 s, now 9.1 s | 3.9 s, now 3.0 s |
+
+  These are medians, and every pair was better in both. A tile that nobody drops takes as long as before.
+- **It doesn't make a full server idle.** With ten visitors who never stop moving, PostgreSQL stays at its two cores, because the next tiles take the place of those that were stopped. Four others who wait got 41 and 51 tiles in 12 seconds instead of 25 and 32, half of them within 0.7 to 0.8 seconds instead of 1.2 to 1.5. Heavy layers that many people look at are still better cached or published.
+
+Reason: a few people who zoom through a heavy layer took all connections, and the processor of a small server, with tiles that nobody saw.
+
 <a id="d-252"></a>
 **D-252. An API key that writes may send pictures for a map's page. Partly supersedes [D-172](#d-172).**
 
@@ -3107,3 +3131,36 @@ Found on a rented server with 1 GB that swapped heavily: a raster build failed b
 - **Not chosen: going on without a limit.** A job would work for hours for a result that nobody can record.
 
 Reason: the work itself was fine, and minutes of it were lost for a question that could wait.
+
+<a id="d-274"></a>
+**D-274. The webhook sender is woken, and no longer asks every three seconds. Extends [D-177](#d-177).**
+
+- **Triggers in the database notify** (migration 0073), on the channel `karta_webhooks`, without content: when a message is written, when one is sent again or due earlier, and when a webhook is turned on or off. A notification goes out with the commit, so the message is there when the sender looks.
+- **No new connection.** Each replica with the role `background` hears the channel on the connection that it has for job events.
+- **The sender sleeps until the next message is due.** One query on an index finds that time. It is a retry, a data change that waits its minute, or the end of a lease that another replica may have left behind. Only when something is due do the queries for sending follow.
+- **A minute is the longest sleep,** for a notification that was lost all the same. It also keeps every sleep far below the longest time of a timer in Node.
+- **After a break of the connection it looks at once.** While the connection is down it looks every three seconds, as before. A sleep that began before the break ends first.
+- **Every three seconds also while a due message can't be taken,** because a change holds it or no place is free.
+- **Measured without traffic,** over three minutes on one replica: 180 queries before without a webhook and 177 with one, now 4 in both cases. The first of the 4 is the one at the start.
+
+**Not done, and why:**
+- **Notifications sent by the code.** Messages are written by triggers, also for changes of the worker, and sent again by replicas that don't send. In one trigger on the table no writer can be forgotten.
+- **The message in the notification.** Several replicas hear it and only one may send it, so each has to claim it in the table anyway.
+
+Reason: an installation without any webhook asked the database 86,400 times a day whether there was something to send.
+
+<a id="d-275"></a>
+**D-275. Hatchet Lite looks at its database less often while nothing runs. Extends [D-240](#d-240).**
+
+Measured with Hatchet Lite 0.126.8 and workers with limits like ours, two or three stacks beside each other, nine times for two minutes. The source of 0.126.10 has the same intervals.
+
+- **Three settings in the Compose block:** each concurrency limit looks for work every 5 to 30 seconds (Hatchet's own: 0.5 to 5), and the statuses in Hatchet's monitoring tables are gathered every 10 seconds (2).
+- **What it saves at rest:** PostgreSQL's processor time falls by 28 to 34%, from some 6.8% of one core to 4.7%, and Hatchet's own by 7 to 21%, from some 4.0% to 3.4%. Transactions fall from about 56 to 49 a second. Memory and the writes to the disk stay as they were.
+- **Jobs start about as quickly.** Differences were within 10 milliseconds and went both ways. A job behind a limit starts some 0.7 seconds after its place is free, with both. A new job, and a place that gets free behind a limit, wake Hatchet with a notification. These looks are for a notification that got lost: such a job can wait up to 30 seconds, not 5. Hatchet's loop for its queues waits up to 30 seconds already.
+- **Tried with both, with the same result:** retries, cancelling a running and a waiting job, a schedule for every minute, a worker killed during a job, and Hatchet restarted and killed with jobs waiting. With PostgreSQL restarted, no job was lost in five tries each; in one of them the last job started 9 seconds later than with Hatchet's own settings.
+- **Not an operator's setting.** Hatchet copies its settings into its config volume, so a line that is deleted from the block changes nothing. To go back, the block has to name Hatchet's default.
+- **The rest can't be set:** each second, some 12 transactions sum up Hatchet's statistics, 7 read its message queue, and some 8 statements look for timeouts, retries and lost workers. Their intervals are fixed in Hatchet's code.
+- **Not chosen: NATS for Hatchet's notifications.** It takes away 3 of those 7, saved nothing that we could measure, and is one more service.
+- **Not chosen: looks every 2 to 10 seconds.** They saved 21 to 31% of PostgreSQL's time. Only a lost notification would be noticed sooner.
+
+Reason: a small server pays for this all day, also when there is no job.

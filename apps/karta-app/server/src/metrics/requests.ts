@@ -77,10 +77,12 @@ export function createRequestMetrics() {
   const middleware: MiddlewareHandler = async (c, next) => {
     const start = performance.now();
     await next();
+    // A 503 for a client that has gone is no fault (D-250): 499, as nginx calls it.
+    const gone = c.res.status === 503 && c.req.raw.signal.aborted;
     observe(
       routePattern(matchedRoutes(c)),
       c.req.method,
-      c.res.status,
+      gone ? 499 : c.res.status,
       (performance.now() - start) / 1000,
     );
   };
