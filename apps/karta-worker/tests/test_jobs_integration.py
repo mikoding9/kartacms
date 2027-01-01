@@ -222,3 +222,34 @@ def test_a_cancelled_attempt_tells_what_waits_for_it(
     assert run.run() == {"status": "cancelled"}
     assert storage.files == set()
     assert released == [(1, "The job was cancelled.")]
+
+
+def test_a_progress_write_that_times_out_is_made_later(
+    job: Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A real statement timeout: someone else holds the row (D-273)."""
+    monkeypatch.setattr("karta_worker.db.QUICK_SECONDS", 1)
+    now = 0.0
+    job.insert(None)
+    record = JobRecord(
+        job.id,
+        lambda: job.db.connect(),
+        quick=lambda: job.db.connect(quick=True),
+        clock=lambda: now,
+    )
+    assert record.start() is not None
+
+    def progress() -> float:
+        row = job.admin.execute(
+            "SELECT progress FROM karta.jobs WHERE id = %s", (job.id,)
+        ).fetchone()
+        assert row is not None
+        return float(row[0])
+
+    with job.admin.transaction():
+        job.admin.execute("SELECT 1 FROM karta.jobs WHERE id = %s FOR UPDATE", (job.id,))
+        assert record.progress(0.5)
+    assert progress() == 0
+    now = 6.0
+    assert record.heartbeat()
+    assert progress() == pytest.approx(0.5)
