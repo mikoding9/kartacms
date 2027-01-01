@@ -3,11 +3,12 @@
  * the coordinate systems, who may export, and the request body.
  */
 
-import { POLL_MS } from "../activity/shared.tsx";
+import { mapChanged, POLL_MS } from "../activity/shared.tsx";
 import type {
   ExportFormat,
   ExportJson,
   ExportRequest,
+  Job,
   Layer,
   LayerAttribute,
 } from "../api/types.ts";
@@ -173,6 +174,20 @@ export const isExportActive = (item: Pick<ExportJson, "status">) =>
 /** Poll every 2 s while an export is unfinished (as the Jobs page does). */
 export function exportsRefreshInterval(data: { exports: ExportJson[] } | undefined): number {
   return data?.exports.some(isExportActive) ? POLL_MS : 0;
+}
+
+/** The list with the progress that job events told: an export is its job's (D-276). */
+export function progressInExports<T extends { exports: ExportJson[] }>(
+  data: T,
+  tell: <J extends Pick<Job, "id" | "status" | "progress">>(job: J) => J,
+): T {
+  const exports = mapChanged(data.exports, (item) => {
+    if (item.jobId === null) return item;
+    const { status, progress } = item;
+    const told = tell({ id: item.jobId, status, progress }).progress;
+    return told === progress ? item : { ...item, progress: told };
+  });
+  return exports === data.exports ? data : { ...data, exports };
 }
 
 /** Matches every key of the exports list, whatever its page, sort or filters (D-143). */

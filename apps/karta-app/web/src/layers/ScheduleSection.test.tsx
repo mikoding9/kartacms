@@ -1,7 +1,9 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Layer, LayerSchedule } from "../api/types.ts";
+import { resetJobEventsForTests } from "../notifications/events.ts";
+import { FakeEventSource, jobEvent, stubEventSource } from "../notifications/fakeEventSource.ts";
 import { findToast, makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import { clearToastsForTests } from "../ui/toast.tsx";
@@ -115,6 +117,43 @@ describe("Keep up to date (D-176)", () => {
     ).toBeInTheDocument();
     expect(calls.length).toBeGreaterThan(before);
     expect(screen.getByRole("button", { name: "Reload now" })).toBeEnabled();
+  });
+
+  it("waits for the end of the run's job instead of asking every 2 s (D-276)", async () => {
+    stubEventSource();
+    vi.useFakeTimers();
+    try {
+      let current = schedule({ lastStatus: "running", jobId: "j1" });
+      const { calls } = setup(null, {
+        [`GET ${PATH}`]: () => ({ body: { schedule: current } }),
+      });
+      const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+      const asked = () => calls.filter((call) => call.path === PATH).length;
+      await pass(10);
+      act(() => FakeEventSource.latest().open());
+      await pass(10);
+      const before = asked();
+      for (let n = 1; n <= 10; n++) {
+        act(() =>
+          FakeEventSource.latest().emit("job", jobEvent({ layerId: upload.id, progress: n / 20 })),
+        );
+        await pass(2_000);
+      }
+      // The first event is news: nothing was known of the job before.
+      expect(asked()).toBe(before + 1);
+      act(() =>
+        FakeEventSource.latest().emit("job", jobEvent({ layerId: upload.id, status: "succeeded" })),
+      );
+      await pass(10);
+      // The run is settled a moment after its job.
+      current = schedule({ jobId: "j1", lastRunAt: "2026-12-24T09:00:00Z" });
+      expect(screen.getByText(/Running now/)).toBeInTheDocument();
+      await pass(2_100);
+      expect(screen.queryByText(/Running now/)).toBeNull();
+    } finally {
+      resetJobEventsForTests();
+      vi.useRealTimers();
+    }
   });
 
   it("says why the last run failed, and turns a stopped schedule on again", async () => {

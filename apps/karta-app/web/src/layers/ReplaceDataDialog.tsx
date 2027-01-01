@@ -18,6 +18,8 @@ import {
   isJobActive,
   JobProgress,
   JobStatusBadge,
+  jobRefreshInterval,
+  progressInJob,
   readAsText,
   skippedText,
   usePolledSWR,
@@ -132,9 +134,10 @@ export function ReplaceDataDialog({
   // The job is followed while the dialog is closed too, so its end still refreshes the layer.
   const jobId = state.phase === "job" ? state.jobId : null;
   const jobKey = jobId ? `/api/jobs/${jobId}` : null;
-  const jobData = usePolledSWR<{ job: Job }>(jobKey, (data) =>
-    data && isJobActive(data.job) ? 2000 : 0,
-  );
+  const jobData = usePolledSWR<{ job: Job }>(jobKey, jobRefreshInterval, {
+    matchEvent: (event) => event.id === jobId,
+    progressIn: progressInJob,
+  });
   const job = jobData.data?.job ?? null;
   const finished = job !== null && !isJobActive(job);
 

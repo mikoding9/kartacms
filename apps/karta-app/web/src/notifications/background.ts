@@ -1,22 +1,21 @@
 /** Whether the background work runs (D-185): admins are warned on the Dashboard and in the bell. */
-import useSWR from "swr";
-import type { ApiError } from "../api/client.ts";
 import type { BackgroundStatus } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { CHECK_MS, useCheckedSWR } from "./refetch.ts";
 
 export const BACKGROUND_KEY = "/api/background";
-const REFRESH_MS = 60_000;
 
 /**
  * GET /api/background, for admins only. The bell is drawn twice and the Dashboard
- * asks too: together they send one request a minute, focus included.
+ * asks too: together they send one request, and the next when the slow timer of
+ * `useCheckedSWR` says so. What has stopped can't announce it, so no event tells (D-276).
  */
-export function useBackgroundStatus(): BackgroundStatus | undefined {
+export function useBackgroundStatus() {
   const user = useCurrentUser();
-  const { data } = useSWR<BackgroundStatus, ApiError>(
+  return useCheckedSWR<BackgroundStatus>(
     can(user, "administer") ? BACKGROUND_KEY : null,
-    { refreshInterval: REFRESH_MS, dedupingInterval: REFRESH_MS - 1_000 },
+    // Once it stands still, somebody waits for it to run again.
+    { dedupingInterval: CHECK_MS - 1_000, watched: (s) => s.stalled || s.workerStalled },
   );
-  return data;
 }

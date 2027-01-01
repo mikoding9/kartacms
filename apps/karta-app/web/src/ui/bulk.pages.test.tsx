@@ -272,6 +272,7 @@ describe("Uploads bulk actions", () => {
 function makeExport(overrides: Partial<ExportJson>): ExportJson {
   return {
     id: "e1",
+    jobId: null,
     layer: { id: "l1", slug: "roads", title: "Roads" },
     format: "gpkg",
     crs: "EPSG:4326",

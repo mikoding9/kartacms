@@ -41,6 +41,7 @@ const BASE = `/api/layers/${layer.id}/exports`;
 
 const created: ExportJson = {
   id: "e1",
+  jobId: null,
   layer: { id: layer.id, slug: layer.slug, title: layer.title },
   format: "gpkg",
   crs: "EPSG:4326",

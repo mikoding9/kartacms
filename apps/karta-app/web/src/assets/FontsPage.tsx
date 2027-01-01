@@ -8,7 +8,7 @@ import { type ChangeEvent, useDeferredValue, useRef, useState } from "react";
 import { LuTrash2, LuUpload } from "react-icons/lu";
 import useSWR from "swr";
 import { Link } from "wouter";
-import { excerpt, isJobActive, POLL_MS, usePolledSWR } from "../activity/shared.tsx";
+import { excerpt, isJobActive, LOOSE_POLL_MS, POLL_MS, usePolledSWR } from "../activity/shared.tsx";
 import { ApiError, api } from "../api/client.ts";
 import type { Basemap, Font, Job } from "../api/types.ts";
 import { can } from "../auth/can.ts";
@@ -58,7 +58,9 @@ const fontLabel = (font: Font) => font.name ?? font.filename ?? "Unnamed font";
 
 export function FontsPage() {
   const canAdminister = can(useCurrentUser(), "administer");
-  const { data, error, mutate } = usePolledSWR<{ fonts: Font[] }>(LIST, fontsRefreshInterval);
+  const { data, error, mutate } = usePolledSWR<{ fonts: Font[] }>(LIST, fontsRefreshInterval, {
+    livePollMs: LOOSE_POLL_MS,
+  });
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [toDelete, setToDelete] = useState<Font | null>(null);

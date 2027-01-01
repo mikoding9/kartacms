@@ -12,7 +12,12 @@
 import { useEffect, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { create } from "zustand";
-import { isJobActive, jobRefreshInterval, usePolledSWR } from "../activity/shared.tsx";
+import {
+  isJobActive,
+  jobRefreshInterval,
+  progressInJob,
+  usePolledSWR,
+} from "../activity/shared.tsx";
 import { ApiError, api } from "../api/client.ts";
 import type { FieldChangeResult, FieldType, Job, Layer } from "../api/types.ts";
 import { isJobFinished, useJobEvents } from "../notifications/events.ts";
@@ -129,7 +134,7 @@ export function useFollowFieldChanges(layer: Layer, enabled: boolean): void {
   const { data, error } = usePolledSWR<{ job: Job }>(
     enabled && tracked ? jobKey(tracked.id) : null,
     jobRefreshInterval,
-    { matchEvent: (event) => event.id === tracked?.id },
+    { matchEvent: (event) => event.id === tracked?.id, progressIn: progressInJob },
   );
   const job = data && data.job.id === tracked?.id ? data.job : null;
   // A job that can't be read any more says nothing: look at the layer.

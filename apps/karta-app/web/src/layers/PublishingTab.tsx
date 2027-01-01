@@ -14,7 +14,9 @@ import {
   isJobActive,
   JobProgress,
   JobStatusBadge,
+  ofLayer,
   POLL_MS,
+  progressInBuilds,
   usePolledSWR,
   zoomRange,
 } from "../activity/shared.tsx";
@@ -177,11 +179,13 @@ export function PublishingTab({ layer, canManage }: { layer: Layer; canManage: b
   const stats = usePolledSWR<{ cache: LayerCacheStats }>(
     canManage ? cacheKey(layer.id) : null,
     (data) => (data?.cache.lastPurge && isJobActive(data.cache.lastPurge) ? POLL_MS : 0),
+    { matchEvent: ofLayer(layer.id) },
   );
   const publishable = isPublishable(layer);
   const builds = usePolledSWR<LayerBuilds>(
     canManage && publishable ? buildsKey(layer.id) : null,
     (data) => (isBuilding(data) ? POLL_MS : 0),
+    { matchEvent: ofLayer(layer.id), progressIn: progressInBuilds },
   );
   // The chosen mode, shared with the publish section: choosing Published shows it.
   const [mode, setMode] = useState<LayerMode>(layer.mode);

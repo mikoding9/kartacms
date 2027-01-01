@@ -1486,6 +1486,8 @@ export interface ExportEstimate {
 /** One export (D-100), from GET /api/exports. Status, progress and error come from its job. */
 export interface ExportJson {
   id: string;
+  /** Its job; null once that is gone. */
+  jobId: string | null;
   /** Null once the layer was deleted. */
   layer: { id: string; slug: string; title: string } | null;
   format: ExportFormat;

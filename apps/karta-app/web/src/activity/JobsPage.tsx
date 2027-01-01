@@ -25,6 +25,7 @@ import {
   JobStatusBadge,
   jobsRefreshInterval,
   jobTypeLabel,
+  progressInJobs,
   Time,
   usePolledSWR,
 } from "./shared.tsx";
@@ -221,7 +222,7 @@ export function JobsPage() {
   const { data, error } = usePolledSWR<{ jobs: Job[]; total?: number }>(
     `/api/jobs?${table.query()}`,
     jobsRefreshInterval,
-    { keepPreviousData: true },
+    { keepPreviousData: true, progressIn: progressInJobs },
   );
 
   return (

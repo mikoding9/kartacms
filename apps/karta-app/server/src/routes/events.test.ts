@@ -194,6 +194,45 @@ describe("GET /api/events (D-145)", () => {
     expect(stream.text()).not.toContain("event: job");
   });
 
+  it("says whether job changes reach it, at the start and when that changes (D-276)", async () => {
+    let tell = () => {};
+    const unwatched = vi.fn();
+    const source = {
+      listening: false,
+      subscribe: () => () => {},
+      onListening: (listener: () => void) => {
+        tell = listener;
+        return unwatched;
+      },
+    };
+    const stream = await open(make(EDITOR, source as unknown as JobEventHub));
+    await stream.until('event: live\ndata: {"live":false}');
+    source.listening = true;
+    tell();
+    await stream.until('event: live\ndata: {"live":true}');
+    await stream.cancel();
+    await vi.waitFor(() => expect(unwatched).toHaveBeenCalledTimes(1));
+  });
+
+  it("says live again when a slow client has lost changes (D-276)", async () => {
+    const hub = new JobEventHub();
+    const source = {
+      listening: true,
+      subscribe: (listener: (event: JobEvent) => void) => hub.subscribe(listener),
+    };
+    const stream = await open(make(ADMIN, source as unknown as JobEventHub));
+    await stream.until('{"live":true}');
+    for (let n = 0; n <= 501; n++) hub.publish(job(`j${n}`, null));
+    const text = await stream.until("id: j501\n");
+    expect(text).not.toContain("id: j0\n");
+    expect(text.split('{"live":true}')).toHaveLength(3);
+  });
+
+  it("is not live without a source", async () => {
+    const stream = await open(make(ADMIN, undefined));
+    expect(await stream.until("event: live")).toContain('{"live":false}');
+  });
+
   it("unsubscribes when the client goes away", async () => {
     const hub = new JobEventHub();
     let subscribers = 0;

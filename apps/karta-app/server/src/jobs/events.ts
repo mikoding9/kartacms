@@ -77,6 +77,10 @@ export function parseJobEvent(payload: string | undefined): JobEvent | undefined
 export interface JobEventSource {
   /** Calls `listener` for each change until the returned function is called. */
   subscribe(listener: (event: JobEvent) => void): () => void;
+  /** Whether job changes reach this process now; without it they don't. */
+  readonly listening?: boolean | undefined;
+  /** Calls `listener` whenever `listening` has changed, until the returned function is called. */
+  onListening?(listener: () => void): () => void;
   /** Aborted when this process stops: an open stream would hold it up. */
   readonly stopping?: AbortSignal | undefined;
 }
@@ -94,11 +98,12 @@ export interface JobEventHubOptions {
 /**
  * Job changes for the signed-in panel (D-145): one LISTEN connection per process,
  * fanned out to every open `GET /api/events` stream. A lost connection is
- * reconnected with backoff; changes sent while it was down are lost, so the
- * panel still revalidates its lists now and then.
+ * reconnected with backoff. Changes sent while it was down are lost, so the open
+ * streams are told of the break and of its end (`onListening`, D-276).
  */
 export class JobEventHub implements JobEventSource {
   private readonly listeners = new Set<(event: JobEvent) => void>();
+  private readonly stateListeners = new Set<() => void>();
   private listener: pg.Client | undefined;
   private reconnectTimer: NodeJS.Timeout | undefined;
   private reconnectDelayMs = 500;
@@ -124,6 +129,7 @@ export class JobEventHub implements JobEventSource {
     this.stopController.abort();
     clearTimeout(this.reconnectTimer);
     const listener = this.listener;
+    // Nobody is told: the streams end with this process.
     this.listener = undefined;
     await listener?.end().catch(() => {});
   }
@@ -142,6 +148,18 @@ export class JobEventHub implements JobEventSource {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  onListening(listener: () => void): () => void {
+    this.stateListeners.add(listener);
+    return () => {
+      this.stateListeners.delete(listener);
+    };
+  }
+
+  private listenTo(client: pg.Client | undefined): void {
+    this.listener = client;
+    for (const listener of this.stateListeners) listener();
   }
 
   /** Passes a change to every subscriber; one that throws does not stop the others. */
@@ -163,7 +181,7 @@ export class JobEventHub implements JobEventSource {
     });
     const lost = (reason: string) => {
       if (this.listener !== client) return;
-      this.listener = undefined;
+      this.listenTo(undefined);
       client.end().catch(() => {});
       this.log(`Job events listener lost (${reason}); reconnecting.`);
       this.scheduleReconnect();
@@ -187,7 +205,7 @@ export class JobEventHub implements JobEventSource {
       await client.end().catch(() => {});
       throw e;
     }
-    this.listener = client;
+    this.listenTo(client);
     this.reconnectDelayMs = 500;
   }
 

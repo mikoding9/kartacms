@@ -5,8 +5,10 @@
  * exports (GET /api/exports). Layers whose scheduled refresh failed come with the
  * jobs (D-176), as a failed download has none; admins also see webhooks Karta turned
  * off (D-177) and background work that stands still (D-185). The list is refetched
- * when the job event stream says a job finished, and every minute as a safety net
- * (the stream does not replay what it missed). The user gets a toast when one of
+ * when the job event stream says a job finished, and when the stream comes back, as it
+ * does not replay what it missed. The rest, which no event tells for certain, is asked
+ * for every five minutes, when the bell is opened, and when the tab is looked at again
+ * (D-276). Without the stream all of it is asked for every minute. The user gets a toast when one of
  * their own jobs ends while they are elsewhere. "Last seen" is kept per user in
  * this browser.
  */
@@ -14,9 +16,9 @@ import { Button as BaseButton } from "@base-ui/react/button";
 import { Popover } from "@base-ui/react/popover";
 import { useRef, useState } from "react";
 import { LuBell, LuCircleCheck, LuCircleX } from "react-icons/lu";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
-import { excerpt, jobOutcome } from "../activity/shared.tsx";
+import { excerpt, jobOutcome, usePolledSWR } from "../activity/shared.tsx";
 import { type ApiError, api } from "../api/client.ts";
 import type {
   BackgroundStatus,
@@ -37,11 +39,12 @@ import { toast } from "../ui/toast.tsx";
 import { useBackgroundStatus } from "./background.ts";
 import { isJobFinished, type JobEvent, useJobEvents } from "./events.ts";
 import { relativeTime } from "./format.ts";
+import { CHECK_MS, refetchSoon, useCheckedSWR } from "./refetch.ts";
 
 const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
 
-/** How often the list is refetched without events. */
-export const NOTIFICATIONS_REFRESH_MS = 60_000;
+/** How long after its job a schedule's run is looked at. */
+const SETTLED_MS = 2_000;
 
 const FINISHED = "succeeded,failed";
 
@@ -313,19 +316,17 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
   locationRef.current = location;
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(() => readSeen(user.id));
-  const { data, mutate } = useSWR<{ jobs?: Job[]; exports?: ExportJson[] }, ApiError>(
-    notificationsUrl(hasJobs),
-    { refreshInterval: NOTIFICATIONS_REFRESH_MS },
-  );
-
-  const schedules = useSWR<{ failures: ScheduleFailure[] }, ApiError>(
+  const { mutate } = useSWRConfig();
+  const listKey = notificationsUrl(hasJobs);
+  const { data } = usePolledSWR<{ jobs?: Job[]; exports?: ExportJson[] }>(listKey, () => CHECK_MS, {
+    // The events are heard below, where some of them also make a toast.
+    matchEvent: () => false,
+  });
+  const schedules = useCheckedSWR<{ failures: ScheduleFailure[] }>(
     hasJobs ? SCHEDULE_FAILURES_KEY : null,
-    { refreshInterval: NOTIFICATIONS_REFRESH_MS },
   );
-
-  const webhooks = useSWR<{ webhooks: Webhook[] }, ApiError>(
+  const webhooks = useCheckedSWR<{ webhooks: Webhook[] }>(
     can(user, "administer") ? WEBHOOKS_KEY : null,
-    { refreshInterval: NOTIFICATIONS_REFRESH_MS },
   );
 
   const background = useBackgroundStatus();
@@ -333,12 +334,15 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
 
   useJobEvents((event: JobEvent) => {
     if (!isJobFinished(event.status) || event.status === "cancelled") return;
-    if (hasJobs) void schedules.mutate();
     // A feature's form shows its files itself, and the list leaves them out; so it does
     // somebody else's zip of photos.
     if (event.routine && (event.type === "attachment_process" || isPhotoImport(event.type))) return;
     // For a routine job too: a retry that went well takes its failure off the list.
-    void mutate();
+    refetchSoon(mutate, listKey);
+    // The schedule's run is settled a moment after its job.
+    if (hasJobs && event.type !== "export") {
+      refetchSoon(mutate, SCHEDULE_FAILURES_KEY, SETTLED_MS);
+    }
     if (event.routine) return;
     if (event.createdBy !== user.id || toasted.has(event.id)) return;
     toasted.add(event.id);
@@ -364,11 +368,16 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
       withScheduleFailures(toNotices(data, hasJobs), schedules.data?.failures),
       webhooks.data?.webhooks,
     ),
-    background,
+    background.data,
     openedAt,
   );
   const isUnread = (notice: Notice) => notice.at > seen;
   const unread = notices.filter(isUnread).length;
+
+  const show = (next: boolean) => {
+    setOpen(next);
+    if (next) for (const checked of [schedules, webhooks, background]) checked.refreshIfOld();
+  };
 
   const markRead = () => {
     const now = new Date().toISOString();
@@ -384,7 +393,7 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
   const count = unread > 9 ? "9+" : String(unread);
   const label = unread > 0 ? `Notifications, ${count} unread` : "Notifications";
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root open={open} onOpenChange={show}>
       <Tooltip label={label} side={collapsed ? "right" : "bottom"}>
         <Popover.Trigger
           render={<BaseButton />}
