@@ -1150,7 +1150,7 @@ def run(
             INSERT_JOB_SQL,
             (str(job_id), JOB_TYPE, json.dumps({"job_id": str(job_id)}), hatchet_run_id),
         )
-    job = JobRecord(job_id, lambda: db.connect())
+    job = JobRecord(job_id, lambda: db.connect(), quick=lambda: db.connect(quick=True))
     if job.start(hatchet_run_id) is None:  # counts the attempt and starts the throttling clocks
         return {"status": "skipped"}
     try:

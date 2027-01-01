@@ -30,6 +30,8 @@ _IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 
 DEFAULT_STATEMENT_TIMEOUT = "30s"
 DEFAULT_LOAD_STATEMENT_TIMEOUT = "1h"
+# For the looks at a job's row while it works (D-273): the work waits for them.
+QUICK_SECONDS = 10
 APPLICATION_NAME = "karta-worker"
 
 
@@ -97,14 +99,20 @@ class Database:
     def data_schema(self) -> str:
         return self.settings.data_schema
 
-    def connect(self, *, autocommit: bool = True, load: bool = False) -> psycopg.Connection:
+    def connect(
+        self, *, autocommit: bool = True, load: bool = False, quick: bool = False
+    ) -> psycopg.Connection:
         """A new connection; rows come back as dicts.
 
-        ``load=True`` uses the longer load timeout. The caller closes it (use
+        ``load=True`` uses the longer load timeout. ``quick=True`` gives up after
+        ``QUICK_SECONDS``, both to connect and for a statement. The caller closes it (use
         ``with``). With ``autocommit=False`` use ``conn.transaction()``.
         """
         params = conninfo_to_dict(self.settings.url)
         timeout = self.settings.load_statement_timeout if load else self.settings.statement_timeout
+        if quick:
+            timeout = f"{QUICK_SECONDS}s"
+            params["connect_timeout"] = str(QUICK_SECONDS)
         params["options"] = _options(params.get("options"), timeout)
         params.setdefault("application_name", APPLICATION_NAME)
         return psycopg.connect(make_conninfo(**params), autocommit=autocommit, row_factory=dict_row)

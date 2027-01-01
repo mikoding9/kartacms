@@ -1,10 +1,12 @@
 """The job-record helper against a fake connection: SQL, guards and throttling."""
 
 import json
+import logging
 import uuid
 from contextlib import contextmanager
 from typing import Any
 
+import psycopg
 import pytest
 
 from karta_worker import jobs
@@ -27,14 +29,17 @@ class FakeDb:
         self.calls: list[tuple[str, Any]] = []
         self.running = True
         self.connections = 0
+        self.error: Exception | None = None
 
     def execute(self, query: str, params: Any = None) -> FakeCursor:
         self.calls.append((query, params))
+        if self.error is not None:
+            raise self.error
         if query is jobs.START_SQL:
             row = {"id": params["job_id"], "attempts": 1} if self.running else None
             return FakeCursor(1 if row else 0, row)
         if query is jobs.CHECK_SQL:
-            return FakeCursor(0, {"?": 1} if self.running else None)
+            return FakeCursor(int(self.running), {"?": 1} if self.running else None)
         return FakeCursor(1 if self.running else 0, None)
 
     @contextmanager
@@ -136,6 +141,145 @@ def test_heartbeat_checks_the_row_now_and_then(db: FakeDb, clock: Clock) -> None
     db.running = False
     assert not job.heartbeat()
     assert len(db.statements(jobs.CHECK_SQL)) == 1
+
+
+AWAY = [
+    psycopg.errors.QueryCanceled("canceling statement due to statement timeout"),
+    psycopg.errors.TooManyConnections("too many clients"),
+    psycopg.errors.ConnectionTimeout("timeout expired"),
+    psycopg.OperationalError("server closed the connection unexpectedly"),
+    psycopg.InterfaceError("the connection is closed"),
+]
+
+
+@pytest.mark.parametrize("error", AWAY, ids=lambda e: type(e).__name__)
+def test_a_check_without_an_answer_lets_the_work_go_on(
+    db: FakeDb, clock: Clock, caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    caplog.set_level(logging.INFO, logger=jobs.__name__)
+    job = record(db, clock)
+    job.start()
+    db.error = error
+    for _ in range(3):
+        clock.now += jobs.CANCEL_CHECK_INTERVAL + 0.1
+        assert job.heartbeat()
+        assert job.heartbeat()  # not asked again before the interval is over
+    assert len(db.statements(jobs.CHECK_SQL)) == 3
+    db.error = None
+    clock.now += jobs.CANCEL_CHECK_INTERVAL + 0.1
+    assert job.heartbeat()
+    assert [r.levelname for r in caplog.records] == ["WARNING", "INFO"]  # once each
+    assert caplog.records[0].exc_info is None
+
+
+def test_a_cancel_is_noticed_once_the_database_answers(db: FakeDb, clock: Clock) -> None:
+    job = record(db, clock)
+    job.start()
+    db.error, db.running = AWAY[0], False  # cancelled, or taken over by a later attempt
+    clock.now += jobs.CANCEL_CHECK_INTERVAL + 0.1
+    assert job.heartbeat()
+    db.error = None
+    clock.now += jobs.CANCEL_CHECK_INTERVAL + 0.1
+    assert not job.heartbeat()
+    assert job.cancelled
+
+
+def test_a_failed_progress_write_is_written_later(db: FakeDb, clock: Clock) -> None:
+    job = record(db, clock)
+    job.start()
+    db.error = AWAY[0]
+    assert job.progress(0.5)
+    assert job.progress(0.6, force=True)  # too soon to ask again, and not lost
+    assert len(db.statements(jobs.PROGRESS_SQL)) == 1
+    db.error = None
+    clock.now += jobs.CANCEL_CHECK_INTERVAL + 0.1
+    assert job.heartbeat()  # no new progress since
+    assert db.statements(jobs.PROGRESS_SQL)[-1] == (0.6, job.job_id, 1)
+    assert job.heartbeat()
+    assert len(db.statements(jobs.PROGRESS_SQL)) == 2
+
+
+def test_the_next_try_counts_from_the_end_of_a_slow_one(clock: Clock) -> None:
+    class SlowDb(FakeDb):
+        def execute(self, query: str, params: Any = None) -> FakeCursor:
+            if self.error is not None:
+                clock.now += 10
+            return super().execute(query, params)
+
+    db = SlowDb()
+    job = record(db, clock)
+    job.start()
+    db.error = AWAY[0]
+    assert job.progress(0.5)
+    clock.now += jobs.CANCEL_CHECK_INTERVAL - 0.1
+    assert job.progress(0.6)
+    assert len(db.statements(jobs.PROGRESS_SQL)) == 1
+
+
+def test_a_database_that_stays_away_ends_the_work(db: FakeDb, clock: Clock) -> None:
+    job = record(db, clock)
+    job.start()
+    db.error = AWAY[3]
+    clock.now += jobs.CANCEL_CHECK_INTERVAL
+    began = clock.now
+    with pytest.raises(psycopg.OperationalError):
+        while clock.now < began + 2 * jobs.BLIND_LIMIT:
+            assert job.heartbeat()
+            clock.now += 1
+    assert jobs.BLIND_LIMIT <= clock.now - began <= jobs.BLIND_LIMIT + jobs.CANCEL_CHECK_INTERVAL
+    assert not job.cancelled  # so that the failure is recorded, if it can be
+
+
+def test_an_answer_starts_the_limit_anew(db: FakeDb, clock: Clock) -> None:
+    job = record(db, clock)
+    job.start()
+    for _ in range(3):
+        db.error = AWAY[0]
+        clock.now += jobs.BLIND_LIMIT * 0.9
+        assert job.heartbeat()
+        db.error = None
+        clock.now += jobs.CANCEL_CHECK_INTERVAL + 0.1
+        assert job.heartbeat()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        psycopg.errors.InsufficientPrivilege("permission denied for table jobs"),
+        psycopg.errors.UndefinedTable("relation does not exist"),
+    ],
+    ids=lambda e: type(e).__name__,
+)
+def test_a_permanent_error_fails_at_once(db: FakeDb, clock: Clock, error: Exception) -> None:
+    job = record(db, clock)
+    job.start()
+    db.error = error
+    with pytest.raises(type(error)):
+        job.progress(0.5)
+    with pytest.raises(type(error)):
+        job.still_running()
+
+
+def test_the_ends_of_a_job_still_raise(db: FakeDb, clock: Clock) -> None:
+    job = record(db, clock)
+    job.start()
+    db.error = AWAY[0]
+    assert job.still_running()
+    for end in (job.is_running, lambda: job.complete(db, {}), lambda: job.fail("x"), job.start):
+        with pytest.raises(psycopg.errors.QueryCanceled):
+            end()
+
+
+def test_only_looks_in_between_use_the_quick_connection(db: FakeDb, clock: Clock) -> None:
+    quick = FakeDb()
+    job = JobRecord(uuid.UUID(int=1), db.connect, quick=quick.connect, clock=clock)
+    job.start()
+    job.progress(0.5)
+    job.still_running()
+    job.is_running()
+    job.fail("x")
+    assert [q for q, _ in quick.calls] == [jobs.PROGRESS_SQL, jobs.CHECK_SQL]
+    assert [q for q, _ in db.calls] == [jobs.START_SQL, jobs.CHECK_SQL, jobs.FAIL_SQL]
 
 
 def test_complete_uses_the_callers_connection(db: FakeDb, clock: Clock) -> None:
