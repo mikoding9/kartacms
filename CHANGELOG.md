@@ -6,6 +6,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Changed
+
+- **Zooming through a heavy live layer no longer holds up everyone else.** A live tile that its visitor no longer waits for is stopped in PostgreSQL, instead of being drawn to the end. In a test with ten impatient visitors, the others got most of their tiles in under 0.3 seconds instead of up to 2 (D-250).
+
 ## [0.10.3] - 2026-12-28
 
 Faster maps and lighter servers: what a review of the whole code found.

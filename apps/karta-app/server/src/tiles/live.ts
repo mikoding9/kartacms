@@ -56,6 +56,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { CachedLayer } from "../catalog/cache.js";
 import type { Db } from "../db/client.js";
+import { onlyWhileAsked } from "../net/asker.js";
 import { compileRowRule } from "../permissions/compile.js";
 import type { TileEngine } from "./types.js";
 
@@ -227,8 +228,8 @@ export function createLiveTileEngine(db: Db, options: LiveTileOptions = {}): Til
   return {
     async render(layer, z, x, y, rowFilter) {
       const filter = rowFilter ? compileRowRule(rowFilter, layer) : undefined;
-      const result = await db.execute<{ tile: Buffer | null }>(
-        liveTileSql(layer, z, x, y, options, filter),
+      const result = await onlyWhileAsked(() =>
+        db.execute<{ tile: Buffer | null }>(liveTileSql(layer, z, x, y, options, filter)),
       );
       const tile = result.rows[0]?.tile;
       if (!tile || tile.length === 0) return new Uint8Array(0);

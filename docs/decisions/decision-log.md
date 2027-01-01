@@ -2682,3 +2682,16 @@ Reason: on a slow phone the data waited for MapLibre to load before it was even 
 - **Not in Karta:** `karta-app` and `karta-worker` have no analytics, and the Content Security Policy ([D-182](#d-182)) blocks a script that a proxy adds.
 
 Reason: the owner wants to know if people find the website, and which pages they read.
+
+<a id="d-250"></a>
+**D-250. A live tile that nobody waits for any more is stopped in PostgreSQL. Refines [D-223](#d-223).**
+
+- **What:** when a client closes its request, because the visitor zoomed on or left, `karta-app` cancels the tile's query. Before, only requests still in the queue were dropped, and a running query kept one of the seven connections to its end, or for up to 15 seconds.
+- **Only live tiles.** A cached tile that is being drawn is finished, because it is kept for the next visitor. Totals are shared between visitors. Pages of features and searches still run to their end: only tiles come by the dozen when someone zooms.
+- **It can't hit another request's query.** PostgreSQL cancels whatever a connection runs when the word arrives. So a connection is not given back before the word was withdrawn, or PostgreSQL has passed it on; one that waits for its next query ignores it. A test lets queries end at about the moment they are cancelled, beside visitors who stay.
+- **No connection more.** `pg_cancel_backend` goes over the other pool, the one for the panel and sign-in: one statement at a time, for all that have gathered. The driver's own way opens a new connection for each cancel, without TLS.
+- **Not through a pooler.** A pooler makes up the process id, which may be that of another connection. Each new connection is asked once for its id, and is left alone when the two differ. That is one short query for each new connection, none for a tile.
+- **A 503 to a client that has gone counts as 499** in the metrics, so impatient visitors don't set off the alert for server errors.
+- **Measured on a laptop,** 200,704 polygons, live. Ten visitors ask for six tiles at zoom 5 to 8 and move on after 250 ms; four others wait for theirs. The four got 210 tiles in 12 seconds instead of 55 to 61, half of them within 0.2 seconds instead of 0.8 to 0.9, and 95% within 0.3 instead of 1.2 to 2.0. As many connections as before, and none of the four failed.
+
+Reason: a few people who zoom through a heavy layer took all connections with tiles that nobody saw.

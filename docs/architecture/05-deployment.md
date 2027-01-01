@@ -211,7 +211,7 @@ kartaCMS never needs superuser at runtime (D-047).
 - With several instances on a server, these names are groups, and each instance has logins of its own (D-209).
 - PostGIS must already be enabled. On a database someone else manages, `karta-app` checks for it at start and fails with a clear message.
 - The database owner grants USAGE and SELECT on user schemas and tables to `karta_app` and `karta_worker`. kartaCMS cannot grant itself access.
-- If the app's database URL points at a transaction-mode pooler, the catalog cache's LISTEN connection must still reach PostgreSQL directly.
+- If the app's database URL points at a transaction-mode pooler, the catalog cache's LISTEN connection must still reach PostgreSQL directly. Live tiles that nobody waits for any more are then drawn to the end, as `karta-app` can't stop a query through a pooler (D-250).
 
 ## Option B: Kubernetes (a sketch, not shipped)
 
