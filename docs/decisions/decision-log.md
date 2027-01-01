@@ -3121,6 +3121,23 @@ Found on a rented server with 1 GB that swapped heavily: a raster build failed b
 
 Reason: the work itself was fine, and minutes of it were lost for a question that could wait.
 
+<a id="d-274"></a>
+**D-274. The webhook sender is woken, and no longer asks every three seconds. Extends [D-177](#d-177).**
+
+- **Triggers in the database notify** (migration 0073), on the channel `karta_webhooks`, without content: when a message is written, when one is sent again or due earlier, and when a webhook is turned on or off. A notification goes out with the commit, so the message is there when the sender looks.
+- **No new connection.** Each replica with the role `background` hears the channel on the connection that it has for job events.
+- **The sender sleeps until the next message is due.** One query on an index finds that time. It is a retry, a data change that waits its minute, or the end of a lease that another replica may have left behind. Only when something is due do the queries for sending follow.
+- **A minute is the longest sleep,** for a notification that was lost all the same. It also keeps every sleep far below the longest time of a timer in Node.
+- **After a break of the connection it looks at once.** While the connection is down it looks every three seconds, as before. A sleep that began before the break ends first.
+- **Every three seconds also while a due message can't be taken,** because a change holds it or no place is free.
+- **Measured without traffic,** over three minutes on one replica: 180 queries before without a webhook and 177 with one, now 4 in both cases. The first of the 4 is the one at the start.
+
+**Not done, and why:**
+- **Notifications sent by the code.** Messages are written by triggers, also for changes of the worker, and sent again by replicas that don't send. In one trigger on the table no writer can be forgotten.
+- **The message in the notification.** Several replicas hear it and only one may send it, so each has to claim it in the table anyway.
+
+Reason: an installation without any webhook asked the database 86,400 times a day whether there was something to send.
+
 <a id="d-275"></a>
 **D-275. Hatchet Lite looks at its database less often while nothing runs. Extends [D-240](#d-240).**
 
