@@ -7,6 +7,10 @@
  * again: it may arrive twice, with the same id, and is never lost. So replicas
  * share the work without a lock of their own.
  *
+ * It looks when a message is written or a webhook is turned on or off (the
+ * triggers of migration 0073 notify, whichever process did it), and when the
+ * next message is due. Otherwise it asks once a minute, with one query (D-274).
+ *
  * In `webhook_deliveries`, a pending row with attempts and no error is under
  * way, or about to be sent again by hand.
  *
@@ -47,6 +51,14 @@ const MAX_IN_FLIGHT = 10;
 const MAX_FAILING_IN_FLIGHT = 4;
 const MAX_PER_WEBHOOK = 2;
 
+/** The channel on which the triggers of migration 0073 say that there may be something to do. */
+export const WEBHOOKS_CHANNEL = "karta_webhooks";
+/** The longest sleep while notifications come in: for one that was lost all the same. */
+const SAFETY_MS = MINUTE;
+/**
+ * Between looks when nothing will wake the sender: no notifications come in, or a
+ * due message couldn't be taken (a change holds it, or there is no free place).
+ */
 const POLL_MS = 3 * SECOND;
 /** After an error of the database. */
 const PAUSE_MS = 30 * SECOND;
@@ -73,7 +85,7 @@ export interface WebhookSender {
   start(): void;
   /** Starts no more, and gives what is under way a moment to finish: a few seconds, whatever happens. */
   stop(): Promise<void>;
-  /** Looks for due messages now; on a replica that doesn't send, does nothing: one that does looks every few seconds. */
+  /** Looks for due messages now: after a notification, or when some may have been missed. Does nothing before `start`. */
   poke(): void;
   /** Sends what is due, and resolves when all of it has been tried (tests). */
   drain(): Promise<void>;
@@ -86,13 +98,18 @@ export interface WebhookSenderOptions {
   secrets: Pick<SecretBox, "decrypt">;
   audit?: Pick<AuditService, "record"> | undefined;
   log?: ((message: string) => void) | undefined;
+  /** Whether notifications come in and lead to `poke`. While they don't, it looks every few seconds. */
+  listening?: (() => boolean) | undefined;
   pollMs?: number | undefined;
+  safetyMs?: number | undefined;
   stopGraceMs?: number | undefined;
 }
 
 export function createWebhookSender(db: Db, options: WebhookSenderOptions): WebhookSender {
   const log = options.log ?? (() => {});
+  const listening = options.listening ?? (() => false);
   const pollMs = options.pollMs ?? POLL_MS;
+  const safetyMs = options.safetyMs ?? SAFETY_MS;
   const abort = new AbortController();
   const inFlight = new Map<string, { webhookId: string; failing: boolean; done: Promise<void> }>();
   let running = false;
@@ -133,19 +150,33 @@ export function createWebhookSender(db: Db, options: WebhookSenderOptions): Webh
     return rows;
   }
 
-  /** What still waits for a webhook that is off is not sent, unless someone asks again. */
+  /** What waits for a webhook that is off, and isn't under way. */
+  const forDisabled = sql`
+    from karta.webhooks w
+    join karta.webhook_deliveries m on m.webhook_id = w.id
+    where not w.enabled and m.status = 'pending'
+      and (m.attempts = 0 or m.error is not null or m.next_attempt_at <= now())`;
+
+  /** It is not sent, unless someone asks again. */
   async function dropForDisabled(): Promise<void> {
     await db.execute(sql`
       update karta.webhook_deliveries
       set status = 'failed', error = 'The webhook is turned off.'
-      where id in (
-        select m.id from karta.webhooks w
-        join karta.webhook_deliveries m on m.webhook_id = w.id
-        where not w.enabled and m.status = 'pending'
-          and (m.attempts = 0 or m.error is not null or m.next_attempt_at <= now())
-        limit 1000
-        for update of m skip locked
-      )`);
+      where id in (select m.id ${forDisabled} limit 1000 for update of m skip locked)`);
+  }
+
+  /**
+   * How long until there is something to do, in ms: a message or a lease is due,
+   * or something waits for a webhook that is off. Zero or less: now. By the
+   * database's clock, which set those times.
+   */
+  async function untilDue(): Promise<number> {
+    const { rows } = await db.execute<{ ms: number | null }>(sql`
+      select (extract(epoch from least(
+        (select min(next_attempt_at) from karta.webhook_deliveries where status = 'pending'),
+        (select now() where exists (select 1 ${forDisabled}))
+      ) - now()) * 1000)::float8 as ms`);
+    return rows[0]?.ms ?? Number.POSITIVE_INFINITY;
   }
 
   /** One attempt: the status that came back, or why there is none. */
@@ -285,6 +316,18 @@ export function createWebhookSender(db: Db, options: WebhookSenderOptions): Webh
     }
   }
 
+  /** Sends what is due, and says how long to sleep then. */
+  async function look(): Promise<number> {
+    let wait = await untilDue();
+    if (wait <= 0 && !stopped) {
+      await fill();
+      wait = await untilDue();
+    }
+    if (wait <= 0) return pollMs;
+    // Never longer than that, so the wait for a retry also fits into a timer.
+    return Math.min(Math.ceil(wait), listening() ? safetyMs : pollMs);
+  }
+
   /** One round at a time; asked for during one, another follows. */
   function pump(): void {
     if (stopped) return;
@@ -294,9 +337,11 @@ export function createWebhookSender(db: Db, options: WebhookSenderOptions): Webh
     }
     clearTimeout(timer);
     again = false;
-    round = fill()
-      .then(() => {
+    let sleepMs = PAUSE_MS;
+    round = look()
+      .then((ms) => {
         broken = false;
+        sleepMs = ms;
       })
       .catch((e: unknown) => {
         if (!broken) log(`Webhooks: nothing could be sent: ${reason(e)}`);
@@ -307,7 +352,7 @@ export function createWebhookSender(db: Db, options: WebhookSenderOptions): Webh
         if (stopped) return;
         if (again && !broken) return pump();
         if (!running) return;
-        timer = setTimeout(pump, broken ? PAUSE_MS : pollMs);
+        timer = setTimeout(pump, sleepMs);
         timer.unref();
       });
   }

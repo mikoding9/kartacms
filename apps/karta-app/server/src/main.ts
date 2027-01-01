@@ -80,7 +80,7 @@ import { createUploadService } from "./uploads/service.js";
 import { createPersonDataService } from "./users/deletion.js";
 import { createNamePeople } from "./users/names.js";
 import { createUserService } from "./users/service.js";
-import { createWebhookSender, SEND_TIMEOUT_MS } from "./webhooks/sender.js";
+import { createWebhookSender, SEND_TIMEOUT_MS, WEBHOOKS_CHANNEL } from "./webhooks/sender.js";
 import { createWebhookService } from "./webhooks/service.js";
 
 /** How long a queued or running job may stay unchanged before its run is checked (D-155). */
@@ -164,13 +164,21 @@ async function main(): Promise<void> {
 
   // Job changes: for the panel's event stream (D-145), and for the background work,
   // which goes on when a schedule's job has ended.
-  // The same connection hears of changes to map drafts, for their previews (D-207).
+  // The same connection hears of changes to map drafts, for their previews (D-207), and
+  // of webhook messages to send (D-274), on the replicas that send them.
   const stopping = new AbortController();
   const draftEvents = new DraftEvents(stopping.signal);
+  let wakeWebhooks = () => {};
   const jobEvents = new JobEventHub({
     listenUrl: role.api || role.background ? config.listenDatabaseUrl : undefined,
-    also: { [DRAFTS_CHANNEL]: (payload) => draftEvents.receive(payload) },
-    onReconnect: () => draftEvents.missed(),
+    also: {
+      [DRAFTS_CHANNEL]: (payload) => draftEvents.receive(payload),
+      [WEBHOOKS_CHANNEL]: () => wakeWebhooks(),
+    },
+    onReconnect: () => {
+      draftEvents.missed();
+      wakeWebhooks();
+    },
     log,
   });
   await jobEvents.start();
@@ -237,7 +245,13 @@ async function main(): Promise<void> {
     timeoutMs: SEND_TIMEOUT_MS,
     allowPrivate: config.proxy.allowPrivate,
   });
-  const webhookSender = createWebhookSender(db, { poster: webhookPoster, secrets, audit, log });
+  const webhookSender = createWebhookSender(db, {
+    poster: webhookPoster,
+    secrets,
+    audit,
+    listening: () => jobEvents.listening,
+    log,
+  });
   // One PMTiles cache for published builds and proxied remote files (D-079).
   const pmtiles = createPmtilesReader(storage, { cacheBytes: config.pmtilesCacheBytes });
   // Uploaded rasters' display tiles, from the same reader and cache (D-102).
@@ -585,6 +599,7 @@ async function main(): Promise<void> {
       })
     : undefined;
   if (role.background) {
+    wakeWebhooks = webhookSender.poke;
     webhookSender.start();
     // What waits for a job that has ended needn't wait for the next round: a schedule's
     // run, whose job nobody started, and perhaps sample data, which is loaded from a file.
