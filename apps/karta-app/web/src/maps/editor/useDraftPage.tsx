@@ -65,7 +65,7 @@ export function useDraftPage({
           fields: viewsOf(info),
           popupTitle: null,
           legend: null,
-          group: layer.groupId ?? null,
+          group: layer.groupId,
           attachments: null,
           interaction: null,
         };

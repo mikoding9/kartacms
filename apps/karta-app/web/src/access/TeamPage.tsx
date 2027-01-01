@@ -332,7 +332,7 @@ function LayersCard({
                     {permission.rowFilter ? (
                       <>
                         Rows where {permission.rowFilterText}
-                        {permission.ruleFits === false && (
+                        {!permission.ruleFits && (
                           <>
                             {" "}
                             <RuleMisfitBadge />
@@ -344,13 +344,13 @@ function LayersCard({
                     )}
                   </td>
                   <td className="py-2 pr-3">
-                    <Allowed yes={permission.export === true} />
+                    <Allowed yes={permission.export} />
                   </td>
                   <td className="py-2 pr-3">
-                    <Allowed yes={permission.write === true} />
+                    <Allowed yes={permission.write} />
                   </td>
                   <td className="py-2 pr-3">
-                    <Allowed yes={permission.manage === true} />
+                    <Allowed yes={permission.manage} />
                   </td>
                 </tr>
               ))}

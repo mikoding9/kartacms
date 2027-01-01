@@ -39,7 +39,6 @@ import type {
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { ExportButton } from "../exports/ExportButton.tsx";
-import { layerExportable } from "../exports/formats.ts";
 import { fieldViews } from "../fields/layerFields.ts";
 import { MarkdownField } from "../fields/MarkdownInput.tsx";
 import { captureErrorMessage, previewUrl, uploadThumbnail } from "../map/thumbnail.ts";
@@ -359,7 +358,7 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
             valueEncoding={isDataRaster(layer) ? (layer.build?.encoding ?? undefined) : undefined}
             captureRef={captureRef}
             fields={fields}
-            popupTitle={layer.popupTitle ?? null}
+            popupTitle={layer.popupTitle}
           />
         </Suspense>
       </div>
@@ -432,7 +431,7 @@ function LayerHeader({
   const kind = rasterKind(layer);
   // Maps take vector, remote and raster layers (D-095, D-105).
   const mappable = layer.kind === "vector" || remote || raster;
-  const exportable = layerExportable(layer);
+  const exportable = layer.canExport;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<unknown>(null);
@@ -860,7 +859,7 @@ function ThumbnailBar({
     },
     [local],
   );
-  const shown = local ?? (layer.visibility === "public" ? (layer.thumbnailUrl ?? null) : null);
+  const shown = local ?? (layer.visibility === "public" ? layer.thumbnailUrl : null);
 
   async function take() {
     setBusy(true);
@@ -922,7 +921,7 @@ function DetailsSection({ layer, canManage }: { layer: Layer; canManage: boolean
   if (optional(form.attribution) !== layer.attribution)
     changes.attribution = optional(form.attribution);
   if (optional(form.licence) !== layer.licence) changes.licence = optional(form.licence);
-  if (optional(form.contact) !== (layer.contact ?? null)) changes.contact = optional(form.contact);
+  if (optional(form.contact) !== layer.contact) changes.contact = optional(form.contact);
   if (!sameKeywords(keywords, layer.keywords)) changes.keywords = keywords;
   const dirty = Object.keys(changes).length > 0;
   const guard = useUnsavedChangesGuard(
@@ -1168,7 +1167,7 @@ function VisibilitySection({ layer }: { layer: Layer }) {
         <div className="mt-3">
           <ListingField
             what="layer"
-            listed={layer.listed === true}
+            listed={layer.listed}
             canAdminister={can(user, "administer")}
             onChange={async (listed) => {
               const result = await api<{ layer: Layer }>(

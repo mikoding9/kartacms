@@ -83,6 +83,7 @@ function style(id: string, layerId: string, name: string, isDefault = false): St
     name,
     spec: { layers: [{ id: "a", type: "fill" }] },
     isDefault,
+    usedBy: 0,
     createdAt: "",
     updatedAt: "",
   };
@@ -108,6 +109,10 @@ const BASEMAPS: Basemap[] = [
     url: "https://tiles.openfreemap.org/styles/liberty",
     attribution: null,
     isDefault: true,
+    usedBy: 0,
+    thumbnailUrl: null,
+    createdAt: "",
+    updatedAt: "",
   },
   {
     id: "bm-dark",
@@ -116,6 +121,10 @@ const BASEMAPS: Basemap[] = [
     url: "https://tiles.openfreemap.org/styles/dark",
     attribution: null,
     isDefault: false,
+    usedBy: 0,
+    thumbnailUrl: null,
+    createdAt: "",
+    updatedAt: "",
   },
 ];
 
@@ -152,6 +161,11 @@ function makeMap(overrides: Partial<KartaMap> = {}): KartaMap {
     noBasemap: false,
     visibility: "private",
     activeKeyCount: 0,
+    listed: false,
+    takenDown: false,
+    thumbnailUrl: null,
+    panelThumbnailUrl: null,
+    thumbnailChosen: false,
     canMakePublic: true,
     canEditWithoutClosed: false,
     canEdit: true,

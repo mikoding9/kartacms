@@ -42,7 +42,7 @@ export function InteractionDrawer({
     );
   }
   const { layerId } = layer;
-  const interaction = layer.interaction ?? null;
+  const interaction = layer.interaction;
   const { click = "popup", text, hover = "none", label } = interaction ?? {};
   const info = infoById.get(layerId);
   const names = info?.attributes

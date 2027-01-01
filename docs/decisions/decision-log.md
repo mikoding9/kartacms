@@ -3153,3 +3153,15 @@ Measured with Hatchet Lite 0.126.8 and workers with limits like ours, two or thr
 - **Not chosen: looks every 2 to 10 seconds.** They saved 21 to 31% of PostgreSQL's time. Only a lost notification would be noticed sooner.
 
 Reason: a small server pays for this all day, also when there is no job.
+
+<a id="d-277"></a>
+**D-277. The panel's types of API answers come from the OpenAPI document. Extends [D-109](#d-109).**
+
+- **Generated: the named schemas of `openapi/admin.json`,** into `apps/karta-app/web/src/generated/api.ts`. `pnpm codegen` and `pnpm openapi` write the file, and CI fails when it differs. When an answer changes on the server, the panel no longer compiles until it agrees.
+- **`api/types.ts` stays the place the panel imports from.** It gives the generated types the panel's names, and says some fields more exactly where the document leaves them open: a style's `spec`, a job's `result`, row rules, a raster's settings. `Narrowed` refuses a field that the document doesn't have.
+- **By hand, as before:** what the panel sends, and answers without a name in the document. To have one of those checked too, give it a name on the server with `named`.
+- **The generator is `json-schema-to-typescript`,** which makes the job types already. A short script rewrites the few words that OpenAPI 3.1 says differently. **Not chosen: `openapi-typescript`,** a second generator with its own dependencies for the same work.
+- **Not chosen: types for the whole document.** An earlier trial gave some 28,400 lines, against 3,600 for the named schemas.
+- **Fields that the server always sends are no longer optional in the panel,** and the code for their absence is gone. [D-270](#d-270) said so, but 13 fields of a layer and 5 of a map were left.
+
+Reason: some 600 lines repeated by hand what the server says of itself, and nothing noticed when the two differed.

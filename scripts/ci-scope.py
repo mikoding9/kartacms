@@ -14,7 +14,8 @@ PAGES = re.compile(
     r"(?!docs/automation\.md$|apps/karta-app/server/guide/)(.*\.md|docs/brand/(png|svg)/.*)"
 )
 SITE = re.compile(r"apps/site/.*")
-WEB = re.compile(r"apps/karta-app/web/.*")
+# Not its generated types (D-277): the codegen job checks them.
+WEB = re.compile(r"apps/karta-app/web/(?!src/generated/|scripts/).*")
 # The custom tools (D-260) too: the worker's tests run against them, and nothing else does.
 WORKER = re.compile(r"(apps/karta-worker|tools)/.*")
 # What the website's build and lint read, besides its own files.

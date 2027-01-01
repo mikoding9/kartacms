@@ -407,7 +407,7 @@ function VisibilitySection({
       {map.visibility === "public" && (
         <ListingField
           what="map"
-          listed={map.listed === true}
+          listed={map.listed}
           canAdminister={canAdminister}
           onChange={async (listed) => {
             const result = await api<{ map: KartaMap }>(

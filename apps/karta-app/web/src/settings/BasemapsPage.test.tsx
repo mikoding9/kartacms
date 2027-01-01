@@ -64,6 +64,9 @@ const LIBERTY: Basemap = {
   attribution: null,
   isDefault: true,
   usedBy: 0,
+  thumbnailUrl: null,
+  createdAt: "",
+  updatedAt: "",
 };
 const OSM: Basemap = {
   id: "bm-osm",
@@ -73,6 +76,9 @@ const OSM: Basemap = {
   attribution: "© OpenStreetMap contributors",
   isDefault: false,
   usedBy: 2,
+  thumbnailUrl: null,
+  createdAt: "",
+  updatedAt: "",
 };
 
 function renderPage(routes: StubRoutes = {}) {

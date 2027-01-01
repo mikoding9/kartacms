@@ -73,6 +73,7 @@ function makeStyle(overrides: Partial<Style> & Pick<Style, "id" | "name" | "spec
   return {
     layerId: layer.id,
     isDefault: false,
+    usedBy: 0,
     createdAt: "2026-12-01T10:00:00Z",
     updatedAt: "2026-12-01T10:00:00Z",
     ...overrides,

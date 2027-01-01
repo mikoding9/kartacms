@@ -148,7 +148,7 @@ function NewImport({
   const imports = data?.imports ?? [];
   return (
     <div className="space-y-6">
-      {!layer.attachments?.enabled ? (
+      {!layer.attachments.enabled ? (
         <Alert tone="info" title="Photos and files are off for this layer">
           <Link href={`/layers/${layer.id}/data`} className="underline">
             Turn them on under Photos and files
@@ -371,7 +371,7 @@ function Working({
   return (
     <div className="space-y-3">
       <ProgressBar
-        value={item.progress ?? null}
+        value={item.progress}
         label={label}
         {...(valueText !== undefined && { valueText })}
       />
@@ -495,7 +495,7 @@ function Report({
               focusAfter={() => headingRef.current}
             />
           )}
-          {layer.attachments?.enabled && (
+          {layer.attachments.enabled && (
             <ButtonLink href={importPage(layer.id)}>Add another zip</ButtonLink>
           )}
           <ButtonLink href={`/layers/${layer.id}/data`} variant="primary">

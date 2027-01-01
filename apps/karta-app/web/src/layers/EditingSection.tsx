@@ -61,7 +61,7 @@ export function EditingSection({ layer }: { layer: Layer }) {
   const state = editing?.state;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per difference, not until it is gone.
   useEffect(() => {
-    if (!state || layer.editBlock === undefined || layer.editBlock === "no_feature_id") return;
+    if (!state || layer.editBlock === "no_feature_id") return;
     if (layer.editBlock !== (state === "unlocked" ? null : state)) void reloadLayer();
   }, [state, layer.editBlock]);
 

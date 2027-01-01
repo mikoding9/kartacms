@@ -204,6 +204,9 @@ export const layerRecipe = (overrides: Partial<LayerRecipe> = {}): LayerRecipe =
   madeAt: new Date(Date.now() - 3 * 3600_000).toISOString(),
   stepCounts: [1284, 97, 97],
   usedTools: [],
+  owner: null,
+  bytes: 0,
+  lastRun: null,
   ...overrides,
 });
 

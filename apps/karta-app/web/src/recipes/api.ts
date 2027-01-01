@@ -4,8 +4,8 @@ import type { ToolManifest } from "@karta/job-types/tool";
 import { useMemo } from "react";
 import useSWR from "swr";
 import { type ApiError, api } from "../api/client.ts";
-import type { Layer } from "../api/types.ts";
-import { layerExportable } from "../exports/formats.ts";
+import type { Layer, Narrowed } from "../api/types.ts";
+import type * as Api from "../generated/api.ts";
 import { useDebounced } from "../ui/useDebounced.ts";
 
 /** POST /api/recipes/check */
@@ -17,7 +17,7 @@ export interface RecipeCheck {
 }
 
 /** Why a made layer isn't made again by itself. */
-export type RecipeStopped = "row_rule" | "source_gone" | "no_access" | "tool_gone" | "tool_changed";
+export type RecipeStopped = NonNullable<LayerRecipe["stopped"]>;
 
 /** GET /api/tools: the custom tools of this Karta (D-260). */
 export interface InstalledTool {
@@ -38,44 +38,12 @@ export interface InstalledTool {
 export const TOOLS_KEY = "/api/tools";
 
 /** What a tool was given and reported when the layer was last made. Not checked. */
-export interface UsedTool {
-  /** The step's number, from 1. */
-  step: number;
-  name: string;
-  version: string;
-  image: string | null;
-  /** Empty, as are `used` and `notes`, for who can't open every layer of the recipe. */
-  params: Record<string, unknown>;
-  /** The layer of each input but the first; null: not given. */
-  inputs: Record<string, string | null>;
-  used: Record<string, unknown>;
-  notes: string[];
-}
+export type UsedTool = LayerRecipe["usedTools"][number];
 
-export interface RecipeSource {
-  /** Of a layer the reader can't open: made up, and the same as in the recipe. */
-  id: string;
-  /** Null for a layer the reader can't open. A deleted one keeps its last title. */
-  title: string | null;
-  /** Nothing changed in it since the layer was made. */
-  current: boolean;
-  readable: boolean;
-}
+export type RecipeSource = LayerRecipe["sources"][number];
 
 /** GET /api/layers/:id/recipe, for whoever manages the layer. */
-export interface LayerRecipe {
-  recipe: Recipe;
-  sources: RecipeSource[];
-  /** No source has changed, and none is gone. */
-  current: boolean;
-  follow: boolean;
-  stopped: RecipeStopped | null;
-  madeAt: string;
-  /** Features of the source, then after each step. */
-  stepCounts: number[];
-  /** Empty without tools. */
-  usedTools: UsedTool[];
-}
+export type LayerRecipe = Narrowed<Api.LayerRecipe, { recipe: Recipe }>;
 
 /** A layer made from another one: those the reader may see. */
 export interface MadeLayer {
@@ -109,8 +77,8 @@ const usable = (layer: Layer): boolean =>
   (layer.kind === "vector" || layer.raster?.settings.kind === "data") &&
   layer.sourceType !== "remote" &&
   layer.access !== "rows" &&
-  layer.hasRowRules !== true &&
-  layerExportable(layer);
+  !layer.hasRowRules &&
+  layer.canExport;
 
 /** Why it can't be used, or its manifest. One that can't be reached may be back for the run. */
 const manifestOf = ({ state, message, manifest }: InstalledTool): ToolManifest | string =>

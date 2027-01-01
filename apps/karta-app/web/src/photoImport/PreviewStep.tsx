@@ -222,7 +222,7 @@ export function PreviewStep({
             preview={preview}
             waiting={waiting}
             perFeature={limits?.perFeature}
-            onWay={(way) => preview.field !== null && change({ field: preview.field, way })}
+            onWay={(way) => change({ field: preview.field, way })}
           />
         )}
 
@@ -255,7 +255,7 @@ function Result({
   onWay: (way: ImportWay) => void;
 }) {
   const { counts, way, others, numbered } = preview;
-  const choice: Choice = { field: preview.field ?? undefined, way };
+  const choice: Choice = { field: preview.field, way };
   const groups = leftOutGroups(counts, way, perFeature);
   const left = groups.reduce((sum, group) => sum + group.count, 0);
   return (
@@ -271,7 +271,7 @@ function Result({
         )}
       </div>
 
-      {preview.examples.length > 0 && preview.field !== null && (
+      {preview.examples.length > 0 && (
         <Examples
           examples={preview.examples}
           way={way}
@@ -279,7 +279,7 @@ function Result({
         />
       )}
 
-      {others.length > 0 && preview.field !== null && (
+      {others.length > 0 && (
         <Fieldset legend="How do they match?" className="space-y-1">
           <RadioGroup value={way} disabled={waiting} onValueChange={onWay} className="space-y-1">
             {WAYS.map((value) => {

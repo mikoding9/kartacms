@@ -246,6 +246,9 @@ importers:
       jsdom:
         specifier: ^31.3.0
         version: 31.3.0(@noble/hashes@2.5.1)
+      json-schema-to-typescript:
+        specifier: ^16.0.0
+        version: 16.0.0
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5

@@ -528,7 +528,7 @@ function AttributeField({
   const id = useId();
   const errorId = `${id}-error`;
   const helpId = `${id}-help`;
-  const help = layer.fields?.find((item) => item.name === attribute.name)?.description;
+  const help = layer.fields.find((item) => item.name === attribute.name)?.description;
   const hintId = `${id}-hint`;
   const hint = rules && ruleHint(attribute, rules);
   const listed = rules?.choices !== undefined;

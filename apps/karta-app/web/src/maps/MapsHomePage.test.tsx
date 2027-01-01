@@ -35,6 +35,11 @@ function summary(overrides: Partial<MapSummary> = {}): MapSummary {
     noBasemap: false,
     visibility: "private",
     activeKeyCount: 0,
+    listed: true,
+    takenDown: false,
+    thumbnailUrl: null,
+    panelThumbnailUrl: null,
+    thumbnailChosen: false,
     canMakePublic: true,
     canEditWithoutClosed: false,
     canEdit: true,
@@ -316,21 +321,23 @@ function renderAtHome(routes: Parameters<typeof stubFetch>[0]) {
 describe("sharingLabel (D-133)", () => {
   const team = (name: string) => ({ id: `r-${name}`, name, grants: false });
   it("names up to two teams, counts more, and adds the keys", () => {
-    const base = { visibility: "private" as const, activeKeyCount: 0, teams: [] };
-    expect(sharingLabel(base)).toBeNull();
-    expect(sharingLabel({ ...base, teams: [team("Planning")] })).toBe("Shared with Planning");
-    expect(sharingLabel({ ...base, teams: [team("Field"), team("Planning")] })).toBe(
+    const base = { visibility: "private" as const, activeKeyCount: 0, listed: true, teams: [] };
+    expect(sharingLabel(base, false)).toBeNull();
+    expect(sharingLabel({ ...base, teams: [team("Planning")] }, false)).toBe(
+      "Shared with Planning",
+    );
+    expect(sharingLabel({ ...base, teams: [team("Field"), team("Planning")] }, false)).toBe(
       "Shared with Field and Planning",
     );
     expect(
-      sharingLabel({ ...base, activeKeyCount: 2, teams: [team("A"), team("B"), team("C")] }),
+      sharingLabel({ ...base, activeKeyCount: 2, teams: [team("A"), team("B"), team("C")] }, false),
     ).toBe("Shared with 3 teams · 2 keys");
-    expect(sharingLabel({ ...base, visibility: "public", listed: false })).toBe(
+    expect(sharingLabel({ ...base, visibility: "public", listed: false }, false)).toBe(
       "Public · not listed",
     );
     expect(sharingLabel({ ...base, visibility: "public", listed: false }, true)).toBe("Public");
-    expect(sharingLabel({ ...base, activeKeyCount: 1 })).toBe("Shared · 1 key");
-    expect(sharingLabel({ visibility: "public", activeKeyCount: 0, teams: [team("A")] })).toBe(
+    expect(sharingLabel({ ...base, activeKeyCount: 1 }, false)).toBe("Shared · 1 key");
+    expect(sharingLabel({ ...base, visibility: "public", teams: [team("A")] }, false)).toBe(
       "Public",
     );
   });

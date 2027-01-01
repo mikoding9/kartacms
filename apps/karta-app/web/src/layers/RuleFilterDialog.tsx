@@ -75,7 +75,7 @@ export function RuleFilterDialog({
           <>
             {filters.chips.length === 0 && <p className="text-sm text-neutral-500">{empty}</p>}
             <FilterBar
-              layer={{ attributes: layer.attributes, fields: layer.fields ?? [] }}
+              layer={{ attributes: layer.attributes, fields: layer.fields }}
               attributes={attributes}
               filters={filters}
               checked={checked}

@@ -106,7 +106,7 @@ describe("the list as CSV", () => {
     expect(csvCell(text).replace(/^"/, "")).toMatch(/^'/);
   });
   it("quotes and keeps the reason", () => {
-    const file = { size: 1, value: null, featureId: null, outcome: "unusable" as const };
+    const file = { n: 1, size: 1, value: null, featureId: null, outcome: "unusable" as const };
     const csv = filesCsv([
       {
         label: "Can't be used",

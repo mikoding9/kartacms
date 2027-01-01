@@ -526,7 +526,7 @@ export function DrawingSettings({
             several ? `Which features “${shownName(drawing)}” draws` : "Which features to draw"
           }
           description="Only matching features are drawn by this drawing. This is not a permission: people who can open the layer can still read the others."
-          layer={{ attributes: layer.attributes, fields: layer.fields ?? [] }}
+          layer={{ attributes: layer.attributes, fields: layer.fields }}
           attributes={attributes}
           rule={drawing.filter}
           problemOf={problemOf}

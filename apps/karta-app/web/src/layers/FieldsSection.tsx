@@ -250,7 +250,7 @@ export function FieldsSection({ layer }: { layer: Layer }) {
                 ? "Not while the layer is published. Switch it to live or cached first."
                 : undefined,
             key: layer.primaryKey,
-            featureId: layer.effectiveFeatureId ?? null,
+            featureId: layer.effectiveFeatureId,
             onRename: (name) => setDialog({ kind: "rename", name }),
             onRemove: (name) => setDialog({ kind: "remove", name }),
           }
@@ -308,7 +308,7 @@ export function FieldsSection({ layer }: { layer: Layer }) {
       const result = await api<{ layer: Layer }>(`/api/layers/${layer.id}`, {
         method: "PATCH",
         // What the rows were compared with: refused when it isn't what is saved any more.
-        body: { ...changes, ...(changes.fields && { previousFields: layer.fields ?? [] }) },
+        body: { ...changes, ...(changes.fields && { previousFields: layer.fields }) },
       });
       await storeLayer(result.layer);
       // What was typed while saving stays, unsaved.

@@ -70,17 +70,6 @@ export function parseEpsg(text: string): string | null {
   return code > 0 ? `EPSG:${code}` : null;
 }
 
-/**
- * Whether the caller may export the layer (D-099). Remote layers never (D-097);
- * uploaded rasters as their COG only (D-105).
- */
-export function layerExportable(layer: Layer): boolean {
-  if (layer.sourceType === "remote") return false;
-  const raster = layer.kind === "raster" && layer.sourceType === "upload";
-  if (!raster && layer.kind !== "vector") return false;
-  return layer.canExport;
-}
-
 /** The layer's attributes an export can choose from (the geometry is always written). */
 export function exportAttributes(layer: Layer): LayerAttribute[] {
   return layer.attributes.filter((attribute) => attribute.name !== layer.geometryColumn);
@@ -91,7 +80,7 @@ export const exportFilters = (layer: Layer, filters: Filters): FilterRule =>
   filterRule(filters, exportAttributes(layer));
 
 /** The feature id, always kept (D-097). */
-export const featureIdOf = (layer: Layer) => layer.effectiveFeatureId ?? null;
+export const featureIdOf = (layer: Layer) => layer.effectiveFeatureId;
 
 /** Shapefile field names are cut to 10 characters. */
 export const SHAPEFILE_NAME_LIMIT = 10;

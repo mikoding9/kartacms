@@ -183,7 +183,7 @@ export function ScheduleSection({ layer }: { layer: Layer }) {
   // Each reload would remove the features' photos and files, and can't ask (D-186).
   const canHaveFiles = canHaveAttachments(layer);
   const summary = useAttachmentSummary(canHaveFiles && data && !schedule ? layer.id : null);
-  const filesOn = canHaveFiles && layer.attachments?.enabled === true;
+  const filesOn = canHaveFiles && layer.attachments.enabled;
   const fileCount = summary.data?.count ?? 0;
   const blockedByFiles = canHaveFiles && !schedule && (filesOn || fileCount > 0);
 

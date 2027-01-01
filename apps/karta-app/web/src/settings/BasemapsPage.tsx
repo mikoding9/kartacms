@@ -267,7 +267,7 @@ function BasemapCard({
           {shortUrl(basemap.url)}
         </p>
         <p className="mt-auto pt-2 text-xs text-neutral-600">
-          {TYPE_LABEL[basemap.type]} · Used by {usedByText(basemap.usedBy ?? 0)}
+          {TYPE_LABEL[basemap.type]} · Used by {usedByText(basemap.usedBy)}
         </p>
       </div>
     </li>
