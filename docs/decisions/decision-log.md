@@ -3096,3 +3096,19 @@ Found on a rented server with 1 GB that swapped heavily: a raster build failed b
 - **Not chosen: going on without a limit.** A job would work for hours for a result that nobody can record.
 
 Reason: the work itself was fine, and minutes of it were lost for a question that could wait.
+
+<a id="d-275"></a>
+**D-275. Hatchet Lite looks at its database less often while nothing runs. Extends [D-240](#d-240).**
+
+Measured with Hatchet Lite 0.126.8 and workers with limits like ours, two or three stacks beside each other, nine times for two minutes. The source of 0.126.10 has the same intervals.
+
+- **Three settings in the Compose block:** each concurrency limit looks for work every 5 to 30 seconds (Hatchet's own: 0.5 to 5), and the statuses in Hatchet's monitoring tables are gathered every 10 seconds (2).
+- **What it saves at rest:** PostgreSQL's processor time falls by 28 to 34%, from some 6.8% of one core to 4.7%, and Hatchet's own by 7 to 21%, from some 4.0% to 3.4%. Transactions fall from about 56 to 49 a second. Memory and the writes to the disk stay as they were.
+- **Jobs start about as quickly.** Differences were within 10 milliseconds and went both ways. A job behind a limit starts some 0.7 seconds after its place is free, with both. A new job, and a place that gets free behind a limit, wake Hatchet with a notification. These looks are for a notification that got lost: such a job can wait up to 30 seconds, not 5. Hatchet's loop for its queues waits up to 30 seconds already.
+- **Tried with both, with the same result:** retries, cancelling a running and a waiting job, a schedule for every minute, a worker killed during a job, and Hatchet restarted and killed with jobs waiting. With PostgreSQL restarted, no job was lost in five tries each; in one of them the last job started 9 seconds later than with Hatchet's own settings.
+- **Not an operator's setting.** Hatchet copies its settings into its config volume, so a line that is deleted from the block changes nothing. To go back, the block has to name Hatchet's default.
+- **The rest can't be set:** each second, some 12 transactions sum up Hatchet's statistics, 7 read its message queue, and some 8 statements look for timeouts, retries and lost workers. Their intervals are fixed in Hatchet's code.
+- **Not chosen: NATS for Hatchet's notifications.** It takes away 3 of those 7, saved nothing that we could measure, and is one more service.
+- **Not chosen: looks every 2 to 10 seconds.** They saved 21 to 31% of PostgreSQL's time. Only a lost notification would be noticed sooner.
+
+Reason: a small server pays for this all day, also when there is no job.

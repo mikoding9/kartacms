@@ -14,6 +14,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Changed
 
+- **The bundled Hatchet Lite costs less while nothing runs** (D-275). PostgreSQL uses about 30% less processor time for it, and jobs start about as quickly as before. Take the new `deploy/compose/compose.hatchet.yaml`.
 - The memory figures now include rented servers: 2 GB with swap is enough for everything with the files on S3, and 1 GB is not. See [`docs/benchmarks.md`](docs/benchmarks.md).
 - **`?sslmode=require` in the database addresses no longer checks the server's certificate in `karta-app`** (D-272). It encrypts the connection, as in PostgreSQL's own tools and in the worker. If your provider's certificate comes from a public authority, `sslmode=verify-full` keeps the check.
 

@@ -32,6 +32,14 @@ services:
       # The most connections of each of its pools; it has several, so the total is
       # higher: some 44 with 15. Hatchet's own default is 50 (D-272).
       DATABASE_MAX_CONNS: ${HATCHET_DB_MAX_CONNECTIONS:-50}
+      # Fewer looks at the database while nothing runs (D-275). Hatchet's own defaults are
+      # 500ms, 5s and 2 (seconds). Jobs start about as quickly as before: a new job, and a place
+      # that gets free, wake it with a notification. Only a lost one waits for the next look.
+      # Hatchet copies its settings into its config volume. To go back, write the default
+      # here: a deleted line changes nothing.
+      SCHEDULER_CONCURRENCY_POLLING_MIN_INTERVAL: 5s
+      SCHEDULER_CONCURRENCY_POLLING_MAX_INTERVAL: 30s
+      SERVER_OPERATIONS_POLL_INTERVAL: "10"
       ADMIN_EMAIL: ${HATCHET_ADMIN_EMAIL}
       ADMIN_PASSWORD: ${HATCHET_ADMIN_PASSWORD}
     volumes:
