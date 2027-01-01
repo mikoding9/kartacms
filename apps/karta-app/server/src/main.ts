@@ -125,6 +125,7 @@ async function main(): Promise<void> {
           timeoutMs: config.publicQueryTimeoutMs,
           statementTimeout: config.statementTimeout,
           queueObserver: publicQueueMetrics,
+          cancelOver: db.$client,
         })
       : db;
   await db.$client.query("select 1"); // Fail fast if the runtime role cannot connect.

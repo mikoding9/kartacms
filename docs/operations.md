@@ -423,7 +423,7 @@ What it reports:
 
 | Metric | What it says |
 |---|---|
-| `karta_http_requests_total{route,method,status}` | Requests answered. `route` is a pattern such as `/api/layers/:id`, never the address asked for; the panel's pages and files are `/*` |
+| `karta_http_requests_total{route,method,status}` | Requests answered. `route` is a pattern such as `/api/layers/:id`, never the address asked for; the panel's pages and files are `/*`. A status of `499` is a visitor who left before the answer (D-250) |
 | `karta_http_request_duration_seconds{route,method}` | Histogram of the time to the start of the answer; a download or a stream goes on after it |
 | `karta_tiles_total{source,cache}` | Tiles answered. `source`: `live`, `cached`, `published`, `raster` (an uploaded raster) or `remote` (the proxy). `cache`: `hit`, `miss` or `stale` for cached layers, else `none` |
 | `karta_db_pool_connections{state}`, `karta_db_pool_max_connections`, `karta_db_pool_waiting` | The replica's database pool, and queries waiting for a connection |
@@ -499,7 +499,7 @@ Four figures say how much room an installation takes (D-263). An admin sees the 
 What visitors ask of the database has its own part of the connections, with a queue in front (D-223). Each replica has its own.
 
 - **How long they wait:** `histogram_quantile(0.95, sum by (le) (rate(karta_public_db_queue_wait_seconds_bucket[5m])))`. It counts only queries that had to wait and got their turn.
-- **Why some are turned away:** `sum by (reason) (rate(karta_public_db_queue_rejected_total[5m]))`. Many `cancelled` are no trouble: people move the map on before a tile is there.
+- **Why some are turned away:** `sum by (reason) (rate(karta_public_db_queue_rejected_total[5m]))`. Many `cancelled` are no trouble: people move the map on before a tile is there. A live tile that is already being drawn is stopped then too (D-250).
 - **What clients see:** `503` with `Retry-After`, as `server_busy` when the queue had no room or no turn in time, and as `query_timed_out` when PostgreSQL took too long. A `429` is a rate limit, and has nothing to do with this queue.
 
 If PostgreSQL's processor is busy, more connections don't help: serve the heavy layers as cached or published. If it is not, raise `KARTA_DB_POOL_MAX`; seven in ten are for the public queries. `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS` is both the longest wait and the longest a query may run.

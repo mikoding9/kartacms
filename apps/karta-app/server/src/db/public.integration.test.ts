@@ -2,10 +2,10 @@ import { serve } from "@hono/node-server";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { rememberAsker } from "../net/asker.js";
+import { onlyWhileAsked, rememberAsker } from "../net/asker.js";
 import { overloaded } from "../net/overload.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
-import type { Db } from "./client.js";
+import { createDb, type Db } from "./client.js";
 import { createPublicDb, publicShare } from "./public.js";
 
 it("leaves connections for everything else at every size of the pool", () => {
@@ -28,8 +28,13 @@ describe.skipIf(!adminUrl)("the connections for public queries (integration, D-2
     await testDb?.drop();
   });
 
-  function make(max: number, timeoutMs = 5000, statementTimeout = "30s"): Db {
-    const db = createPublicDb(testDb.urlFor("karta_app"), { max, timeoutMs, statementTimeout });
+  function make(max: number, timeoutMs = 5000, statementTimeout = "30s", cancelOver?: Db): Db {
+    const db = createPublicDb(testDb.urlFor("karta_app"), {
+      max,
+      timeoutMs,
+      statementTimeout,
+      cancelOver: cancelOver?.$client,
+    });
     open.push(db);
     return db;
   }
@@ -79,6 +84,15 @@ describe.skipIf(!adminUrl)("the connections for public queries (integration, D-2
     app.get("/slow", async (c) => {
       await db.execute(slow(0.6));
       return c.text("done");
+    });
+    app.get("/tile/:seconds", async (c) => {
+      const seconds = Number(c.req.param("seconds"));
+      const { rows } = await onlyWhileAsked(() =>
+        db.execute<{ pid: number }>(
+          sql`select pg_backend_pid() as pid, pg_sleep(${seconds}::float8)`,
+        ),
+      );
+      return c.text(String(rows[0]?.pid));
     });
     app.onError((e, c) => {
       const why = overloaded(c, e);
@@ -130,5 +144,77 @@ describe.skipIf(!adminUrl)("the connections for public queries (integration, D-2
     } finally {
       close();
     }
+  });
+
+  describe("a query whose client goes (D-250)", () => {
+    function pair(max: number): Db {
+      const other = createDb(testDb.urlFor("karta_app"), "30s", 1);
+      open.push(other);
+      return make(max, 20_000, "30s", other);
+    }
+
+    it("is ended at once, and its connection goes on", async () => {
+      const db = pair(1);
+      const { url, close } = await server(db);
+      try {
+        const pid = await (await fetch(`${url}/tile/0`)).text();
+        const client = new AbortController();
+        const asked = fetch(`${url}/tile/10`, { signal: client.signal }).catch(() => "gone");
+        await expect.poll(busy).toBe(1);
+        client.abort();
+        expect(await asked).toBe("gone");
+        await expect.poll(busy).toBe(0);
+        expect(await (await fetch(`${url}/tile/0`)).text()).toBe(pid);
+      } finally {
+        close();
+      }
+    });
+
+    it("runs to its end when it isn't said to be of no use to others", async () => {
+      const db = pair(1);
+      const { url, close } = await server(db);
+      try {
+        const client = new AbortController();
+        const asked = fetch(`${url}/slow`, { signal: client.signal }).catch(() => "gone");
+        await expect.poll(busy).toBe(1);
+        client.abort();
+        await asked;
+        const before = performance.now();
+        expect((await fetch(`${url}/tile/0`)).status).toBe(200);
+        expect(performance.now() - before).toBeGreaterThan(200);
+      } finally {
+        close();
+      }
+    });
+
+    it("never takes another's query with it", async () => {
+      const db = pair(2);
+      const { url, close } = await server(db);
+      try {
+        let going = true;
+        const leaving = Array.from({ length: 4 }, async (_, i) => {
+          for (let n = 0; n < 100; n++) {
+            const client = new AbortController();
+            // About when the query ends by itself.
+            setTimeout(() => client.abort(), 1 + Math.random() * 8);
+            const headers = { "x-from": `leaves-${i}` };
+            await fetch(`${url}/tile/0.004`, { signal: client.signal, headers }).catch(() => {});
+          }
+        });
+        const staying = Array.from({ length: 4 }, async (_, i) => {
+          const seen = new Set<number>();
+          while (going) {
+            const headers = { "x-from": `stays-${i}` };
+            seen.add((await fetch(`${url}/tile/0.002`, { headers })).status);
+          }
+          return [...seen];
+        });
+        await Promise.all(leaving);
+        going = false;
+        expect(await Promise.all(staying)).toEqual(Array(4).fill([200]));
+      } finally {
+        close();
+      }
+    });
   });
 });
