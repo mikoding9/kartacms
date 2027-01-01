@@ -9,6 +9,10 @@ writing anything else.
 A second attempt begins while the first may still be alive: Hatchet gives a run to
 another worker when the first is silent for 30 seconds. ``attempts`` says whose the
 row is, so every guard names it.
+
+While the work goes on, a database that is slow or away for a moment does not end it
+(D-273): the checks and progress writes in between are tried again. The start and the
+end of a job are not: they raise what went wrong.
 """
 
 from __future__ import annotations
@@ -21,6 +25,8 @@ import uuid
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from typing import Any, Protocol
+
+import psycopg
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +45,12 @@ PROGRESS_STEP = 0.05
 # Without progress to report, the job row is still checked this often, so a
 # cancel from the admin panel is noticed.
 CANCEL_CHECK_INTERVAL = 5.0
+# How long the checks and progress writes in between may fail before the job does. Shorter
+# than the 15 minutes after which karta-app asks whether an unchanged job is lost (D-155).
+BLIND_LIMIT = 600.0
+# What a slow or absent database raises: a statement timeout, a lost or refused connection,
+# too many connections. A missing table or right is a ProgrammingError, and fails at once.
+_AWAY = (psycopg.OperationalError, psycopg.InterfaceError)
 
 # The run stores its own id when nobody has: whoever enqueued it may have timed out, or
 # lost the write, after Hatchet made the run. Without an id karta-app cannot ask Hatchet
@@ -113,7 +125,9 @@ class JobRecord:
 
     ``connect`` returns a context manager for an autocommit connection (e.g.
     ``Database.connect``); each update uses a short connection of its own, so
-    nothing holds a transaction open while a tool runs.
+    nothing holds a transaction open while a tool runs. ``quick`` is the same
+    with short time limits (``Database.connect(quick=True)``), for the checks and
+    progress writes in between.
     """
 
     def __init__(
@@ -121,14 +135,20 @@ class JobRecord:
         job_id: uuid.UUID | str,
         connect: ConnectionFactory,
         *,
+        quick: ConnectionFactory | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.job_id = str(job_id)
         self._connect = connect
+        self._quick = quick or connect
         self._clock = clock
         self._last_progress = 0.0
         self._last_write = float("-inf")
         self._last_check = float("-inf")
+        self._reported = 0.0
+        """The last progress that was due; not :attr:`_last_progress` when its write failed."""
+        self._blind_since: float | None = None
+        self._retry_at = float("-inf")
         self.attempt = 0
         """Which attempt this is, from :meth:`start` on."""
         self.cancelled = False
@@ -168,22 +188,59 @@ class JobRecord:
             or (moved > 0 and now - self._last_write >= PROGRESS_INTERVAL)
         )
         if due:
-            with self._connect() as conn:
-                rowcount = conn.execute(PROGRESS_SQL, (value, self.job_id, self.attempt)).rowcount
-            self._last_progress, self._last_write, self._last_check = value, now, now
-            if rowcount == 0:
-                self.cancelled = True
+            self._reported = value
+            if self._ask(PROGRESS_SQL, (value, self.job_id, self.attempt)):
+                self._last_progress, self._last_write = value, now
         elif now - self._last_check >= CANCEL_CHECK_INTERVAL:
-            self._last_check = now
-            self.cancelled = not self.is_running()
+            self.still_running()
         return not self.cancelled
 
     def heartbeat(self) -> bool:
         """No new progress: checks the row now and then. False once the job was cancelled."""
-        return self.progress(self._last_progress)
+        return self.progress(self._reported)
+
+    def still_running(self) -> bool:
+        """For a check in between, now: False once the job was cancelled or a later attempt
+        has it. True also while the database does not answer, for ``BLIND_LIMIT`` at most."""
+        self._ask(CHECK_SQL, (self.job_id, self.attempt))
+        return not self.cancelled
+
+    def _ask(self, query: str, params: tuple[Any, ...]) -> bool:
+        """Run a guarded statement between start and end. True when it found the row.
+
+        Without a row the job is no longer ours, and ``cancelled`` is set. When the
+        database does not answer, nothing is known: it is asked again after
+        ``CANCEL_CHECK_INTERVAL``, and after ``BLIND_LIMIT`` the error is raised.
+        """
+        if self._clock() < self._retry_at:
+            return False
+        try:
+            with self._quick() as conn:
+                found = conn.execute(query, params).rowcount > 0
+        except _AWAY as e:
+            now = self._clock()  # a timeout takes its time: count from its end
+            self._retry_at = now + CANCEL_CHECK_INTERVAL
+            if self._blind_since is None:
+                self._blind_since = now
+                log.warning(
+                    "job %s: the database did not answer (%s); the work goes on",
+                    self.job_id,
+                    type(e).__name__,
+                )
+            elif now - self._blind_since >= BLIND_LIMIT:
+                raise
+            return False
+        self._last_check = self._clock()
+        if self._blind_since is not None:
+            self._blind_since = None
+            log.info("job %s: the database answers again", self.job_id)
+        if not found:
+            self.cancelled = True
+        return found
 
     def is_running(self) -> bool:
-        """True while the row is ``running`` and this is its latest attempt."""
+        """True while the row is ``running`` and this is its latest attempt. For the end of
+        a job, where the answer must be certain: raises when the database does not answer."""
         with self._connect() as conn:
             return conn.execute(CHECK_SQL, (self.job_id, self.attempt)).fetchone() is not None
 
