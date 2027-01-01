@@ -14,7 +14,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Changed
 
-- **An open panel asks the server much less** (D-276). An admin's tab in which nothing happens sends some 45 requests an hour instead of 240. A watched job moves its progress bar without a request for each step. The bell tells of a failed schedule without a job, a webhook that was turned off, or background work that stopped up to five minutes later than before, and at once when you open it.
+- **An open panel asks the server much less** (D-276). An admin's tab in which nothing happens sends some 45 requests an hour instead of 240. A watched job moves its progress bar without a request for each step. The bell hears of a failed schedule or a webhook that was turned off within a second or so, not within a minute (D-278). Migration 0074 adds the triggers for it.
 - **Webhooks no longer keep the database busy when there is nothing to send** (D-274). The sender is woken when a message is written, and otherwise asks once a minute instead of every three seconds. A message usually leaves sooner than before. Migration 0073 adds the triggers for it.
 - **Moving through a heavy live layer costs the database less.** A live tile that its visitor no longer waits for is stopped in PostgreSQL, instead of being drawn to the end. In a test with one visitor who moves on five times, PostgreSQL worked about a third less, and the view at the end was there in 1.3 seconds instead of 2.6 (D-250).
 - **The bundled Hatchet Lite costs less while nothing runs** (D-275). PostgreSQL uses about 30% less processor time for it, and jobs start about as quickly as before. Take the new `deploy/compose/compose.hatchet.yaml`.

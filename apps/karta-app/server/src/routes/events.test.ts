@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { type JobEvent, JobEventHub } from "../jobs/events.js";
+import { NoticeEvents } from "../notices/events.js";
 import { eventRoutes, jobVisibleTo } from "./events.js";
 
 const ADMIN: CurrentUser = {
@@ -109,6 +110,28 @@ describe("GET /api/events (D-145)", () => {
     hub.publish(read);
     expect(await own.until("event: job")).toContain('"routine":false');
     expect(await admin.until("event: job")).toContain('"routine":true');
+  });
+
+  it("names a list of the bell only to those who can ask for it (D-278)", async () => {
+    const hub = new JobEventHub();
+    const background = { get: async () => ({}) as never };
+    const notices = new NoticeEvents({ background });
+    const streams = await Promise.all(
+      [ADMIN, PUBLISHER, EDITOR].map((user) => open(make(user, hub, 60_000, { notices }))),
+    );
+    for (const stream of streams) await stream.until("event: live");
+    notices.receive("webhooks");
+    notices.receive("schedules");
+    notices.receive("schedules");
+    hub.publish({ ...job("last", null), createdBy: ADMIN.id });
+    hub.publish({ ...job("last", null), createdBy: PUBLISHER.id });
+    hub.publish({ ...job("last", null), createdBy: EDITOR.id });
+    const told = [];
+    for (const stream of streams) {
+      const text = await stream.until("event: job");
+      told.push([...text.matchAll(/event: notice\ndata: (.*)/g)].map((match) => match[1]));
+    }
+    expect(told).toEqual([['{"of":"webhooks"}', '{"of":"schedules"}'], ['{"of":"schedules"}'], []]);
   });
 
   it("ends when the server stops, also one opened after that", async () => {

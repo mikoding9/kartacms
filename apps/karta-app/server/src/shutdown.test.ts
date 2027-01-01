@@ -27,7 +27,7 @@ describe("shutDown", () => {
     });
     const app = new Hono<AuthEnv>();
     app.use("*", async (c, next) => {
-      c.set("user", { id: "u", isAdmin: true } as never);
+      c.set("user", { id: "u", role: "admin", isAdmin: true } as never);
       await next();
     });
     app.route("/api", eventRoutes(hub));
