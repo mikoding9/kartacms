@@ -1,9 +1,12 @@
 """Database settings, tool environments and the subprocess runner (no GDAL needed)."""
 
 import sys
+from typing import Any
 
 import pytest
+from psycopg.conninfo import conninfo_to_dict
 
+from karta_worker import db as db_module
 from karta_worker import gdal
 from karta_worker.db import Database, DbConfigError, DbSettings
 from karta_worker.storage import Storage, StorageSettings
@@ -37,6 +40,20 @@ def test_db_settings_fall_back_to_the_app_url() -> None:
 def test_db_settings_refuse_bad_values(env: dict[str, str]) -> None:
     with pytest.raises(DbConfigError):
         DbSettings.from_env(env)
+
+
+def test_a_quick_connection_gives_up_soon(monkeypatch: pytest.MonkeyPatch) -> None:
+    opened: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        db_module.psycopg, "connect", lambda info, **_: opened.append(conninfo_to_dict(info))
+    )
+    db = Database(DbSettings(url=URL + "?connect_timeout=60"))
+    db.connect()
+    db.connect(quick=True)
+    assert [(o["connect_timeout"], o["options"]) for o in opened] == [
+        ("60", "-c statement_timeout=30s"),
+        ("10", "-c statement_timeout=10s"),
+    ]
 
 
 def test_libpq_for_tools_keeps_the_password_off_the_command_line() -> None:

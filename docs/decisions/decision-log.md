@@ -3106,3 +3106,17 @@ Found by running 0.17.0 against Amazon RDS (`db.t4g.micro`, PostgreSQL 18).
 - **Not chosen: Amazon's authorities in the image.** They would be one provider's, and would need updates.
 
 Reason: PostgreSQL from AWS is a common choice, and the guides said that it works.
+
+<a id="d-273"></a>
+**D-273. A database that is slow for a moment does not fail a job that is at work.**
+
+Found on a rented server with 1 GB that swapped heavily: a raster build failed because one look at its job's row reached the statement timeout of 30 seconds.
+
+- **The looks at the job's row while the work goes on may fail:** the check for a cancel, and the progress. On a timeout, a lost connection or too many connections, the worker logs one line, goes on, and asks again 5 seconds later. Progress that could not be written is written then.
+- **For 10 minutes at most.** If the database still doesn't answer, the job fails as before. That is shorter than the 15 minutes after which karta-app asks whether an unchanged job is lost (D-155).
+- **Each look gives up after 10 seconds,** to connect and for the statement, because the work waits for it. `KARTA_DB_STATEMENT_TIMEOUT` counts for everything else.
+- **The start and the end of a job stay strict.** They are not tried again. The end is still one transaction that names the attempt (D-246), so a job that was cancelled, or that a later attempt took over, in those minutes changes nothing in the catalog: its work is thrown away.
+- **Errors that don't pass fail at once,** such as a missing right or table. A wrong password looks like a lost connection, so it takes the 10 minutes.
+- **Not chosen: going on without a limit.** A job would work for hours for a result that nobody can record.
+
+Reason: the work itself was fine, and minutes of it were lost for a question that could wait.
