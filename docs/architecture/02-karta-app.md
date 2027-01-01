@@ -387,7 +387,7 @@ Routes in `src/routes/recipes.ts`, all `experimental` (D-254); the code is in `s
 
 ## Maps (D-067 to D-069)
 
-Routes under `/api` (`src/routes/maps.ts`, `src/maps/service.ts`). Any signed-in user reads the maps they may and changes their own (D-085); a publisher may make their own public (D-170); map keys need an admin.
+Routes under `/api` (`src/routes/maps.ts`, `src/maps/service.ts` and the files it names at its top). Any signed-in user reads the maps they may and changes their own (D-085); a publisher may make their own public (D-170); map keys need an admin.
 
 - `GET /api/maps` lists the maps, most recently changed first, with the layer count and the basemap's name.
 - `POST /api/maps` with `{ title, description?, layerIds? }` creates a map. The slug comes from the title, with `-2`, `-3` added when taken. `layerIds` adds those layers with their default style, visible, at full opacity.

@@ -266,7 +266,7 @@ export function createPermissionService(
   /**
    * The team; locked in a change, so it can't be deleted before the change is
    * stored, and so that a map share being granted waits for the permission, or
-   * the permission for the share (D-168, `lockTeams` in maps/service.ts).
+   * the permission for the share (D-168, `lockTeams` in maps/shares.ts).
    */
   async function team(tx: DbOrTx, id: string, lock = false) {
     if (!UUID.test(id)) return undefined;
