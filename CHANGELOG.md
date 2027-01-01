@@ -21,6 +21,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Karta works with Amazon RDS.** `karta-app` refused its certificate and didn't start (D-272).
 - **The storage address for AWS in `.env.example` and the guide was wrong,** and every upload failed with it. `KARTA_PUBLIC_STORAGE_URL` is `https://s3.<region>.amazonaws.com`, without the bucket. `karta-app` now says so at the start, instead of letting uploads fail (D-271).
+- **A slow database no longer fails a job that is at work** (D-273). When the worker can't check for a cancel or write the progress, it goes on and tries again, for 10 minutes at most.
 
 ## [0.17.0] - 2027-01-01
 

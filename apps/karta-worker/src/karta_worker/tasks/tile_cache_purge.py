@@ -128,7 +128,7 @@ def run(
 ) -> dict[str, Any]:
     """The ``tile_cache_purge`` task: one layer, with the job row ``karta-app`` recorded."""
     db = db or Database.from_env()
-    job = JobRecord(payload.job_id, lambda: db.connect())
+    job = JobRecord(payload.job_id, lambda: db.connect(), quick=lambda: db.connect(quick=True))
     if job.start(run_id) is None:
         log.info("job %s is not queued or running; nothing to do", payload.job_id)
         return {"status": "skipped"}

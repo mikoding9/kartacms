@@ -67,7 +67,7 @@ class JobRun:
         self.run_id = run_id
         self.stop = stop
         self.tmp_root = tmp_root
-        self.job = JobRecord(job_id, lambda: db.connect())
+        self.job = JobRecord(job_id, lambda: db.connect(), quick=lambda: db.connect(quick=True))
         self.deadline = time.monotonic() + max(30.0, timeout - self.margin_seconds)
         self.uploaded: list[str] = []
         """Keys this attempt wrote and nothing points at yet. Added before the upload, so
