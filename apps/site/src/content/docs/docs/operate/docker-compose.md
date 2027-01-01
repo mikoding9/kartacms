@@ -111,12 +111,19 @@ Only Caddy is reachable from outside. The other ports are bound to `127.0.0.1`.
 | Your own PostgreSQL, S3 and Hatchet | `deploy/compose.full.yaml` |
 | Your own web server in place of Caddy | `deploy/compose.worker.yaml:deploy/compose.app.yaml`, and the services you need |
 
-- **PostgreSQL:** needs PostGIS. `scripts/db-setup.sh` makes Karta's databases and roles, once. Then set the three [database addresses](/docs/operate/settings/#database). The smallest managed servers, such as Amazon RDS `db.t4g.micro`, are too slow to hold the data of Karta and of the included Hatchet together. Take a larger one, or keep PostgreSQL on the same machine as Karta.
+- **PostgreSQL:** needs PostGIS. `scripts/db-setup.sh` makes Karta's databases and roles, once. Then set the three [database addresses](/docs/operate/settings/#database). See [which one to choose](#postgresql-here-or-from-a-provider).
 - **S3:** set the [storage settings](/docs/operate/settings/#storage). The bucket must allow your Karta address (CORS). `scripts/storage-setup.sh` can make the bucket and set this. For AWS, `KARTA_STORAGE_ENDPOINT` and `KARTA_PUBLIC_STORAGE_URL` are both `https://s3.REGION.amazonaws.com`, without the bucket's name. You then need only one host name, the one for Karta.
 - **Hatchet:** set its token and addresses.
 - **Your own web server:** it must pass on the `Host` header, and must not limit the size of uploads to the storage.
 
 If your PostgreSQL goes through a pooler in transaction mode, set `KARTA_LISTEN_DATABASE_URL` to an address that reaches it directly.
+
+### PostgreSQL here, or from a provider?
+
+- **One small server:** keep PostgreSQL on it, as `deploy/compose.yaml` and `deploy/compose.external-s3.yaml` do, and run the [backup script](/docs/operate/backup-restore-and-upgrade/) every day. It costs less, and in our test it was faster than the smallest PostgreSQL of Amazon RDS.
+- **Important data, or many users:** a provider's PostgreSQL gives you automatic backups, restoring to a point in time, and a standby if you pay for one. Take more than the smallest size, and preferably keep Hatchet's data somewhere else, for example with Hatchet Cloud.
+
+We tested Karta 0.17.0 on an AWS server with 2 GB of memory and files on S3. With PostgreSQL on that server, our set of checks took under 2 minutes. With the data of Karta and Hatchet on Amazon RDS `db.t4g.micro`, it took 9 minutes, and one map tile answered that the server was busy. We haven't tested larger sizes of RDS, or RDS together with Hatchet Cloud.
 
 ## Storage keys
 
