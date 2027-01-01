@@ -17,7 +17,6 @@ import {
 } from "../activity/shared.tsx";
 import { api } from "../api/client.ts";
 import type { Job, Layer, LayerBuilds } from "../api/types.ts";
-import { layerExportable } from "../exports/formats.ts";
 import { layerMessage } from "../layers/messages.ts";
 import { buildsKey, HistorySection } from "../layers/PublishingTab.tsx";
 import { Card } from "../layers/shared.tsx";
@@ -145,7 +144,7 @@ export function RasterProcessingSection({
   const [cancelError, setCancelError] = useState<string | null>(null);
   const job = builds.data?.activeJob ?? null;
   const building = job !== null && isJobActive(job);
-  const canDownload = layerExportable(layer);
+  const canDownload = layer.canExport;
   const settings = layer.raster?.settings;
   const proposed = layer.raster?.proposed;
   const sizes = layer.build?.sizes;

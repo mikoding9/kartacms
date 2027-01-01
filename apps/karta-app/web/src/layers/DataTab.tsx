@@ -72,7 +72,6 @@ import { createSendQueue, type Target } from "../attachments/sendQueue.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { ExportButton } from "../exports/ExportButton.tsx";
-import { layerExportable } from "../exports/formats.ts";
 import { fieldViews } from "../fields/layerFields.ts";
 import type { EditSession } from "../map/EditableMap.tsx";
 import { drawModes, geometryBBox, geometryFamily } from "../map/editing.ts";
@@ -295,7 +294,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   // The rows that break a field's rule (D-180), for whoever may edit them.
   const [wantsBroken, setWantsBroken] = useState(false);
   const hasRules = useMemo(
-    () => layer.canEdit && layerRules(layer, layer.effectiveFeatureId ?? null).size > 0,
+    () => layer.canEdit && layerRules(layer, layer.effectiveFeatureId).size > 0,
     [layer],
   );
   const broken = hasRules && wantsBroken;
@@ -334,7 +333,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   }, [fieldsVersion, isEditing, reloadRows]);
 
   const first = pages?.[0];
-  const featureId = first ? first.featureId : (layer.effectiveFeatureId ?? null);
+  const featureId = first ? first.featureId : layer.effectiveFeatureId;
   // Stable between renders, so hovering a row does not rebuild the table's cells.
   const columns = useMemo(() => displayAttributes(layer, featureId), [layer, featureId]);
   const fields = useMemo(() => fieldViews(layer), [layer]);
@@ -408,7 +407,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
     selectedItem && selected && String(selectedItem.item.id) === String(selected.id)
       ? selectedItem.item
       : null;
-  const hasFiles = canHaveAttachments(layer) && layer.attachments?.enabled === true;
+  const hasFiles = canHaveAttachments(layer) && layer.attachments.enabled;
   /** The feature with the data its id is of; null where photos and files are off. */
   const targetOf = (id: string | number, data: string | undefined): Target | null =>
     hasFiles && data !== undefined ? { id, data } : null;
@@ -735,7 +734,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
                   </Button>
                 )}
                 <CountRows layerId={layer.id} query={{ rule, bbox, broken }} />
-                {layerExportable(layer) && (
+                {layer.canExport && (
                   <ExportButton
                     layer={layer}
                     filters={applied}

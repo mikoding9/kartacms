@@ -94,8 +94,11 @@ const dem: Layer = makeLayer({
     statistics: { min: 0, max: 3000 },
   },
   build: {
+    id: "b1",
     tileEncoding: "dem",
     encoding: ENCODING,
+    minZoom: 0,
+    maxZoom: 14,
     sizes: { cog: 4 * 1024 ** 2, tiles: 2 * 1024 ** 2 },
   },
 });
@@ -324,6 +327,7 @@ describe("Data raster style editor", () => {
       ],
     },
     isDefault: true,
+    usedBy: 0,
     createdAt: "",
     updatedAt: "",
   };

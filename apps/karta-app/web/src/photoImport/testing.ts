@@ -47,7 +47,9 @@ export const makeImport = ({
   canUndo: false,
   undoUntil: null,
   createdAt: "2026-12-24T10:00:00Z",
+  createdBy: null,
   finishedAt: null,
+  data: "d1",
   ...overrides,
   counts: { ...NONE, ...counts },
 });

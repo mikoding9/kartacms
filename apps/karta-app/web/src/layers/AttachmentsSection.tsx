@@ -29,8 +29,8 @@ export function AttachmentsSection({ layer }: { layer: Layer }) {
   const helpId = useId();
   const privateHelpId = useId();
 
-  const enabled = layer.attachments?.enabled === true;
-  const isPrivate = layer.attachments?.private === true;
+  const enabled = layer.attachments.enabled;
+  const isPrivate = layer.attachments.private;
   const count = summary.data?.count ?? 0;
   const loadsFile = !!schedule.data?.schedule?.url;
   const blocked = !enabled && loadsFile;

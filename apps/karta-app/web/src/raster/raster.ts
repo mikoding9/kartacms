@@ -13,7 +13,7 @@ export const isUploadedRaster = (layer: Pick<Layer, "kind" | "sourceType">) =>
 
 /** The kind the current build used; null when unknown. */
 export function rasterKind(layer: Pick<Layer, "raster">): RasterKind | null {
-  return layer.raster?.settings?.kind ?? null;
+  return layer.raster?.settings.kind ?? null;
 }
 
 /** A data raster: its tiles are encoded values (D-103). */

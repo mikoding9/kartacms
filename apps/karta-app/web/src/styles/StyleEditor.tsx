@@ -611,7 +611,7 @@ export function StyleEditor({
               styleId={saved.id}
               previewLayers={editing.mapLayers}
               fields={fields}
-              popupTitle={layer.popupTitle ?? null}
+              popupTitle={layer.popupTitle}
               onMapReady={setMap}
               onStyleLoad={(assembled) => {
                 const list = (assembled.metadata as Record<string, unknown> | undefined)?.[

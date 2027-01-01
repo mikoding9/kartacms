@@ -269,7 +269,7 @@ export function ChooseZip({
             . Save iPhone photos (HEIC) as JPEG first.
           </li>
           <li>
-            {layer.attachments?.private
+            {layer.attachments.private
               ? "Only signed-in people who can read this layer will see them."
               : layerAudience(layer)}
           </li>

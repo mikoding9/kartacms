@@ -403,7 +403,7 @@ function AccessText({
     <span>
       <Badge tone="amber">Rows</Badge>{" "}
       <span>where {ruleInWords(permission.rowFilter, attributes)}</span>
-      {permission.ruleFits === false && (
+      {!permission.ruleFits && (
         <>
           {" "}
           <RuleMisfitBadge />
@@ -807,7 +807,7 @@ function ViewAs({ layer, teams }: { layer: Layer; teams: TeamJson[] }) {
               tokenSource={source}
               notVisibleTitle={`${team.name} cannot read this layer`}
               fields={fields}
-              popupTitle={layer.popupTitle ?? null}
+              popupTitle={layer.popupTitle}
             />
           </Suspense>
         </div>

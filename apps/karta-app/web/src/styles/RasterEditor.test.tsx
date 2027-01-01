@@ -51,6 +51,7 @@ const STYLE: Style = {
   name: "Default",
   spec: rasterStyle as StyleSpec,
   isDefault: true,
+  usedBy: 0,
   createdAt: "",
   updatedAt: "",
 };

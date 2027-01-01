@@ -126,6 +126,7 @@ describe("Made from (D-253)", () => {
           name: "available-land",
           version: "0.1.0",
           image: null,
+          manifestHash: "",
           params: { technology: "solar" },
           inputs: {
             regions_2: FLOODS.id,
@@ -160,6 +161,7 @@ describe("Made from (D-253)", () => {
           name: "available-land",
           version: "0.1.0",
           image: null,
+          manifestHash: "",
           params: {},
           inputs: { landcover: hidden },
           used: {},

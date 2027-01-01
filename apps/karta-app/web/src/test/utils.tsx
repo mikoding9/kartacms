@@ -149,6 +149,9 @@ export const ADMIN: CurrentUser = {
   role: "admin",
   abilities: ["administer", "manage_layers", "edit_features"],
   teams: [],
+  listsAll: false,
+  mustChangePassword: false,
+  key: null,
 };
 
 /** A Publisher in one team, Field; whether they manage a layer is in the layer's answer. */
@@ -159,6 +162,9 @@ export const PUBLISHER: CurrentUser = {
   role: "publisher",
   abilities: ["manage_layers", "edit_features"],
   teams: [{ id: "t-field", name: "Field" }],
+  listsAll: false,
+  mustChangePassword: false,
+  key: null,
 };
 
 export const EDITOR: CurrentUser = {
@@ -168,6 +174,9 @@ export const EDITOR: CurrentUser = {
   role: "editor",
   abilities: ["edit_features"],
   teams: [{ id: "t-field", name: "Field" }],
+  listsAll: false,
+  mustChangePassword: false,
+  key: null,
 };
 
 export const VIEWER: CurrentUser = {
@@ -177,6 +186,9 @@ export const VIEWER: CurrentUser = {
   role: "viewer",
   abilities: [],
   teams: [{ id: "t-field", name: "Field" }],
+  listsAll: false,
+  mustChangePassword: false,
+  key: null,
 };
 
 /** What the layer's answer says to someone who doesn't manage it (D-169, D-170). */
@@ -204,8 +216,21 @@ export function makeLayer(overrides: Partial<Layer> = {}): Layer {
     currentBuildId: null,
     revision: 3,
     visibility: "private",
+    listed: false,
     keywords: [],
+    contact: null,
+    thumbnailUrl: null,
+    fields: [],
+    popupTitle: null,
+    featureIdColumn: null,
+    timeAttribute: null,
     searchAttributes: [],
+    effectiveFeatureId: null,
+    attachments: { enabled: false, private: false },
+    raster: null,
+    access: null,
+    editBlock: null,
+    hasRowRules: false,
     canExport: true,
     canEdit: false,
     dataSize: null,

@@ -89,11 +89,11 @@ export function basemapLabel(map: MapSummary): string {
 export function sharingLabel(
   map: Pick<MapSummary, "visibility" | "listed" | "activeKeyCount" | "teams">,
   /** The catalogue lists everything public. */
-  listsAll = false,
+  listsAll: boolean,
 ) {
   // What an admin hasn't listed opens by its link alone (D-208).
   if (map.visibility === "public") {
-    return map.listed === false && !listsAll ? "Public · not listed" : "Public";
+    return !map.listed && !listsAll ? "Public · not listed" : "Public";
   }
   const parts: string[] = [];
   const { teams } = map;
@@ -104,7 +104,7 @@ export function sharingLabel(
         : `Shared with ${teams.length} teams`,
     );
   }
-  const count = map.activeKeyCount ?? 0;
+  const count = map.activeKeyCount;
   if (count > 0) parts.push(`${count === 1 ? "1 key" : `${count} keys`}`);
   if (parts.length === 0) return null;
   return teams.length > 0 ? parts.join(" · ") : `Shared · ${parts.join("")}`;
