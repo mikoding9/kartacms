@@ -10,7 +10,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **A preset for one machine with the storage of a provider, such as AWS S3** (D-271): `deploy/compose.external-s3.yaml`.
 
-- `HATCHET_DB_MAX_CONNECTIONS`: the most connections that the bundled Hatchet Lite opens to its database, for a small managed PostgreSQL (D-272).
+- `HATCHET_DB_MAX_CONNECTIONS`: the most connections of each pool of the bundled Hatchet Lite, for a small managed PostgreSQL (D-272).
 
 ### Changed
 

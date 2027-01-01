@@ -3078,7 +3078,7 @@ Found by running 0.17.0 against Amazon RDS (`db.t4g.micro`, PostgreSQL 18).
 
 - **karta-app reads `sslmode=require` as PostgreSQL's own tools and the worker do:** encrypted, without a check of who signed the certificate. node-postgres takes it for `verify-full`. RDS signs its certificates with an authority of its own, so karta-app didn't start with the address that the guides name, while the worker and `db-setup.sh` connected.
 - **`verify-full` still checks the certificate,** and is what to use where a public authority signed it. An installation that relied on `require` for that check has to change the word.
-- **`HATCHET_DB_MAX_CONNECTIONS`** (50, Hatchet's own default). A `db.t4g.micro` allows some 80 connections, Hatchet Lite took 65 of them, and the server took many seconds to answer. With 15 it ran without errors.
+- **`HATCHET_DB_MAX_CONNECTIONS`** (50, Hatchet's own default). A `db.t4g.micro` allows some 80 connections, Hatchet Lite took 65 of them, and the server took many seconds to answer. With 15, which counts for each of Hatchet's pools, it opened some 44 and the server kept up.
 - **Not chosen: Amazon's authorities in the image.** They would be one provider's, and would need updates.
 
 Reason: PostgreSQL from AWS is a common choice, and the guides said that it works.

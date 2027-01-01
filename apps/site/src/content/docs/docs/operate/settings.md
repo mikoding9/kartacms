@@ -76,7 +76,7 @@ See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key
 |---|---|
 | `HATCHET_CLIENT_TOKEN` | The access token. `create-token.sh` fills it in for the included Hatchet Lite, for 5 years |
 | `HATCHET_ALLOW_SIGNUP` | `true` lets people make accounts in the dashboard of the included Hatchet. Off by default |
-| `HATCHET_DB_MAX_CONNECTIONS` | The most connections of the included Hatchet to its database. 50 by default. Use 15 if your PostgreSQL allows fewer than 100 |
+| `HATCHET_DB_MAX_CONNECTIONS` | How many connections to its database the included Hatchet may open in each of its groups. 50 by default. Use 15, which makes about 44 in total, if your PostgreSQL allows fewer than 100 |
 | `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_SERVER_URL`, `HATCHET_CLIENT_TLS_STRATEGY` | Only for a Hatchet elsewhere |
 
 ## Uploads and files

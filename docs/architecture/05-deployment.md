@@ -148,7 +148,7 @@ The same images, with some parts on other machines or from a provider (D-144). S
 
 `sslmode=require` encrypts, and doesn't check who signed the server's certificate, as in PostgreSQL's own tools. `verify-full` checks it, where a public authority signed it. Amazon RDS signs its own, so it takes `require` (D-272).
 
-**A small managed server allows few connections:** an Amazon RDS `db.t4g.micro` some 80. Set `HATCHET_DB_MAX_CONNECTIONS=15` there, or use Hatchet Cloud. With Hatchet's own 50, such a server didn't answer karta-app in time.
+**A small managed server allows few connections:** an Amazon RDS `db.t4g.micro` some 80. Set `HATCHET_DB_MAX_CONNECTIONS=15` there, or use Hatchet Cloud. The number counts for each of Hatchet's pools: with 15 it opens some 44. With Hatchet's own 50, such a server didn't answer karta-app in time.
 
 **Several instances on one PostgreSQL server** (D-209): for each, `scripts/db-setup.sh --instance NAME`, with that instance's `.env`.
 
