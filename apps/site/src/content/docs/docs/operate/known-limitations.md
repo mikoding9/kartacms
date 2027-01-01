@@ -86,5 +86,5 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 - Email that cannot be sent is not tried again.
 - An installation from before 0.9.0 has no `KARTA_SECRETS_KEY` unless you set it. Without it, a webhook, a remote layer with a secret and a schedule with a header are refused. Set it as [Settings](/docs/operate/settings/) says.
 - After a restore, a registered table that you had unlocked for editing can be locked again. Unlock it again.
-- [Memory](/docs/operate/requirements/#memory) was measured on a Mac with limits, not on a rented server. There are no figures for processor use.
+- [Memory](/docs/operate/requirements/#memory) was measured on a Mac with limits and on two small servers at AWS, not with other providers. There are no figures for processor use.
 - Before version 1.0.0, a release can change the API. The changelog says how.

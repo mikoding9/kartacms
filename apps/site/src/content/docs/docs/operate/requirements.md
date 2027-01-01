@@ -21,6 +21,10 @@ What you need before you install Karta. On one machine, Docker is enough: the Co
 
 In the last two rows, PostgreSQL and storage run somewhere else.
 
+**Don't run everything on 1 GB.** We tried it on a rented server, with only the files elsewhere. Karta started and passed our checks, but publishing a large layer took 11 minutes, and processing a large image failed once.
+
+**On a small server, publish your large layers.** Published tiles don't wait for the database, so they stay fast. [How to choose for each layer](/docs/guides/choose-how-a-layer-is-served/).
+
 **Turn swap on.** Swap is disk space that the server uses when its memory is full. Publishing a large layer or processing a large raster needs a lot of memory for a short time. Without swap, those jobs can fail on a small server.
 
 A rented server often has none: `free -h` shows it. To add 2 GB on Ubuntu or Debian, also after a restart:
@@ -33,7 +37,16 @@ sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 ```
 
-We measured this with Karta 0.7.0, two processor cores, a layer of 200,000 polygons and a 100-megapixel image. It was a test on a Mac with memory limits, not on a rented server. Larger data needs more memory. [The full results and the method](https://github.com/mikoding9/kartacms/blob/release/docs/benchmarks.md) are in the repository.
+We tested with two processor cores, a layer of 200,000 polygons and a 100-megapixel image: every row on a Mac with memory limits (Karta 0.7.0), and some setups on rented AWS servers with the files on S3 (Karta 0.17.0). On the AWS server with 2 GB, every job finished:
+
+| Work | 2 GB | 1 GB |
+|---|---|---|
+| Load 200,000 polygons | 18 seconds | 33 seconds to 3 minutes |
+| Publish them | 3 minutes | 11 minutes |
+| Process the image, with visitors | 2 and a half minutes | 12 minutes, and failed once |
+| 95% of published tiles within | 0.08 seconds | 0.21 seconds |
+
+Larger data needs more memory. [The full results and the method](https://github.com/mikoding9/kartacms/blob/release/docs/benchmarks.md) are in the repository.
 
 ## Three services
 
