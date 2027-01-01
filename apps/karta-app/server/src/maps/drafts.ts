@@ -18,19 +18,14 @@ import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
+import { mapToWorkOn } from "./access.js";
 import { translateFilter } from "./arrange.js";
 import { designFor, openTo } from "./closed.js";
 import { readableDesign } from "./design.js";
 import { DRAFTS_CHANNEL, type DraftEvent } from "./draft-events.js";
+import { versionUnreadable } from "./errors.js";
 import type { MapVersionDoc } from "./keep-version.js";
-import {
-  type MapActor,
-  type MapJson,
-  type MapLayerInput,
-  type MapService,
-  mapToWorkOn,
-  versionUnreadable,
-} from "./service.js";
+import type { MapActor, MapJson, MapLayerInput, MapService } from "./types.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

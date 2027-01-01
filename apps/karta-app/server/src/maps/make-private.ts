@@ -37,7 +37,7 @@ export const opensLayerSql = (layerId: string) =>
  * Makes those maps private, each with its own audit entry, in the caller's
  * transaction, which holds the layer's lock: no map can begin to open the layer
  * meanwhile. As when an admin makes a map private (`setVisibility` in
- * service.ts): it opens nothing any more, leaves the catalogue, and someone
+ * visibility.ts): it opens nothing any more, leaves the catalogue, and someone
  * else's stays closed until an admin opens it again (D-208).
  *
  * The maps are locked after the layer, and a change to a map locks them the other

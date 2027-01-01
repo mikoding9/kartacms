@@ -7,7 +7,7 @@ import { and, inArray } from "drizzle-orm";
 import * as schema from "../db/schema.js";
 import type { DbOrTx } from "../jobs/service.js";
 import { readsLayerSql } from "../permissions/managed.js";
-import type { MapLayerJson } from "./service.js";
+import type { MapLayerJson } from "./types.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

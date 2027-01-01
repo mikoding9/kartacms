@@ -1,6 +1,6 @@
 /**
  * Earlier versions of maps (D-217): listed, named and deleted (D-228) by whoever may
- * edit the map, asked again each time. keep-version.ts writes them; the map service
+ * edit the map, asked again each time. keep-version.ts writes them; restore.ts
  * restores one.
  */
 import { and, eq, sql } from "drizzle-orm";
