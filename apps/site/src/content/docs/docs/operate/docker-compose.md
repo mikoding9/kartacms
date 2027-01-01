@@ -111,7 +111,7 @@ Only Caddy is reachable from outside. The other ports are bound to `127.0.0.1`.
 | Your own PostgreSQL, S3 and Hatchet | `deploy/compose.full.yaml` |
 | Your own web server in place of Caddy | `deploy/compose.worker.yaml:deploy/compose.app.yaml`, and the services you need |
 
-- **PostgreSQL:** needs PostGIS. `scripts/db-setup.sh` makes Karta's databases and roles, once. Then set the three [database addresses](/docs/operate/settings/#database).
+- **PostgreSQL:** needs PostGIS. `scripts/db-setup.sh` makes Karta's databases and roles, once. Then set the three [database addresses](/docs/operate/settings/#database). The smallest managed servers, such as Amazon RDS `db.t4g.micro`, are too slow to hold the data of Karta and of the included Hatchet together. Take a larger one, or keep PostgreSQL on the same machine as Karta.
 - **S3:** set the [storage settings](/docs/operate/settings/#storage). The bucket must allow your Karta address (CORS). `scripts/storage-setup.sh` can make the bucket and set this. For AWS, `KARTA_STORAGE_ENDPOINT` and `KARTA_PUBLIC_STORAGE_URL` are both `https://s3.REGION.amazonaws.com`, without the bucket's name. You then need only one host name, the one for Karta.
 - **Hatchet:** set its token and addresses.
 - **Your own web server:** it must pass on the `Host` header, and must not limit the size of uploads to the storage.
