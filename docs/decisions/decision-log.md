@@ -2754,15 +2754,26 @@ Reason: the same tile was compressed again for each visitor, which was most of `
 <a id="d-250"></a>
 **D-250. A live tile that nobody waits for any more is stopped in PostgreSQL. Refines [D-223](#d-223).**
 
-- **What:** when a client closes its request, because the visitor zoomed on or left, `karta-app` cancels the tile's query. Before, only requests still in the queue were dropped, and a running query kept one of the seven connections to its end, or for up to 15 seconds.
-- **Only live tiles.** A cached tile that is being drawn is finished, because it is kept for the next visitor. Totals are shared between visitors. Pages of features and searches still run to their end: only tiles come by the dozen when someone zooms.
-- **It can't hit another request's query.** PostgreSQL cancels whatever a connection runs when the word arrives. So a connection is not given back before the word was withdrawn, or PostgreSQL has passed it on; one that waits for its next query ignores it. A test lets queries end at about the moment they are cancelled, beside visitors who stay.
+- **What:** when a client closes its request, because the visitor zoomed on or left, `karta-app` cancels the tile's query. Before, only requests still in the queue were dropped, and a running query kept its connection and a processor core to its end, or for up to 15 seconds. Requests in the queue leave it as before, without a word to PostgreSQL.
+- **Only live tiles.** Each is drawn for one request. A tile for the cache is finished, because it is kept for the next visitor. Totals are shared between visitors. Pages of features and searches still run to their end: only tiles come by the dozen when someone zooms.
+- **It can't hit another request's query.** PostgreSQL cancels whatever a connection runs when the word arrives. So a connection is not given back before the word was withdrawn, or PostgreSQL has passed it on; one that waits for its next query ignores it. A test lets queries end at about the moment they are cancelled, beside visitors who stay. It fails when the connection is given back at once.
 - **No connection more.** `pg_cancel_backend` goes over the other pool, the one for the panel and sign-in: one statement at a time, for all that have gathered. The driver's own way opens a new connection for each cancel, without TLS.
-- **Not through a pooler.** A pooler makes up the process id, which may be that of another connection. Each new connection is asked once for its id, and is left alone when the two differ. That is one short query for each new connection, none for a tile.
+- **When the cancel fails,** the query runs to its own limit, as before. If it isn't known whether PostgreSQL got the word, the connection is closed instead of used again.
+- **Not through a pooler.** A pooler such as PgBouncer makes up the process id, which may be that of another connection. Each new connection is asked once for its id, and is left alone when the two differ. That is one short query for each new connection, none for a tile. A pooler that passes on the real id and still changes the connection behind it would not be noticed: then a cancel could end another live query, which answers 503.
+- **Through Caddy too,** with HTTP/2 and HTTP/1.1: it closes its own request to `karta-app` when the browser drops one. Another proxy in front must do the same, or the tiles are drawn to the end.
 - **A 503 to a client that has gone counts as 499** in the metrics, so impatient visitors don't set off the alert for server errors.
-- **Measured on a laptop,** 200,704 polygons, live. Ten visitors ask for six tiles at zoom 5 to 8 and move on after 250 ms; four others wait for theirs. The four got 210 tiles in 12 seconds instead of 55 to 61, half of them within 0.2 seconds instead of 0.8 to 0.9, and 95% within 0.3 instead of 1.2 to 2.0. As many connections as before, and none of the four failed.
+- **Measured on a laptop** that did other work too, so before and after took turns with the same tiles. 200,704 polygons, live, PostgreSQL with two processor cores, zoom 5 to 8. A visitor moves on five times, with six tiles each time, and waits for the sixth view.
 
-Reason: a few people who zoom through a heavy layer took all connections with tiles that nobody saw.
+  | | PostgreSQL's processor time | The view that is waited for |
+  |---|---|---|
+  | One visitor, moves on after 200 ms (12 pairs) | 6.9 s, now 4.5 s | 2.6 s, now 1.3 s |
+  | One visitor, moves on after 500 ms (8 pairs) | 10.1 s, now 7.6 s | 2.6 s, now 1.4 s |
+  | Three visitors, move on after 200 ms (8 pairs) | 10.9 s, now 9.1 s | 3.9 s, now 3.0 s |
+
+  These are medians, and every pair was better in both. A tile that nobody drops takes as long as before.
+- **It doesn't make a full server idle.** With ten visitors who never stop moving, PostgreSQL stays at its two cores, because the next tiles take the place of those that were stopped. Four others who wait got 41 and 51 tiles in 12 seconds instead of 25 and 32, half of them within 0.7 to 0.8 seconds instead of 1.2 to 1.5. Heavy layers that many people look at are still better cached or published.
+
+Reason: a few people who zoom through a heavy layer took all connections, and the processor of a small server, with tiles that nobody saw.
 
 <a id="d-252"></a>
 **D-252. An API key that writes may send pictures for a map's page. Partly supersedes [D-172](#d-172).**

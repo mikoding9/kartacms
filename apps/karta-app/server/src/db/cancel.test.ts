@@ -56,3 +56,16 @@ it("says so when it isn't known whether the word still comes", async () => {
   expect(await canceller.settled(client)).toBe(false);
   await expect.poll(() => released).toEqual([expect.any(Error)]);
 });
+
+it("leaves the queries alone when it gets no connection to send the word on", async () => {
+  const { canceller, sent } = sender(Promise.reject(new Error("none free")));
+  const client = connection(1);
+  await canceller.meet(client);
+  canceller.cancel(client);
+  expect(await canceller.settled(client)).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  // And it isn't stuck: the next one is asked for again.
+  canceller.cancel(client);
+  expect(await canceller.settled(client)).toBe(true);
+  expect(sent).toEqual([]);
+});

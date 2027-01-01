@@ -14,7 +14,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Changed
 
-- **Zooming through a heavy live layer no longer holds up everyone else.** A live tile that its visitor no longer waits for is stopped in PostgreSQL, instead of being drawn to the end. In a test with ten impatient visitors, the others got most of their tiles in under 0.3 seconds instead of up to 2 (D-250).
+- **Moving through a heavy live layer costs the database less.** A live tile that its visitor no longer waits for is stopped in PostgreSQL, instead of being drawn to the end. In a test with one visitor who moves on five times, PostgreSQL worked about a third less, and the view at the end was there in 1.3 seconds instead of 2.6 (D-250).
 - The memory figures now include rented servers: 2 GB with swap is enough for everything with the files on S3, and 1 GB is not. See [`docs/benchmarks.md`](docs/benchmarks.md).
 - **`?sslmode=require` in the database addresses no longer checks the server's certificate in `karta-app`** (D-272). It encrypts the connection, as in PostgreSQL's own tools and in the worker. If your provider's certificate comes from a public authority, `sslmode=verify-full` keeps the check.
 
