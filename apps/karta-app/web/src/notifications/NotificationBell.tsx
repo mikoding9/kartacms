@@ -6,9 +6,9 @@
  * jobs (D-176), as a failed download has none; admins also see webhooks Karta turned
  * off (D-177) and background work that stands still (D-185). The list is refetched
  * when the job event stream says a job finished, and when the stream comes back, as it
- * does not replay what it missed. The rest, which no event tells for certain, is asked
- * for every five minutes, when the bell is opened, and when the tab is looked at again
- * (D-276). Without the stream all of it is asked for every minute. The user gets a toast when one of
+ * does not replay what it missed. The rest is asked for when the server says that it may
+ * have changed (D-278), when the bell is opened, and when the tab is looked at again, with
+ * five minutes as a safety net. Without the stream all of it is asked for every minute. The user gets a toast when one of
  * their own jobs ends while they are elsewhere. "Last seen" is kept per user in
  * this browser.
  */
@@ -42,9 +42,6 @@ import { relativeTime } from "./format.ts";
 import { CHECK_MS, refetchSoon, useCheckedSWR } from "./refetch.ts";
 
 const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
-
-/** How long after its job a schedule's run is looked at. */
-const SETTLED_MS = 2_000;
 
 const FINISHED = "succeeded,failed";
 
@@ -324,9 +321,11 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
   });
   const schedules = useCheckedSWR<{ failures: ScheduleFailure[] }>(
     hasJobs ? SCHEDULE_FAILURES_KEY : null,
+    "schedules",
   );
   const webhooks = useCheckedSWR<{ webhooks: Webhook[] }>(
     can(user, "administer") ? WEBHOOKS_KEY : null,
+    "webhooks",
   );
 
   const background = useBackgroundStatus();
@@ -339,10 +338,6 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
     if (event.routine && (event.type === "attachment_process" || isPhotoImport(event.type))) return;
     // For a routine job too: a retry that went well takes its failure off the list.
     refetchSoon(mutate, listKey);
-    // The schedule's run is settled a moment after its job.
-    if (hasJobs && event.type !== "export") {
-      refetchSoon(mutate, SCHEDULE_FAILURES_KEY, SETTLED_MS);
-    }
     if (event.routine) return;
     if (event.createdBy !== user.id || toasted.has(event.id)) return;
     toasted.add(event.id);

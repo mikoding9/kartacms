@@ -3178,3 +3178,14 @@ Reason: each open tab asked four times a minute while nothing happened, and a ru
 - **Fields that the server always sends are no longer optional in the panel,** and the code for their absence is gone. [D-270](#d-270) said so, but 13 fields of a layer and 5 of a map were left.
 
 Reason: some 600 lines repeated by hand what the server says of itself, and nothing noticed when the two differed.
+
+<a id="d-278"></a>
+**D-278. The server tells the bell when to ask again for what no job tells. Changes [D-276](#d-276).**
+
+- **A third event on the stream: `event: notice`,** with the name of a list: `schedules`, `webhooks` or `background`. The panel then asks for that list as usual.
+- **It says nothing of what changed,** so the stream needs no check of its own for each message: the list's route checks who may see what, as before. Admins hear all three, other people who manage layers hear `schedules`, and nobody else hears any. D-276 left these events out because of such a check.
+- **Triggers tell of schedules and webhooks** (migration 0074, channel `karta_notices`): when a run failed or its failure no longer counts, and when a webhook was turned off after failing, is on again or is gone. They are heard on the connection of the job events.
+- **Background work that died can't announce it.** Each replica with the role `api` therefore looks once a minute, for all its open panels together, and only while an admin has one open. It tells them when the work stops and when it is back.
+- **The timer of 5 minutes stays as a safety net,** and a minute without the stream. Two others are gone: asking for schedules 2 seconds after each job, and every minute while the work stands still.
+
+Reason: these notices could come up to 5 minutes late, and a tab asked for them 36 times an hour all the same.

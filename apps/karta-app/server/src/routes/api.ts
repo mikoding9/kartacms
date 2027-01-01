@@ -40,6 +40,7 @@ import { featureBodyLimit, generalBodyLimit } from "../net/body-limit.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
 import { type RateLimits, rateLimited } from "../net/rate-limit.js";
 import { limitGuessing } from "../net/sign-in-limit.js";
+import type { NoticeSource } from "../notices/events.js";
 import { API_GROUP, groupDocument } from "../openapi/groups.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { RecipeService } from "../recipes/service.js";
@@ -111,6 +112,8 @@ export interface ApiDeps {
   jobs: JobService;
   /** Job changes for `GET /api/events` (D-145); without it the stream sends only pings. */
   events?: JobEventSource | undefined;
+  /** What the bell should ask for again, on the same stream (D-278). */
+  notices?: NoticeSource | undefined;
   tokens: TileTokenService;
   styles: StyleService;
   spriteSets: SpriteSetService;
@@ -380,6 +383,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
     eventRoutes(deps.events, {
       personNow: personResolver(deps.resolveUser, deps.apiKeys),
       managedOf: deps.permissions?.managedOf,
+      notices: deps.notices,
     }),
   );
   api.route("/", userRoutes(deps.users, deps.personData));

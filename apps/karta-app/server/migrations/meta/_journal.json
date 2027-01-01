@@ -512,6 +512,13 @@
       "when": 1798813389821,
       "tag": "0073_webhook_wake",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798822314550,
+      "tag": "0074_notices_wake",
+      "breakpoints": true
     }
   ]
 }

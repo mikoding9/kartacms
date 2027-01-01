@@ -1,15 +1,15 @@
 /**
  * When the panel asks the server again (D-276): soon after an event, once for all who
- * show the same, and on a slow timer for what no event tells.
+ * show the same, and on a slow timer in case one was lost.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import useSWR, { type ScopedMutator, type SWRResponse, useSWRConfig } from "swr";
 import type { ApiError } from "../api/client.ts";
-import { useJobEventsLive } from "./events.ts";
+import { type NoticeKind, useJobEventsLive, useNotice } from "./events.ts";
 
 /** How long job events are gathered before one refetch. */
 export const EVENT_REFETCH_MS = 500;
-/** The timer while job events reach the tab: a safety net, and for what they don't tell. */
+/** The timer while events reach the tab: a safety net. */
 export const SAFETY_POLL_MS = 5 * 60_000;
 /** The timer without them. */
 export const CHECK_MS = 60_000;
@@ -18,7 +18,7 @@ export const CHECK_MS = 60_000;
 const waiting = new WeakMap<ScopedMutator, Set<string>>();
 
 /** Asks for `key` again in a moment: many events, and many who show it, make one request. */
-export function refetchSoon(mutate: ScopedMutator, key: string, delay = EVENT_REFETCH_MS): void {
+export function refetchSoon(mutate: ScopedMutator, key: string): void {
   const keys = waiting.get(mutate) ?? new Set();
   waiting.set(mutate, keys);
   if (keys.has(key)) return;
@@ -27,37 +27,37 @@ export function refetchSoon(mutate: ScopedMutator, key: string, delay = EVENT_RE
     keys.delete(key);
     // Fails only when the cache itself is gone, and everyone who showed the key with it.
     mutate(key).catch(() => {});
-  }, delay);
+  }, EVENT_REFETCH_MS);
 }
 
 /** When each checked key was last answered, by SWR cache. */
 const answered = new WeakMap<ScopedMutator, Map<string, number>>();
 
 /**
- * useSWR for what events tell only in part, or not at all. It asks every minute without
- * job events, as it always did, and every five minutes with them. `refreshIfOld` asks
- * again unless the last answer is less than a minute old: for when somebody looks. That
- * is also done when the stream comes back, as no timer runs in a hidden tab.
- * `watched`: an answer that somebody waits to see change is asked for every minute.
+ * useSWR for the bell's lists that no job tells of. The server says when one may have
+ * changed (D-278); a timer of five minutes is the safety net, and of a minute without the
+ * stream. `refreshIfOld` asks again unless the last answer is less than a minute old: for
+ * when somebody looks. That is also done when the stream comes back, as no timer runs in
+ * a hidden tab.
  */
 export function useCheckedSWR<T>(
   key: string | null,
-  { dedupingInterval, watched }: { dedupingInterval?: number; watched?: (data: T) => boolean } = {},
+  kind: NoticeKind,
+  { dedupingInterval }: { dedupingInterval?: number } = {},
 ): SWRResponse<T, ApiError> & { refreshIfOld: () => void } {
   const { mutate } = useSWRConfig();
   const live = useJobEventsLive();
-  const [hurry, setHurry] = useState(false);
   const result = useSWR<T, ApiError>(key, {
-    refreshInterval: live && !hurry ? SAFETY_POLL_MS : CHECK_MS,
+    refreshInterval: live ? SAFETY_POLL_MS : CHECK_MS,
     ...(dedupingInterval === undefined ? {} : { dedupingInterval }),
     onSuccess: (_data, answeredKey) => {
       const times = answered.get(mutate) ?? new Map<string, number>();
       answered.set(mutate, times.set(answeredKey, Date.now()));
     },
   });
-  const { data } = result;
-  const wanted = data !== undefined && watched?.(data) === true;
-  useEffect(() => setHurry(wanted), [wanted]);
+  useNotice(kind, () => {
+    if (key !== null) refetchSoon(mutate, key);
+  });
   const refreshIfOld = () => {
     const at = key === null ? undefined : answered.get(mutate)?.get(key);
     // Without an answer yet, one is on its way, or SWR tries again by itself.
@@ -69,7 +69,9 @@ export function useCheckedSWR<T>(
     if (live) latest.current();
   }, [live]);
   return {
-    data,
+    get data() {
+      return result.data;
+    },
     get error() {
       return result.error;
     },

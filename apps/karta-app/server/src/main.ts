@@ -51,6 +51,7 @@ import { clientAddress } from "./net/client-address.js";
 import { createRateLimits, fixedWindowLimiter } from "./net/rate-limit.js";
 import { createDownloader, createProxyFetcher, createSafeFetcher } from "./net/safe-fetch.js";
 import { createSafePoster } from "./net/safe-post.js";
+import { NOTICES_CHANNEL, NoticeEvents } from "./notices/events.js";
 import { createPermissionService } from "./permissions/service.js";
 import { errorForLog, reason, reasons } from "./reason.js";
 import { createRecipeService } from "./recipes/service.js";
@@ -166,15 +167,19 @@ async function main(): Promise<void> {
   // Job changes: for the panel's event stream (D-145), and for the background work,
   // which goes on when a schedule's job has ended.
   // The same connection hears of changes to map drafts, for their previews (D-207), and
-  // of webhook messages to send (D-274), on the replicas that send them.
+  // of webhook messages to send (D-274), on the replicas that send them, and of news for
+  // the bell that no job tells (D-278).
   const stopping = new AbortController();
   const draftEvents = new DraftEvents(stopping.signal);
+  const backgroundStatus = createBackgroundStatusService(db);
+  const notices = new NoticeEvents({ background: backgroundStatus });
   let wakeWebhooks = () => {};
   const jobEvents = new JobEventHub({
     listenUrl: role.api || role.background ? config.listenDatabaseUrl : undefined,
     also: {
       [DRAFTS_CHANNEL]: (payload) => draftEvents.receive(payload),
       [WEBHOOKS_CHANNEL]: () => wakeWebhooks(),
+      [NOTICES_CHANNEL]: (payload) => notices.receive(payload),
     },
     onReconnect: () => {
       draftEvents.missed();
@@ -359,12 +364,13 @@ async function main(): Promise<void> {
         recipes,
         wake: () => background?.wake(),
       }),
-      background: createBackgroundStatusService(db),
+      background: backgroundStatus,
       fields: createFieldChangeService(db, { dataSchema: config.dataSchema, jobs }),
       tableEditing: createTableEditingService(db, { dataSchema: config.dataSchema }),
       uploads,
       jobs,
       events: jobEvents,
+      notices,
       tokens,
       styles: createStyleService(db, { pubBaseUrl, dataSchema: config.dataSchema }),
       spriteSets: createSpriteSetService(db, storage, jobs, { pubBaseUrl }),

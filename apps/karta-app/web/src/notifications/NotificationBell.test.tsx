@@ -439,6 +439,43 @@ describe("NotificationBell (D-145)", () => {
     vi.restoreAllMocks();
   });
 
+  it("asks again for the list that the server names, and for no other (D-278)", async () => {
+    let failures: unknown[] = [];
+    const { calls } = stubFetch({
+      "GET /api/me": { body: { user: ADMIN } },
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+      "GET /api/schedules/failures": () => ({ body: { failures } }),
+      "GET /api/webhooks": { body: { webhooks: [] } },
+      "GET /api/background": { body: RUNNING },
+    });
+    renderBell("/layers");
+    await screen.findByRole("button", { name: "Notifications" });
+    act(() => FakeEventSource.latest().open());
+    const asked = () =>
+      ["/api/schedules/failures", "/api/webhooks", "/api/background"].map(
+        (path) => calls.filter((call) => call.path === path).length,
+      );
+    await vi.waitFor(() => expect(asked()).toEqual([1, 1, 1]));
+    failures = [
+      {
+        layer: { id: "l1", slug: "roads", title: "Roads" },
+        endedAt: new Date(Date.now() + 1000).toISOString(),
+        error: "The file could not be downloaded.",
+        failures: 1,
+        stopped: false,
+        jobId: null,
+      },
+    ];
+    act(() => FakeEventSource.latest().emit("notice", { of: "schedules" }));
+    await screen.findByRole("button", { name: "Notifications, 1 unread" });
+    expect(asked()).toEqual([2, 1, 1]);
+    act(() => FakeEventSource.latest().emit("notice", { of: "background" }));
+    await vi.waitFor(() => expect(asked()).toEqual([2, 1, 2]));
+    act(() => FakeEventSource.latest().emit("notice", { of: "something new" }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    expect(asked()).toEqual([2, 1, 2]);
+  });
+
   it("does not toast a job whose page is open", async () => {
     stubFetch({
       "GET /api/me": { body: { user: ADMIN } },

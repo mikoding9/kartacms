@@ -34,6 +34,9 @@ type Listener = (event: JobEvent, onlyProgress: boolean) => void;
 
 const listeners = new Set<Listener>();
 const connectionListeners = new Set<() => void>();
+/** What of the bell's lists, besides jobs, may have changed (D-278). */
+export type NoticeKind = "schedules" | "webhooks" | "background";
+const noticeListeners = new Set<(kind: NoticeKind) => void>();
 let source: EventSource | null = null;
 /** 0 while job changes don't reach us; else a new number each time some may have been missed. */
 let live = 0;
@@ -126,6 +129,11 @@ function open() {
     const onlyProgress = note(event);
     for (const listener of [...listeners]) listener(event, onlyProgress);
   });
+  next.addEventListener("notice", (message) => {
+    heard();
+    const told = parse((message as MessageEvent<string>).data) as { of?: NoticeKind } | undefined;
+    if (told?.of) for (const listener of [...noticeListeners]) listener(told.of);
+  });
   next.onerror = () => {
     clearTimeout(silenceTimer);
     setLive(false);
@@ -187,6 +195,21 @@ export function useJobEvents(onEvent: Listener, enabled = true): void {
       if (listeners.size === 0) close();
     };
   }, [enabled]);
+}
+
+/** Calls `onNotice` when the server says that this list may have changed (D-278). Opens no stream itself. */
+export function useNotice(kind: NoticeKind, onNotice: () => void): void {
+  const latest = useRef(onNotice);
+  latest.current = onNotice;
+  useEffect(() => {
+    const listener = (told: NoticeKind) => {
+      if (told === kind) latest.current();
+    };
+    noticeListeners.add(listener);
+    return () => {
+      noticeListeners.delete(listener);
+    };
+  }, [kind]);
 }
 
 function subscribeConnection(listener: () => void) {
