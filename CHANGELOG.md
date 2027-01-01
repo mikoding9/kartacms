@@ -10,8 +10,15 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **A preset for one machine with the storage of a provider, such as AWS S3** (D-271): `deploy/compose.external-s3.yaml`.
 
+- `HATCHET_DB_MAX_CONNECTIONS`: the most connections that the bundled Hatchet Lite opens to its database, for a small managed PostgreSQL (D-272).
+
+### Changed
+
+- **`?sslmode=require` in the database addresses no longer checks the server's certificate in `karta-app`** (D-272). It encrypts the connection, as in PostgreSQL's own tools and in the worker. If your provider's certificate comes from a public authority, `sslmode=verify-full` keeps the check.
+
 ### Fixed
 
+- **Karta works with Amazon RDS.** `karta-app` refused its certificate and didn't start (D-272).
 - **The storage address for AWS in `.env.example` and the guide was wrong,** and every upload failed with it. `KARTA_PUBLIC_STORAGE_URL` is `https://s3.<region>.amazonaws.com`, without the bucket. `karta-app` now says so at the start, instead of letting uploads fail (D-271).
 
 ## [0.17.0] - 2027-01-01

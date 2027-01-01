@@ -3070,3 +3070,15 @@ Found by installing 0.17.0 on a small AWS server with S3, with the public guide.
 - **The policies in `deploy/storage/`** work on AWS as they are, as managed policies. As an inline policy, karta-app's nearly fills the limit of 2,048 characters.
 
 Reason: a small server with S3 is the first thing that people on AWS will try.
+
+<a id="d-272"></a>
+**D-272. `sslmode=require` means the same in karta-app as elsewhere, and Hatchet's connections can be limited.**
+
+Found by running 0.17.0 against Amazon RDS (`db.t4g.micro`, PostgreSQL 18).
+
+- **karta-app reads `sslmode=require` as PostgreSQL's own tools and the worker do:** encrypted, without a check of who signed the certificate. node-postgres takes it for `verify-full`. RDS signs its certificates with an authority of its own, so karta-app didn't start with the address that the guides name, while the worker and `db-setup.sh` connected.
+- **`verify-full` still checks the certificate,** and is what to use where a public authority signed it. An installation that relied on `require` for that check has to change the word.
+- **`HATCHET_DB_MAX_CONNECTIONS`** (50, Hatchet's own default). A `db.t4g.micro` allows some 80 connections, Hatchet Lite took 65 of them, and the server took many seconds to answer. With 15 it ran without errors.
+- **Not chosen: Amazon's authorities in the image.** They would be one provider's, and would need updates.
+
+Reason: PostgreSQL from AWS is a common choice, and the guides said that it works.

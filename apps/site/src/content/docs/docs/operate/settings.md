@@ -54,7 +54,7 @@ Leave these out to use the included PostgreSQL.
 | `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS` | How long a query for a visitor may take, for tiles, features and search, and how long it may wait for its turn, 1 to 300 seconds. 15 by default |
 | `KARTA_TOTALS_TIMEOUT_SECONDS` | How long a number or a chart on a map's page may take to work out, 1 to 60 seconds. 3 by default |
 
-Add `?sslmode=require` for a managed server. One address in `KARTA_DATABASE_URL` is enough if its role may create Karta's schemas.
+Add `?sslmode=require` for a managed server, such as Amazon RDS. It encrypts the connection, and doesn't check the server's certificate. `sslmode=verify-full` checks it too, if a public authority signed it. One address in `KARTA_DATABASE_URL` is enough if its role may create Karta's schemas.
 
 ## Storage
 
@@ -76,6 +76,7 @@ See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key
 |---|---|
 | `HATCHET_CLIENT_TOKEN` | The access token. `create-token.sh` fills it in for the included Hatchet Lite, for 5 years |
 | `HATCHET_ALLOW_SIGNUP` | `true` lets people make accounts in the dashboard of the included Hatchet. Off by default |
+| `HATCHET_DB_MAX_CONNECTIONS` | The most connections of the included Hatchet to its database. 50 by default. Use 15 if your PostgreSQL allows fewer than 100 |
 | `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_SERVER_URL`, `HATCHET_CLIENT_TLS_STRATEGY` | Only for a Hatchet elsewhere |
 
 ## Uploads and files

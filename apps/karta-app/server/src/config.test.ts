@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import pg from "pg";
 import { describe, expect, it } from "vitest";
 import { loadConfig, redactSmtpUrl } from "./config.js";
 
@@ -193,6 +194,23 @@ describe("loadConfig", () => {
   it("refuses a missing public storage URL", () => {
     const { KARTA_PUBLIC_STORAGE_URL: _, ...rest } = base;
     expect(() => loadConfig(rest)).toThrow(/KARTA_PUBLIC_STORAGE_URL/);
+  });
+
+  it("reads sslmode=require as PostgreSQL's tools do, and leaves the rest alone (D-272)", () => {
+    const at = (query: string) =>
+      loadConfig({
+        ...base,
+        KARTA_DATABASE_URL: `postgresql://a:b%40c@db.example:5432/karta${query}`,
+      }).databaseUrl;
+    const ssl = (query: string) => new pg.Client({ connectionString: at(query) }).ssl;
+    expect(ssl("?sslmode=require")).toEqual({ rejectUnauthorized: false });
+    expect(ssl("?sslmode=verify-full")).toEqual({});
+    expect(ssl("?sslmode=no-verify")).toEqual({ rejectUnauthorized: false });
+    expect(ssl("")).toBe(false);
+    expect(at("?sslmode=require&uselibpqcompat=true")).toMatch(
+      /\?sslmode=require&uselibpqcompat=true$/,
+    );
+    expect(at("?sslmode=require")).toContain("a:b%40c@db.example:5432/karta?");
   });
 
   it("refuses a public storage URL with the bucket in the host, as AWS shows it (D-271)", () => {

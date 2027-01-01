@@ -246,9 +246,25 @@ export interface HatchetSettings {
   apiUrl: string | undefined;
 }
 
-const postgresUrl = z.string().refine((v) => /^postgres(ql)?:\/\//.test(v) && URL.canParse(v), {
-  message: "must be a postgres:// or postgresql:// URL",
-});
+/**
+ * `sslmode=require` as PostgreSQL's own tools and the worker read it: encrypted, without a
+ * check of who signed the certificate. node-postgres takes it for `verify-full`, which
+ * refuses providers that sign their own, such as Amazon RDS (D-272).
+ */
+function standardSslMode(url: string): string {
+  const query = new URL(url).searchParams;
+  return query.get("sslmode") === "require" && !query.has("uselibpqcompat")
+    ? `${url}&uselibpqcompat=true`
+    : url;
+}
+
+const postgresUrl = z
+  .string()
+  .refine((v) => /^postgres(ql)?:\/\//.test(v) && URL.canParse(v), {
+    message: "must be a postgres:// or postgresql:// URL",
+    abort: true,
+  })
+  .transform(standardSslMode);
 
 const httpUrl = z
   .string()

@@ -146,6 +146,10 @@ The same images, with some parts on other machines or from a provider (D-144). S
 - kartaCMS's roles and databases, as the bundled image makes them: `KARTA_DB_ADMIN_URL=postgresql://admin:…@host:5432/postgres?sslmode=require scripts/db-setup.sh` runs `deploy/postgres/setup.sql` with the passwords from `.env`, as a role that may create roles and databases (the provider's admin). It changes nothing that exists, so it can run again. `--no-hatchet` leaves out Hatchet Lite's database. Then set the three URLs (and `HATCHET_DATABASE_URL`), with `?sslmode=require` for a managed server; or
 - one URL in `KARTA_DATABASE_URL` alone, whose role may create the `karta` and `karta_data` schemas (D-050).
 
+`sslmode=require` encrypts, and doesn't check who signed the server's certificate, as in PostgreSQL's own tools. `verify-full` checks it, where a public authority signed it. Amazon RDS signs its own, so it takes `require` (D-272).
+
+**A small managed server allows few connections:** an Amazon RDS `db.t4g.micro` some 80. Set `HATCHET_DB_MAX_CONNECTIONS=15` there, or use Hatchet Cloud. With Hatchet's own 50, such a server didn't answer karta-app in time.
+
 **Several instances on one PostgreSQL server** (D-209): for each, `scripts/db-setup.sh --instance NAME`, with that instance's `.env`.
 
 - It makes the database `NAME` and the logins `NAME_owner`, `NAME_app` and `NAME_worker`. Set the three URLs to them. `karta_app` and `karta_worker` become groups that hold the rights and can't log in.
