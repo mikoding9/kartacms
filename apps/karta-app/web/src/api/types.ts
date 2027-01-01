@@ -1,4 +1,8 @@
-/** Shapes of the /api responses the admin panel uses (see apps/karta-app/server/src). */
+/**
+ * Shapes of the /api requests and responses the admin panel uses. What the server's OpenAPI
+ * document names comes from it (D-277), narrowed here where the document leaves something
+ * open. By hand are request bodies, and answers that the document doesn't name.
+ */
 
 import type { RasterSettings } from "@karta/job-types";
 import type { FieldRules } from "@karta/job-types/form-rules";
@@ -6,172 +10,55 @@ import type { LayerInteraction, MapDesign } from "@karta/job-types/map-page";
 import type { Below } from "@karta/job-types/map-scene";
 import type { RowRule } from "@karta/job-types/row-rule";
 import type { CatalogueItem } from "../explore/api.ts";
+import type * as Api from "../generated/api.ts";
 
 export type { RasterSettings };
 
+/**
+ * An answer of the API with some fields said more exactly than the document does. Each must
+ * be in the document, so a field that is gone or renamed is an error here.
+ */
+export type Narrowed<T, N extends { [K in keyof N]: K extends keyof T ? unknown : never }> = Omit<
+  T,
+  keyof N
+> &
+  N;
+
 /** What a person may do: one of four fixed roles (D-165). */
-export type UserRole = "admin" | "publisher" | "editor" | "viewer";
+export type UserRole = Api.Me["role"];
 
 /** What a role allows (D-165). Ask with `can()` (auth/can.ts), never by the role's name. */
-export type Ability = "administer" | "edit_features" | "manage_layers";
+export type Ability = Api.Me["abilities"][number];
 
 /** A team by name: which layers and maps its members work with (D-165). */
-export interface TeamRef {
-  id: string;
-  name: string;
-}
+export type TeamRef = Api.Me["teams"][number];
 
 /** GET /api/me */
-export interface CurrentUser {
-  id: string;
-  email: string;
-  name: string;
-  role: UserRole;
-  abilities: Ability[];
-  /** The catalogue lists everything public, whatever `listed` says (D-208). */
-  listsAll?: boolean;
-  /** By name; empty for someone in no team. */
-  teams: TeamRef[];
-  /** Their password is temporary (D-259): the panel shows only the page to choose their own. */
-  mustChangePassword?: boolean;
-}
+export type CurrentUser = Api.Me;
 
-export interface LayerAttribute {
-  name: string;
-  type: string;
-}
+export type LayerAttribute = Api.Layer["attributes"][number];
 
 /** How numbers and dates are shown (D-158); only the keys that suit the attribute's type apply. */
-export interface FieldFormat {
-  /** Numbers: 0 to 10 digits after the decimal point. */
-  decimals?: number;
-  thousands?: boolean;
-  prefix?: string;
-  suffix?: string;
-  date?: "short" | "medium" | "long" | "iso";
-}
+export type FieldFormat = NonNullable<LayerField["format"]>;
 
 /** One attribute's presentation (D-158). Absent keys mean the default. */
-export interface LayerField {
-  name: string;
-  label?: string;
-  description?: string;
-  /** False: left out of popups. It is still in tiles, the API and exports. */
-  popup?: boolean;
-  format?: FieldFormat;
-  /** An http(s) address as a link, an https one as an image (D-159), or text as Markdown (D-189). */
-  display?: "link" | "image" | "markdown";
-  /** For a link or an image: the address, with `{value}` where the value goes (D-188). */
-  template?: string;
-  /**
-   * What the field asks of an edit (D-180). Whoever only reads the layer gets just
-   * the choices that have a label.
-   */
-  rules?: FieldRules;
-}
+export type LayerField = Narrowed<Api.LayerField, { rules?: FieldRules }>;
 
-export type LayerMode = "live" | "cached" | "published";
+export type LayerMode = Api.Layer["mode"];
 
-export interface Layer {
-  id: string;
-  slug: string;
-  kind: "vector" | "raster";
-  sourceType: "postgis_table" | "upload" | "remote";
-  /** With the three below, null for whoever doesn't manage the layer, and for one without a table (D-220). */
-  sourceSchema: string | null;
-  sourceTable: string | null;
-  geometryColumn: string | null;
-  geometryType: string | null;
-  srid: number | null;
-  primaryKey: string | null;
-  attributes: LayerAttribute[];
-  /** How attributes are shown, in display order; may name an attribute that is gone (D-158). */
-  fields?: LayerField[];
-  /** The attribute whose value heads a feature's popup; null: the layer's title. */
-  popupTitle?: string | null;
-  mode: LayerMode;
-  /** How long a cached tile is served before it is drawn again, 60 s to 30 days (D-074). */
-  cacheMaxAgeSeconds: number | null;
-  /** The build a published layer serves; null unless published (D-078). */
-  currentBuildId: string | null;
-  revision: number;
-  visibility: "public" | "private";
-  /** Public, it is in the catalogue and open to search engines (D-208). */
-  listed?: boolean;
-  title: string;
-  description: string | null;
-  attribution: string | null;
-  licence: string | null;
-  /** Catalogue keywords (D-122). */
-  keywords: string[];
-  /** Who to ask about the data, free text (D-122). */
-  contact?: string | null;
-  /** "/pub/thumbnails/<id>", only while the layer is public; else null (D-123). */
-  thumbnailUrl?: string | null;
-  /** [west, south, east, north] in WGS84. */
-  extent: [number, number, number, number] | null;
-  minZoom: number;
-  maxZoom: number;
-  defaultStyleId: string | null;
-  /** The upload the layer's data was loaded from; null for registered tables. */
-  uploadId: string | null;
-  /**
-   * For non-admins, how their teams read the layer: whole, or only rows matching a
-   * row rule (D-083, D-166). Null or absent for admins, who read everything.
-   */
-  access?: "whole" | "rows" | null;
-  /**
-   * Whether the caller may export the layer (D-099).
-   */
-  canExport: boolean;
-  /** The admin's choice of feature id for OGC API Features; null: the primary key (D-089). */
-  featureIdColumn?: string | null;
-  /** The attribute `datetime` filters on; null: none (D-088). */
-  timeAttribute?: string | null;
-  /** Text attributes the shared map viewer searches; empty: not searched (D-134). */
-  searchAttributes: string[];
-  /** The column features are identified by, or null when none is usable. */
-  effectiveFeatureId?: string | null;
-  /** Whether features can have photos and PDFs, and only for people who read the layer (D-186). */
-  attachments?: { enabled: boolean; private: boolean };
-  /**
-   * Whether the caller may edit the layer's features now (D-125): an admin, or an Editor or
-   * Publisher in a team with `write`, and `editBlock` is null.
-   */
-  canEdit: boolean;
-  /** Whether the caller may manage it (D-169): an admin, or a Publisher in a team with `manage`. */
-  canManage: boolean;
-  /** Whether the caller may make it public, or private again (D-170). */
-  canMakePublic: boolean;
-  /** Whether the caller may download the file it was uploaded as (D-101, D-169). */
-  canDownloadOriginal: boolean;
-  /** The teams with `manage`: all of them for admins, for others only their own. */
-  managedBy: TeamRef[];
-  /**
-   * The table's size as PostgreSQL last estimated it; null where there is no table or
-   * nothing is known.
-   */
-  dataSize: { features: number; bytes: number } | null;
-  /** It is made from other layers (D-253). */
-  hasRecipe: boolean;
-  /** A team has a row rule on it; only said to who manages the layer. */
-  hasRowRules?: boolean;
-  /** Why the layer cannot be edited now, for anyone; null when it can (D-125). */
-  editBlock?: EditBlock | null;
-  /** What an edit may do (D-192); null while `editBlock` is set. Says nothing of the caller: `canEdit` does. */
-  editing: LayerEditing | null;
-  /**
-   * A remote layer's source (D-091). Admins get every field; others only
-   * `protocol` and `proxy`. Never the secret itself (D-093).
-   */
-  remote?: RemoteSource | null;
-  /** An uploaded raster's inspection and settings (D-103); absent for other layers. */
-  raster?: RasterInfo | null;
-  /** An uploaded raster's current build: how its tiles are encoded, and file sizes (D-102). */
-  build?: RasterBuildInfo | null;
-  createdAt: string;
-  updatedAt: string;
-}
+export type Layer = Narrowed<
+  Api.Layer,
+  {
+    /** How attributes are shown, in display order; may name an attribute that is gone (D-158). */
+    fields: LayerField[];
+    /** [west, south, east, north] in WGS84. */
+    extent: [number, number, number, number] | null;
+    /** An uploaded raster's inspection and settings (D-103); null for other layers. */
+    raster: RasterInfo | null;
+    /** A remote layer's source (D-091); absent for other layers. */
+    remote?: RemoteSource;
+  }
+>;
 
 /** One band of an inspected raster (`layers.raster.inspection.bands`). */
 export interface RasterBand {
@@ -212,59 +99,21 @@ export interface RasterInfo {
 }
 
 /** A data raster's value encoding: value = (R·65536 + G·256 + B) · scale + offset; code 0 is nodata. */
-export interface DemEncoding {
-  scale: number;
-  offset: number;
-}
+export type DemEncoding = NonNullable<RasterBuildInfo["encoding"]>;
 
 /** `layer.build` of an uploaded raster. */
-export interface RasterBuildInfo {
-  tileEncoding: "image" | "dem";
-  /** Only for `dem`. */
-  encoding: DemEncoding | null;
-  /** Bytes; null when not known. */
-  sizes: { cog: number | null; tiles: number | null };
-}
+export type RasterBuildInfo = NonNullable<Api.Layer["build"]>;
 
-export type RemoteProtocol = "xyz" | "wms" | "vector_xyz" | "tilejson" | "pmtiles";
+export type RemoteProtocol = Api.RemoteSource["protocol"];
 
 /** A header or query rule of the proxy. A query rule without a value removes the parameter. */
-export interface RemoteRule {
-  name: string;
-  value?: string;
-}
+export type RemoteRule = Api.RemoteSource["headerRules"][number];
 
 /** `remote_sources.options` (contract "Shared names"), all optional. */
-export interface RemoteOptions {
-  tileSize?: 256 | 512;
-  minZoom?: number;
-  maxZoom?: number;
-  /** [west, south, east, north] in WGS84. */
-  bounds?: [number, number, number, number];
-  attribution?: string;
-  scheme?: "xyz" | "tms";
-  wmsVersion?: "1.3.0" | "1.1.1";
-  wmsLayers?: string[];
-  wmsStyles?: string[];
-  wmsFormat?: string;
-  sourceLayers?: string[];
-  tileType?: "mvt" | "png" | "jpeg" | "webp";
-  /** Another server that may get the secret (D-223). */
-  secretOrigin?: string;
-}
+export type RemoteOptions = Api.RemoteSource["options"];
 
-/** `layer.remote`: admins get all of it, others `protocol` and `proxy` only. */
-export interface RemoteSource {
-  protocol: RemoteProtocol;
-  proxy: boolean;
-  url?: string;
-  urlTemplate?: string;
-  options?: RemoteOptions;
-  headerRules?: RemoteRule[];
-  queryRules?: RemoteRule[];
-  hasSecret?: boolean;
-  secretUpdatedAt?: string | null;
-}
+/** `layer.remote`: admins get all of it, others `protocol` and `proxy` only. Never the secret itself (D-093). */
+export type RemoteSource = Api.RemoteSourceSummary & Partial<Api.RemoteSource>;
 
 /** What a connection test found (POST /api/remote/probe). */
 export interface RemoteProbe {
@@ -354,18 +203,7 @@ export interface SourceTable {
   estimatedRows: number;
 }
 
-export interface Basemap {
-  id: string;
-  name: string;
-  type: "vector_style" | "raster_tiles";
-  url: string;
-  attribution: string | null;
-  isDefault: boolean;
-  /** How many maps chose this basemap explicitly (M4). */
-  usedBy?: number;
-  /** Its picture (D-198); null for none. */
-  thumbnailUrl?: string | null;
-}
+export type Basemap = Api.Basemap;
 
 export interface BasemapInput {
   name: string;
@@ -434,22 +272,11 @@ export interface FeatureSettings {
   searchCandidates: string[];
 }
 
-/**
- * Why a layer's features cannot be edited (D-125): a raster or a remote layer
- * (`not_upload`), no feature id, or a replace is queued or running. A registered table
- * (D-192) is `locked` until an admin unlocks it, and `paused` while something no longer fits.
- */
-export type EditBlock =
-  "not_upload" | "no_feature_id" | "replace_active" | "locked" | "paused" | "has_recipe";
+/** Why a layer's features cannot be edited (D-125, D-192): a raster or a remote layer is `not_upload`. */
+export type EditBlock = NonNullable<Api.Layer["editBlock"]>;
 
 /** An uploaded layer allows everything; a registered table only changes, to what its owner allows. */
-export interface LayerEditing {
-  add: boolean;
-  delete: boolean;
-  shape: boolean;
-  /** Fields that are shown and never sent. */
-  readOnlyFields: string[];
-}
+export type LayerEditing = NonNullable<Api.Layer["editing"]>;
 
 /** One row of GET /api/layers/:id/items (D-090): attributes, the geometry summarised. */
 export interface ItemRow {
@@ -611,117 +438,57 @@ export interface UploadSettings {
   rasterExtensions: string[];
 }
 
-export type UploadStatus = "pending" | "uploaded" | "processing" | "done" | "failed" | "aborted";
+export type UploadStatus = Upload["status"];
 
-export interface Upload {
-  id: string;
-  filename: string;
-  size: number;
-  contentType: string;
-  status: UploadStatus;
-  error: string | null;
-  createdAt: string;
-  updatedAt: string;
-  uploadedBy: PersonRef | null;
-  /** The team it belongs to (D-169); null: none, so only admins see it. */
-  team: TeamRef | null;
-}
+export type Upload = Api.Upload;
 
 /** An upload in the list and on its page (D-198). */
-export interface ShownUpload extends Upload {
-  /** The caller may download the file, at `GET /api/uploads/:id/download`. */
-  canDownload: boolean;
-  /** What keeps it from being deleted; null: nothing. */
-  inUse: "layer" | "job" | null;
-  /** It counts for the caller's own storage. */
-  mine: boolean;
-  /** The first layers that use it, of those the caller reads; `layerCount` counts all. */
-  layers: LayerRef[];
-  layerCount: number;
-  /** An earlier file of a layer whose data was replaced (D-258); null: it is not. */
-  earlierOf: {
-    /** Null: a layer the caller doesn't read. */
-    layer: LayerRef | null;
-    /** When it is deleted at the earliest; null: it is the one before, and stays. */
-    deletedAfter: string | null;
-  } | null;
-}
+export type ShownUpload = Api.ShownUpload;
 
-export type JobType =
-  | "noop"
-  | "vector_ingest"
-  | "drop_uploaded_table"
-  | "sprite_build"
-  | "glyph_build"
-  | "tile_cache_purge"
-  | "vector_tile_build"
-  | "cleanup"
-  | "export"
-  | "raster_build"
-  | "layer_fields"
-  | "layer_create"
-  | "attachment_process"
-  | "attachment_import_read"
-  | "attachment_import"
-  | "recipe_run";
-export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+export type JobType = Api.Job["type"];
+export type JobStatus = Api.Job["status"];
 
 /** A person named in an answer; the name is null for whoever may not see it (D-220). */
-export interface PersonRef {
-  id: string;
-  name: string | null;
-}
+export type PersonRef = Api.Person;
 
-export interface Job {
-  id: string;
-  /** A known JobType, or a newer type this SPA does not know yet. */
-  type: JobType | (string & {});
-  status: JobStatus;
-  /** 0 to 1. */
-  progress: number;
-  layerId: string | null;
-  /** The layers it made, or whose data it loaded. */
-  layerIds: string[];
-  uploadId: string | null;
+export type Job = Narrowed<
+  Api.Job,
+  {
+    /**
+     * For a finished vector ingest: `{ tables }`, plus `skipped_features` and maybe `read_as` for a CSV. For a tile-cache purge:
+     * `{ deleted, layers }`. For a vector tile build: `{ build_id, size, min_zoom, max_zoom,
+     * features }`. For a cleanup: `{ deleted_builds, deleted_orphans, bytes, dropped_tables }`.
+     */
+    result: {
+      tables?: string[];
+      deleted?: number;
+      layers?: number;
+      build_id?: string;
+      size?: number;
+      min_zoom?: number;
+      max_zoom?: number;
+      features?: number;
+      deleted_builds?: number;
+      deleted_orphans?: number;
+      dropped_tables?: number;
+      deleted_thumbnails?: number;
+      /** A cleanup: icon, sprite and font files nothing used, and those it failed on (D-157). */
+      deleted_asset_files?: number;
+      asset_errors?: number;
+      bytes?: number;
+      /** A CSV ingest: the rows left out because they had no coordinates (D-119). */
+      skipped_features?: number;
+      /** A CSV ingest: the encoding guessed for a file that is not UTF-8 (`windows-1252`). */
+      read_as?: string;
+      /** An ingest: its team was deleted during the upload, so its layers are for admins only (D-169). */
+      team_gone?: boolean;
+      [key: string]: unknown;
+    } | null;
+  }
+> & {
   /** In lists: its layer's title, or else its file's name. */
   subject?: string | null;
-  /**
-   * For a finished vector ingest: `{ tables }`, plus `skipped_features` and maybe `read_as` for a CSV. For a tile-cache purge:
-   * `{ deleted, layers }`. For a vector tile build: `{ build_id, size, min_zoom, max_zoom,
-   * features }`. For a cleanup: `{ deleted_builds, deleted_orphans, bytes, dropped_tables }`.
-   */
-  result: {
-    tables?: string[];
-    deleted?: number;
-    layers?: number;
-    build_id?: string;
-    size?: number;
-    min_zoom?: number;
-    max_zoom?: number;
-    features?: number;
-    deleted_builds?: number;
-    deleted_orphans?: number;
-    dropped_tables?: number;
-    deleted_thumbnails?: number;
-    /** A cleanup: icon, sprite and font files nothing used, and those it failed on (D-157). */
-    deleted_asset_files?: number;
-    asset_errors?: number;
-    bytes?: number;
-    /** A CSV ingest: the rows left out because they had no coordinates (D-119). */
-    skipped_features?: number;
-    /** A CSV ingest: the encoding guessed for a file that is not UTF-8 (`windows-1252`). */
-    read_as?: string;
-    /** An ingest: its team was deleted during the upload, so its layers are for admins only (D-169). */
-    team_gone?: boolean;
-    [key: string]: unknown;
-  } | null;
-  error: string | null;
-  attempts: number;
-  createdAt: string;
-  startedAt: string | null;
-  finishedAt: string | null;
-  createdBy: PersonRef | null;
-}
+};
 
 export interface CreateUploadInput {
   filename: string;
@@ -852,11 +619,7 @@ export interface CreateEmptyLayerInput {
 }
 
 /** A reference to a layer: where only a link is needed (D-111). */
-export interface LayerRef {
-  id: string;
-  slug: string;
-  title: string;
-}
+export type LayerRef = Api.LayerRef;
 
 export interface UploadDetail {
   upload: ShownUpload;
@@ -881,17 +644,7 @@ export interface StyleSpec {
   metadata?: Record<string, unknown>;
 }
 
-export interface Style {
-  id: string;
-  layerId: string;
-  name: string;
-  spec: StyleSpec;
-  isDefault: boolean;
-  /** How many maps chose this style (M4). */
-  usedBy?: number;
-  createdAt: string;
-  updatedAt: string;
-}
+export type Style = Narrowed<Api.Style, { spec: StyleSpec }>;
 
 /** GET /api/layers/:id/attributes/:name/stats */
 export interface AttributeStats {
@@ -908,27 +661,10 @@ export interface AttributeStats {
   };
 }
 
-export interface Icon {
-  id: string;
-  name: string;
-  createdAt: string;
-}
+export type Icon = Api.SpriteIcon;
 
 /** A sprite set (D-063). In styles its icons are `karta-<slug>:<icon name>`. */
-export interface SpriteSet {
-  id: string;
-  name: string;
-  slug: string;
-  revision: number;
-  /** Icons are built recolourable, as signed distance fields (D-149). */
-  sdf: boolean;
-  built: boolean;
-  /** Public base URL of the current build, without extension; null until built. */
-  spriteUrl: string | null;
-  icons: Icon[];
-  /** The latest sprite_build job of the set. */
-  job: Job | null;
-}
+export type SpriteSet = Narrowed<Api.SpriteSet, { job: Job | null }>;
 
 /** One entry of a sprite sheet's JSON index. */
 export interface SpriteEntry {
@@ -942,24 +678,10 @@ export interface SpriteEntry {
 }
 
 /** A font for labels (D-064): bundled ones have no id. */
-export interface Font {
-  id: string | null;
-  /** The font-stack name; null until an uploaded font is built. */
-  name: string | null;
-  builtIn: boolean;
-  status: "ready" | "pending" | "failed";
-  error: string | null;
-  filename: string | null;
-  job: Job | null;
-}
+export type Font = Narrowed<Api.Font, { job: Job | null }>;
 
 /** A map's saved initial view; null on the map means "fit to the layers". */
-export interface MapView {
-  center: [number, number];
-  zoom: number;
-  bearing: number;
-  pitch: number;
-}
+export type MapView = Api.MapView;
 
 /** One layer of a map, as sent in a save. */
 export interface MapLayerInput {
@@ -982,91 +704,28 @@ export interface MapLayerInput {
 }
 
 /** A group of a map's layers (D-174). Its layers stand next to each other in the order. */
-export interface MapGroup {
-  id: string;
-  title: string;
-  /** The viewer starts with the group folded. */
-  folded: boolean;
-}
+export type MapGroup = Api.MapGroup;
 
 /** One layer of a map, as the server answers it (with read-only conveniences). */
-export interface MapLayer extends MapLayerInput {
-  /** Why the saved filter no longer works: the layer then draws nothing on the map (D-175). */
-  filterProblem: string | null;
-  /** The map is public but doesn't open this layer: visitors don't see it (D-170). */
-  closed: boolean;
-  /** Null but for `id` and `visibility` when the map's owner can't read the layer any more. */
-  layer: Pick<Layer, "id" | "visibility"> & {
-    slug: string | null;
-    title: string | null;
-    geometryType: string | null;
-    kind: Layer["kind"] | null;
-  };
-  /** The chosen style's name, or the default's. */
-  styleName: string | null;
-}
+export type MapLayer = Narrowed<
+  Api.MapLayer,
+  Pick<MapLayerInput, "filter" | "interaction" | "style">
+>;
 
-export type MapVisibility = "public" | "private";
+export type MapVisibility = Api.Map["visibility"];
 
 /** A map (D-067, D-068). `layers` is in drawing order: index 0 is drawn first (bottom). */
-export interface KartaMap {
-  id: string;
-  slug: string;
-  title: string;
-  description: string | null;
-  /** null with noBasemap false: the instance default. */
-  basemapId: string | null;
-  noBasemap: boolean;
-  /** Changed only by POST /api/maps/:id/visibility, never by the draft's Save (M5). */
-  visibility: MapVisibility;
-  /** Public, it is in the catalogue and open to search engines (D-208). */
-  listed?: boolean;
-  /** An admin made it private: only an admin can make it public again (D-208). */
-  takenDown?: boolean;
-  /** Map keys of this map that are active now (M5). */
-  activeKeyCount: number;
-  view: MapView | null;
-  revision: number;
-  /** The owner; null once the owner was deleted (D-111). */
-  owner: { id: string; name: string } | null;
-  /** Whether the caller may edit the map (D-085): admins always, others their own maps. */
-  canEdit: boolean;
-  /** `canEdit` is false only because of `closed` layers: the owner may save without them (D-170). */
-  canEditWithoutClosed: boolean;
-  /** Whether the caller may make it public, or private again (D-170). */
-  canMakePublic: boolean;
-  /**
-   * The teams it is shared with (D-133): all of them for admins and the owner,
-   * only the caller's own for another reader.
-   */
-  teams: MapTeamRef[];
-  /** Catalogue keywords (D-122). */
-  keywords: string[];
-  /** "/pub/thumbnails/<id>", only while the map is public; else null (D-123). */
-  thumbnailUrl?: string | null;
-  /** The same picture for the panel, whatever the visibility (D-152); null for none. */
-  panelThumbnailUrl?: string | null;
-  /** Someone chose the picture, so a save in the editor keeps it (D-230). Absent: false. */
-  thumbnailChosen?: boolean;
-  layers: MapLayer[];
-  /** In no particular order: a group stands where its layers do. */
-  groups: MapGroup[];
-  /** How its page looks (D-202); null: as a map without a design. */
-  design: MapDesign | null;
-  createdAt: string;
-  updatedAt: string;
-}
+export type KartaMap = Narrowed<
+  Api.Map,
+  {
+    layers: MapLayer[];
+    /** How its page looks (D-202); null: as a map without a design. */
+    design: MapDesign | null;
+  }
+>;
 
 /** An earlier version of a map (D-217): GET /api/maps/:id/versions. */
-export interface MapVersion {
-  id: string;
-  name: string | null;
-  createdAt: string;
-  /** Null: changed outside the editor, or by someone since deleted. */
-  by: { id: string; name: string } | null;
-  /** The newest version, while the map is still as it says. */
-  current: boolean;
-}
+export type MapVersion = Api.MapVersion;
 
 export interface MapVersionsPage {
   versions: MapVersion[];
@@ -1088,12 +747,7 @@ export interface MapRestoreResult {
 }
 
 /** A team a map is shared with (D-133). */
-export interface MapTeamRef {
-  id: string;
-  name: string;
-  /** An admin shared it: the team reads the map's layers it has no permission on, through the map. */
-  grants: boolean;
-}
+export type MapTeamRef = Api.Map["teams"][number];
 
 /** A map's layer by name; the title is null when the map's owner can't read it any more. */
 export interface NamedLayer {
@@ -1158,31 +812,13 @@ export interface LayerMaps {
   otherOpening: number;
 }
 
-export type ApiKeyKind = "map" | "personal";
-export type ApiKeyStatus = "active" | "expired" | "revoked";
+export type ApiKeyKind = ApiKey["kind"];
+export type ApiKeyStatus = ApiKey["status"];
+
+export type ApiKeyAccess = ApiKey["access"];
 
 /** An API key (D-072). The secret is never listed: it is shown once, when the key is made. */
-export type ApiKeyAccess = "read" | "write";
-
-export interface ApiKey {
-  id: string;
-  name: string;
-  kind: ApiKeyKind;
-  /** The map of a map key; null for a personal key. */
-  map: { id: string; slug: string; title: string } | null;
-  /** The owner of a personal key (or who made a map key); null when that user was deleted. */
-  user: { id: string; name: string; email: string } | null;
-  /** The part of the key after `karta_`, safe to show and log. */
-  prefix: string;
-  status: ApiKeyStatus;
-  /** What a personal key may do on /api, fixed when it is made (D-172); map keys only read. */
-  access: ApiKeyAccess;
-  createdAt: string;
-  expiresAt: string | null;
-  revokedAt: string | null;
-  /** Up to 10 minutes behind; null when it never was. */
-  lastUsedAt: string | null;
-}
+export type ApiKey = Api.ApiKey;
 
 /** POST /api/maps/:id/keys and POST /api/api-keys: `secret` is the whole key, shown once. */
 export interface CreatedApiKey {
@@ -1198,27 +834,7 @@ export interface ApiKeyInput {
 }
 
 /** A user, as admins see them (D-082). */
-export interface UserJson {
-  id: string;
-  name: string;
-  email: string;
-  role: UserRole;
-  teams: TeamRef[];
-  /** The team made with their account (D-195). */
-  personalTeam: TeamRef | null;
-  status: "active" | "disabled";
-  /** The user has set a password. */
-  hasPassword: boolean;
-  /** An unused, unexpired invite link exists. */
-  invitePending: boolean;
-  /** `password`, and `oidc`, `github` or `oauth2` for the sign-in provider (D-194). */
-  signsInWith: string[];
-  /** A deletion with their data has begun and is not finished (D-197). */
-  deletionStarted: boolean;
-  /** Bytes that count for their storage limit (D-196). */
-  storageUsed: number;
-  createdAt: string;
-}
+export type UserJson = Api.User;
 
 /** GET /api/me/storage (D-196) */
 export interface MyStorage {
@@ -1255,53 +871,7 @@ export interface StorageUse {
 }
 
 /** What goes when a person is deleted with their data (D-197): `GET /api/users/:id/data`. */
-export interface PersonDataJson {
-  /** The deletion has begun; this is what is left. */
-  started: boolean;
-  team: { id: string; name: string; otherMembers: number } | null;
-  layers: {
-    id: string;
-    slug: string;
-    title: string;
-    visibility: "public" | "private";
-    sourceType: "postgis_table" | "upload" | "remote";
-    /** Other teams that read it. */
-    readers: string[];
-  }[];
-  maps: {
-    id: string;
-    slug: string;
-    title: string;
-    visibility: "public" | "private";
-    /** Map keys that work now. */
-    keys: number;
-    /** Other teams it is shared with. */
-    teams: string[];
-  }[];
-  files: { id: string; filename: string; size: number; pending: boolean }[];
-  fileBytes: number;
-  attachments: { count: number; bytes: number };
-  /** Jobs that are making new layers; they are cancelled. */
-  loading: number;
-  exports: number;
-  keys: number;
-  stays: {
-    id: string;
-    slug: string;
-    title: string;
-    reason: "managed" | "unmanaged";
-    teams: string[];
-  }[];
-  /** Maps of other people, or of nobody, that lose layers. */
-  otherMaps: {
-    id: string;
-    slug: string;
-    title: string;
-    owner: { id: string; name: string } | null;
-    layers: { id: string; title: string }[];
-  }[];
-  fingerprint: string;
-}
+export type PersonDataJson = Api.PersonData;
 
 /** `DELETE /api/users/:id?data=true`: `unfinished` asks for the same request again, with `continue=true`. */
 export type PersonDeletion =
@@ -1318,12 +888,8 @@ export interface InviteLink {
   expiresAt: string;
 }
 
-/**
- * What happened to the email with a new link (D-120): `null` when email is off
- * on the server; the link is in the answer either way.
- */
-export type MailDelivery =
-  { status: "sent"; to: string } | { status: "failed"; to: string; error: string } | null;
+/** What happened to the email with a new link (D-120). The link is in the answer either way. */
+export type MailDelivery = Api.Delivery;
 
 /** POST /api/users */
 export interface CreatedUser {
@@ -1368,71 +934,18 @@ export interface InvitationInfo {
 }
 
 /** A team, as admins see it (D-165): GET /api/teams. */
-export interface TeamJson {
-  id: string;
-  name: string;
-  description: string | null;
-  /** Its Publishers may make the layers it manages, and maps of them, public (D-170). */
-  canMakePublic: boolean;
-  memberCount: number;
-  /** Layers it has a permission on. */
-  layerCount: number;
-  /** Maps shared with it. */
-  mapCount: number;
-  /** Whose own team it is, made with their account (D-195); null for any other. */
-  /** Someone's own team (D-195), also once they are gone. */
-  personal: boolean;
-  personalUserId: string | null;
-  createdAt: string;
-}
+export type TeamJson = Api.Team;
 
-export interface TeamMember {
-  id: string;
-  name: string;
-  email: string;
-  role: UserRole;
-  status: UserJson["status"];
-}
+export type TeamMember = Api.TeamMember;
 
 /** A map shared with a team; `grants`: an admin shared it (D-133). */
-export interface TeamMap {
-  id: string;
-  slug: string;
-  title: string;
-  grants: boolean;
-}
+export type TeamMap = TeamDetail["maps"][number];
 
 /** GET /api/teams/:id */
-export interface TeamDetail extends TeamJson {
-  members: TeamMember[];
-  maps: TeamMap[];
-}
+export type TeamDetail = Api.TeamDetail;
 
 /** A team's read permission on a layer: whole, or rows matching a rule (D-083, D-084). */
-export interface PermissionJson {
-  id: string;
-  teamId: string;
-  teamName: string;
-  layerId: string;
-  layerSlug: string;
-  layerTitle: string;
-  /** The team may also export the layer (D-099); it needs read, and uses this row rule. */
-  export?: boolean;
-  /** The team may also edit the layer's features (D-125); it needs read, and uses this row rule. */
-  write?: boolean;
-  /** The team's Publishers manage the layer (D-169); it needs whole-layer read. */
-  manage: boolean;
-  rowFilter: RowRule | null;
-  /** The rule in words (describeRowRule); null without a rule. */
-  rowFilterText: string | null;
-  /**
-   * False when the rule uses a column the layer's table no longer has (D-132):
-   * the team is denied the layer until the rule changes or a refresh removes it.
-   */
-  ruleFits?: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
+export type PermissionJson = Narrowed<Api.LayerPermission, { rowFilter: RowRule | null }>;
 
 /** What a refresh changed in a vector layer's columns (D-132); null for rasters. */
 export interface RefreshedColumns {
@@ -1457,7 +970,7 @@ export interface LayerPermissions {
 }
 
 /** Export file formats (D-097). */
-export type ExportFormat = "gpkg" | "geojson" | "csv" | "shapefile" | "flatgeobuf" | "kml";
+export type ExportFormat = Api.Export["format"];
 
 /** POST /api/layers/:id/exports (and /estimate). Absent fields: the whole layer, every attribute. */
 export interface ExportRequest {
@@ -1484,42 +997,7 @@ export interface ExportEstimate {
 }
 
 /** One export (D-100), from GET /api/exports. Status, progress and error come from its job. */
-export interface ExportJson {
-  id: string;
-  /** Its job; null once that is gone. */
-  jobId: string | null;
-  /** Null once the layer was deleted. */
-  layer: { id: string; slug: string; title: string } | null;
-  format: ExportFormat;
-  crs: string;
-  filters: RowRule | null;
-  /** The filters in words; null without filters. */
-  filtersText: string | null;
-  /** Null: every attribute. */
-  attributes: string[] | null;
-  filename: string;
-  size: number | null;
-  featureCount: number | null;
-  status: JobStatus;
-  /** 0 to 1. */
-  progress: number;
-  error: string | null;
-  createdAt: string;
-  expiresAt: string;
-  /** The layer's revision moved on since the export ran. */
-  stale: boolean;
-  downloadable: boolean;
-  /** Why a built export can't be downloaded; null when it can, and while there is no file. */
-  downloadBlocked:
-    | "expired"
-    | "requester_gone"
-    | "layer_unavailable"
-    | "not_allowed"
-    | "access_changed"
-    | null;
-  /** Who asked for it; in the admin list (`?all=true`). */
-  requestedBy?: PersonRef | null;
-}
+export type ExportJson = Narrowed<Api.Export, { filters: RowRule | null }>;
 
 /** PUT /api/{maps|layers|basemaps}/:id/thumbnail (D-123, D-198). */
 export interface ThumbnailResponse {
@@ -1571,35 +1049,10 @@ export type CatalogueSettingsUpdate = Partial<CatalogueSetting>;
 // ---------------------------------------------------------------------------
 // Scheduled refresh (D-176)
 
-export type ScheduleEvery = "hour" | "day" | "week";
+export type ScheduleEvery = NonNullable<LayerSchedule["every"]>;
 
 /** GET /api/layers/:id/schedule, for whoever manages the layer. Times are UTC. */
-export interface LayerSchedule {
-  /** Where an uploaded layer's file comes from; null for a registered table. */
-  url: string | null;
-  headerName: string | null;
-  /** A header value is stored. It is never sent back. */
-  hasHeader: boolean;
-  /** Null: only when someone asks. */
-  every: ScheduleEvery | null;
-  atMinute: number;
-  atHour: number;
-  /** ISO: Monday 1 to Sunday 7. */
-  onWeekday: number;
-  enabled: boolean;
-  /** Turned off by the server after too many failures in a row. */
-  stopped: boolean;
-  nextRunAt: string | null;
-  lastRunAt: string | null;
-  /** When the last run ended; null while one is under way. */
-  endedAt: string | null;
-  lastStatus: "running" | "ok" | "unchanged" | "failed" | "cancelled" | null;
-  lastError: string | null;
-  failures: number;
-  /** The job the last run started, if any. */
-  jobId: string | null;
-  setBy: PersonRef | null;
-}
+export type LayerSchedule = Api.LayerSchedule;
 
 /** GET /api/schedules/failures: a layer the caller manages whose last run failed. */
 export interface ScheduleFailure {
@@ -1643,37 +1096,11 @@ export interface LayerScheduleInput {
 // ---------------------------------------------------------------------------
 // Webhooks (D-177), admins only
 
-export type WebhookEvent =
-  | "layer.created"
-  | "layer.updated"
-  | "layer.data_changed"
-  | "layer.deleted"
-  | "map.created"
-  | "map.updated"
-  | "map.deleted"
-  | "job.failed";
+export type WebhookEvent = Webhook["events"][number];
 
-export type DeliveryStatus = "pending" | "delivered" | "failed";
+export type DeliveryStatus = WebhookDelivery["status"];
 
-export interface Webhook {
-  id: string;
-  name: string;
-  url: string;
-  events: WebhookEvent[];
-  /** Null: every layer. It may name a layer that is gone. Map events don't look at it. */
-  layerIds: string[] | null;
-  enabled: boolean;
-  /** Turned off by the server after failing for days. */
-  stopped: boolean;
-  stoppedAt: string | null;
-  failingSince: string | null;
-  lastDelivery: { status: DeliveryStatus; at: string } | null;
-  createdAt: string;
-  /** Who set it up; null when they were deleted. */
-  createdBy: { id: string; name: string | null } | null;
-  /** False: that person is no active admin any more, or was deleted (D-224). */
-  createdByActiveAdmin: boolean;
-}
+export type Webhook = Api.Webhook;
 
 export interface WebhookInput {
   name: string;
@@ -1688,18 +1115,4 @@ export interface WebhookWithSecret {
   secret: string;
 }
 
-export interface WebhookDelivery {
-  id: string;
-  event: WebhookEvent | "test";
-  /** The layer, map or job it is about; null for a test. */
-  subjectId: string | null;
-  title: string | null;
-  status: DeliveryStatus;
-  attempts: number;
-  /** Of the last try, as is `error`; both null while one is under way. */
-  responseStatus: number | null;
-  error: string | null;
-  createdAt: string;
-  lastAttemptAt: string | null;
-  nextAttemptAt: string | null;
-}
+export type WebhookDelivery = Api.WebhookDelivery;

@@ -44,6 +44,7 @@ describe("the legend in a draft", () => {
     name: "S",
     spec,
     isDefault: true,
+    usedBy: 0,
     createdAt: "",
     updatedAt: "",
   });

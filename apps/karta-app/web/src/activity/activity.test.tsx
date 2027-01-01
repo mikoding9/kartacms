@@ -499,7 +499,7 @@ describe("JobDetailPage", () => {
     expect(calls.some((c) => c.method === "POST" && c.path === "/api/jobs/job1/cancel")).toBe(true);
   });
 
-  it.each(["attachment_import_read", "attachment_import"])(
+  it.each(["attachment_import_read", "attachment_import"] as const)(
     "ends a photo import for good: no Retry, and none promised (%s)",
     async (type) => {
       let job = makeJob({ type, status: "running", uploadId: null });

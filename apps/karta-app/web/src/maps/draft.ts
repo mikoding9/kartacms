@@ -38,7 +38,7 @@ export function draftFromMap(map: KartaMap): MapDraft {
     noBasemap: map.noBasemap,
     view: map.view,
     items: itemsFrom(map.layers, map.groups),
-    design: map.design ?? null,
+    design: map.design,
   };
 }
 

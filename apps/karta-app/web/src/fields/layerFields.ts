@@ -11,7 +11,7 @@ import { type FieldKind, type FieldView, orderFields } from "./format.ts";
  * not suit the attribute's type now, as in the server's `fieldViews`.
  */
 export function fieldViews(
-  layer: Pick<Layer, "attributes" | "fields" | "geometryColumn">,
+  layer: Pick<Layer, "attributes" | "geometryColumn"> & Partial<Pick<Layer, "fields">>,
 ): FieldView[] {
   const settings = new Map(layer.fields?.map((field) => [field.name, field]));
   const views = new Map<string, FieldView>();
@@ -44,5 +44,5 @@ function fieldView(name: string, type: string, settings: LayerField | undefined)
 
 /** The attribute's label, or its name. */
 export function fieldLabel(layer: Pick<Layer, "fields">, name: string): string {
-  return layer.fields?.find((field) => field.name === name)?.label || name;
+  return layer.fields.find((field) => field.name === name)?.label || name;
 }

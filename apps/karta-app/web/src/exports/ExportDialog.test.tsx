@@ -54,6 +54,8 @@ const created: ExportJson = {
   status: "queued",
   progress: 0,
   error: null,
+  jobId: null,
+  requestedBy: null,
   createdAt: "2026-12-21T10:00:00Z",
   expiresAt: "2026-12-28T10:00:00Z",
   stale: false,

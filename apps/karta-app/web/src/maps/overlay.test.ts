@@ -16,6 +16,7 @@ function style(id: string, layers: Style["spec"]["layers"], isDefault = false): 
     name: id,
     spec: { layers },
     isDefault,
+    usedBy: 0,
     createdAt: "",
     updatedAt: "",
   };

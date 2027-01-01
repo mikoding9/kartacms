@@ -248,6 +248,18 @@ describe("tiles", () => {
   });
 });
 
+it("counts a 503 for a client that has gone as 499, not as a fault (D-250)", async () => {
+  const requests = createRequestMetrics();
+  const app = new Hono();
+  app.use("*", requests.middleware);
+  app.get("/busy", (c) => c.json({}, 503));
+  await app.request("/busy");
+  await app.request("/busy", { signal: AbortSignal.abort() });
+  const text = metricsText(requests.families());
+  expect(text).toContain('karta_http_requests_total{route="/busy",method="GET",status="503"} 1');
+  expect(text).toContain('karta_http_requests_total{route="/busy",method="GET",status="499"} 1');
+});
+
 describe("the duration histogram", () => {
   it("adds its buckets up, a bound being within its bucket", () => {
     const requests = createRequestMetrics();

@@ -49,6 +49,7 @@ const PERMISSION: PermissionJson = {
   write: false,
   rowFilter: { attr: "status", op: "eq", value: "open" },
   rowFilterText: "status is open",
+  ruleFits: true,
   createdAt: "",
   updatedAt: "",
 };

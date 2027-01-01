@@ -10,14 +10,14 @@
  * been silent for longer than its pings allow is opened again.
  */
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import type { JobStatus } from "../api/types.ts";
+import type { JobStatus, JobType } from "../api/types.ts";
 
 export const EVENTS_URL = "/api/events";
 
 /** What the server sends as `event: job` whenever a job is created or changes. */
 export interface JobEvent {
   id: string;
-  type: string;
+  type: JobType;
   status: JobStatus;
   /** 0 to 1. */
   progress: number;

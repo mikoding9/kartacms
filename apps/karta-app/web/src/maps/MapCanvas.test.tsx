@@ -116,6 +116,7 @@ const styles = (layerId: string, type: string): Style[] => [
     name: "Default",
     spec: { layers: [{ id: "a", type }] },
     isDefault: true,
+    usedBy: 0,
     createdAt: "",
     updatedAt: "",
   },

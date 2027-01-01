@@ -77,7 +77,7 @@ export interface WebhookService {
 export interface WebhookServiceOptions {
   secrets: Pick<SecretBox, "canEncrypt" | "encrypt">;
   poster: Pick<SafePoster, "check">;
-  sender: Pick<WebhookSender, "poke" | "test">;
+  sender: Pick<WebhookSender, "test">;
 }
 
 /** Each one is looked at by every change to a layer or map, so there is an end to them. */
@@ -366,7 +366,6 @@ export function createWebhookService(db: Db, options: WebhookServiceOptions): We
         if (!there) throw missing();
         throw new ApiError(409, "delivery_pending", "This message is about to be sent already.");
       }
-      options.sender.poke();
       return toDelivery(row);
     },
   };

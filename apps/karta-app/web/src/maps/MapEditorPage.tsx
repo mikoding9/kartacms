@@ -546,10 +546,10 @@ function MapEditor({
   const thumbnail =
     localThumbnail ??
     saved.panelThumbnailUrl ??
-    (saved.visibility === "public" ? (saved.thumbnailUrl ?? null) : null);
+    (saved.visibility === "public" ? saved.thumbnailUrl : null);
   /** Someone chose the map's picture: the editor takes none of its own (D-230). */
   const chosenRef = useRef(false);
-  chosenRef.current = saved.thumbnailChosen === true;
+  chosenRef.current = saved.thumbnailChosen;
   /** The map with another picture, as the server now has it. */
   const withPicture = (current: KartaMap, thumbnailUrl: string | null, chosen: boolean) => ({
     ...current,
@@ -713,8 +713,8 @@ function MapEditor({
         ...item,
         closed: map.layers.find((other) => other.layerId === item.layerId)?.closed ?? item.closed,
       })),
-      ...(map.canEdit === undefined ? {} : { canEdit: map.canEdit }),
-      ...(map.teams ? { teams: map.teams } : {}),
+      canEdit: map.canEdit,
+      teams: map.teams,
     };
     setSaved(next);
     onSaved(next);
@@ -1321,10 +1321,8 @@ function MapEditor({
                 errors={errors}
                 slugTaken={slugTaken}
                 thumbnail={thumbnail}
-                thumbnailChosen={saved.thumbnailChosen === true}
-                automatic={
-                  unchoosing && saved.thumbnailChosen === true ? (dirty ? "save" : "now") : null
-                }
+                thumbnailChosen={saved.thumbnailChosen}
+                automatic={unchoosing && saved.thumbnailChosen ? (dirty ? "save" : "now") : null}
                 readOnly={readOnly}
                 onChange={update}
                 onUsePicture={choosePicture}
@@ -1339,7 +1337,7 @@ function MapEditor({
                 hasVisitors={saved.visibility === "public" || saved.activeKeyCount > 0}
                 dirty={dirty}
                 saving={saving}
-                chosenPicture={saved.thumbnailChosen === true}
+                chosenPicture={saved.thumbnailChosen}
                 onRestore={restore}
               />
             )}

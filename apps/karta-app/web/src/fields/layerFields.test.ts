@@ -66,6 +66,6 @@ describe("fieldLabel", () => {
   it("is the label or the name", () => {
     expect(fieldLabel(layer, "opened")).toBe("Opened");
     expect(fieldLabel(layer, "id")).toBe("id");
-    expect(fieldLabel({}, "name")).toBe("name");
+    expect(fieldLabel({ fields: [] }, "name")).toBe("name");
   });
 });

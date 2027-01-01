@@ -10,7 +10,7 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import * as schema from "../db/schema.js";
 import type { DbOrTx } from "../jobs/service.js";
 import type { MapDraftDoc } from "./drafts.js";
-import type { MapLayerJson } from "./service.js";
+import type { MapLayerJson } from "./types.js";
 
 /** A layer as a version keeps it: what the map says of it, nothing of the layer itself. */
 export type VersionLayer = Pick<
