@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useSWRConfig } from "swr";
 import { Link } from "wouter";
-import { isJobActive, POLL_MS, usePolledSWR } from "../activity/shared.tsx";
+import { isJobActive, ofLayer, POLL_MS, usePolledSWR } from "../activity/shared.tsx";
 import { api } from "../api/client.ts";
 import type { Job, Layer, LayerBuilds, RowRuleDrop } from "../api/types.ts";
 import { can } from "../auth/can.ts";
@@ -81,8 +81,10 @@ function Offer({
   // Rules a team got since the page loaded: the server says so, and the dialog asks (D-086).
   const rowRules = useRowRulesConfirm(layer.id, "publish");
   // The builds are for whoever manages the layer (D-169): a build that runs is said, not offered again.
-  const builds = usePolledSWR<LayerBuilds>(layer.canManage ? buildsKey(layer.id) : null, (data) =>
-    data?.activeJob && isJobActive(data.activeJob) ? POLL_MS : 0,
+  const builds = usePolledSWR<LayerBuilds>(
+    layer.canManage ? buildsKey(layer.id) : null,
+    (data) => (data?.activeJob && isJobActive(data.activeJob) ? POLL_MS : 0),
+    { matchEvent: ofLayer(layer.id) },
   );
   const job =
     builds.data?.activeJob && isJobActive(builds.data.activeJob) ? builds.data.activeJob : null;

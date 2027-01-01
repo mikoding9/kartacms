@@ -45,6 +45,7 @@ import {
   FORMATS,
   formatLabel,
   isExportActive,
+  progressInExports,
 } from "./formats.ts";
 
 const toMessage = (error: unknown) =>
@@ -76,7 +77,11 @@ export function MyExportsPage() {
   const { data, error } = usePolledSWR<{ exports: ExportJson[]; total?: number }>(
     key,
     exportsRefreshInterval,
-    { keepPreviousData: true },
+    {
+      keepPreviousData: true,
+      matchEvent: (event) => event.type === "export",
+      progressIn: progressInExports,
+    },
   );
   const { mutate } = useSWRConfig();
   const [deleting, setDeleting] = useState<ExportJson | null>(null);

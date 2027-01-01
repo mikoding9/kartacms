@@ -8,12 +8,12 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LuCalendarClock, LuPencil, LuPower, LuRefreshCw, LuTrash2 } from "react-icons/lu";
 import useSWR from "swr";
 import { Link } from "wouter";
-import { formatDateTime, POLL_MS } from "../activity/shared.tsx";
+import { formatDateTime, LOOSE_POLL_MS, POLL_MS } from "../activity/shared.tsx";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, LayerSchedule } from "../api/types.ts";
 import { filesText } from "../attachments/files.ts";
 import { APP_NAME } from "../brand/name.ts";
-import { useJobEvents } from "../notifications/events.ts";
+import { isJobFinished, useJobEvents, useJobEventsLive } from "../notifications/events.ts";
 import {
   ActionsMenu,
   Alert,
@@ -96,8 +96,8 @@ const wordsFor = (layer: Pick<Layer, "sourceType" | "hasRecipe">): Words =>
 export function useSchedule(layer: Layer) {
   const key = scheduleKey(layer.id);
   const [pollMs, setPollMs] = useState(0);
-  // Polled even while the event stream is open: a download, or a run that finds
-  // nothing new, has no job and so no event.
+  // Polled even while job events come: a download, or a run that finds nothing new, has
+  // no job and so no event. Once the run has its job, that job's end is waited for (D-276).
   const { data, error, isLoading, mutate } = useSWR<Answer, ApiError>(key, {
     refreshInterval: pollMs,
   });
@@ -107,10 +107,26 @@ export function useSchedule(layer: Layer) {
   const schedule = data?.schedule ?? null;
   const running = schedule?.lastStatus === "running";
   const waits = schedule?.enabled === true && schedule.every !== null;
-  useEffect(() => setPollMs(running ? POLL_MS : waits ? IDLE_POLL_MS : 0), [running, waits]);
-  useJobEvents((event) => {
-    if (event.layerId === layer.id) void mutate();
+  const live = useJobEventsLive();
+  /** The layer's job that ended last: the run that had it is settled a moment later. */
+  const [endedJob, setEndedJob] = useState<string | null>(null);
+  const jobRuns = schedule !== null && schedule.jobId !== null && schedule.jobId !== endedJob;
+  const runningMs = live && jobRuns ? LOOSE_POLL_MS : POLL_MS;
+  useEffect(
+    () => setPollMs(running ? runningMs : waits ? IDLE_POLL_MS : 0),
+    [running, runningMs, waits],
+  );
+  useJobEvents((event, onlyProgress) => {
+    if (event.layerId !== layer.id || onlyProgress) return;
+    if (isJobFinished(event.status)) setEndedJob(event.id);
+    void mutate();
   }, schedule !== null);
+  // What came while the stream was away is not replayed.
+  const wasLive = useRef(live);
+  useEffect(() => {
+    if (live && live !== wasLive.current) void mutate();
+    wasLive.current = live;
+  }, [live, mutate]);
 
   // A run that ended may have changed everything shown about the layer.
   const lastRun = running ? "running" : (schedule?.lastRunAt ?? null);

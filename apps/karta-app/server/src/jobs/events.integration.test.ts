@@ -1,5 +1,5 @@
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { fakeQueue } from "../testing/fakes.js";
@@ -102,5 +102,23 @@ describe.skipIf(!adminUrl)("job events (integration, D-145)", () => {
     await new Promise((r) => setTimeout(r, 300));
     stop();
     expect(seen).toEqual([]);
+  });
+
+  it("tells of a lost connection and of its return (D-276)", async () => {
+    const states: boolean[] = [];
+    const stop = hub.onListening(() => states.push(hub.listening));
+    // Its own role may end it.
+    await db.$client.query(
+      `select pg_terminate_backend(pid) from pg_stat_activity
+        where datname = current_database() and application_name = 'karta-app job events listener'`,
+    );
+    await vi.waitFor(() => expect(states).toEqual([false, true]), { timeout: 5000 });
+    stop();
+    const created = next(hub, (e) => e.status === "queued");
+    const job = await createJobService(db, fakeQueue()).start({
+      type: "noop",
+      payload: { message: "back" },
+    });
+    expect((await created).id).toBe(job.id);
   });
 });

@@ -3154,6 +3154,19 @@ Measured with Hatchet Lite 0.126.8 and workers with limits like ours, two or thr
 
 Reason: a small server pays for this all day, also when there is no job.
 
+<a id="d-276"></a>
+**D-276. While job events reach the panel, it doesn't ask on a short timer, and it takes a job's progress from the events. Changes [D-145](#d-145).**
+
+- **Progress makes no request.** An event already says how far a job is, so the panel puts that into the list or page it shows. It asks again only when a job is new, changes its status or begins again. The progress is kept beside the cached answer, not written into it: a write there would throw away an answer that is on its way.
+- **The timers become a safety net of 5 minutes.** It stays at 30 seconds for uploads, fonts and photo imports: their own state can change just after their job, or without one.
+- **The bell** asks for its jobs when one ends. Failed schedules, webhooks and the background work are asked for every 5 minutes, when the bell is opened, and when a tab is looked at again, unless the last answer is less than a minute old. A background process that died can't announce it, so a timer is right there. Once it is known to stand still, the panel asks every minute, to show when it is back.
+- **Without the events everything polls as before.** The server therefore says whether it hears of job changes itself: `event: live` in `GET /api/events`, at the start, at each change, and again when a slow browser has lost some. An open stream alone didn't say that, and a short timer hid it. A stream that is silent for a minute, without even a ping, is opened again.
+- **When the stream comes back, the panel still asks for what it shows.** Nothing is replayed.
+- **Measured** in a test with a stand-in for the stream: an admin's idle tab went from 240 requests an hour to 45. Ten minutes of a job with an event every 2 seconds went from 339 requests to 11, on the jobs list and on the job's page.
+- **Not chosen: events for webhooks and failed schedules.** They would need their own check of who may see them, for news that can wait 5 minutes. Timers stay where no job event tells the end: webhook deliveries that are about to be sent, a schedule's download, sample data that loads, and photos of a feature.
+
+Reason: each open tab asked four times a minute while nothing happened, and a running job was asked for at each step, although the events had said it all.
+
 <a id="d-277"></a>
 **D-277. The panel's types of API answers come from the OpenAPI document. Extends [D-109](#d-109).**
 

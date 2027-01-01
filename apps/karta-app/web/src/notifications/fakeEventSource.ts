@@ -30,10 +30,17 @@ export class FakeEventSource {
     this.readyState = FakeEventSource.CLOSED;
   }
 
-  /** The server answered: the stream is open. */
+  /** The server answered: the stream is open, and the server hears of job changes. */
   open() {
     this.readyState = FakeEventSource.OPEN;
     this.onopen?.();
+    this.emit("live", { live: true });
+  }
+
+  /** The server ended the stream, as it does every 15 minutes: the browser connects again by itself. */
+  drop() {
+    this.readyState = FakeEventSource.CONNECTING;
+    this.onerror?.();
   }
 
   /** The server sent `event: <type>` with `data` as JSON (or as given, when a string). */

@@ -10,6 +10,7 @@ import {
   JobProgress,
   JobStatusBadge,
   jobRefreshInterval,
+  progressInJob,
   usePolledSWR,
 } from "../activity/shared.tsx";
 import { api } from "../api/client.ts";
@@ -74,7 +75,7 @@ function RecipeForm({ options, available }: { options: TeamOptions; available: R
   const { data, error: jobError } = usePolledSWR<{ job: Job }>(
     jobId ? `/api/jobs/${encodeURIComponent(jobId)}` : null,
     jobRefreshInterval,
-    { matchEvent: (event) => event.id === jobId },
+    { matchEvent: (event) => event.id === jobId, progressIn: progressInJob },
   );
   const job = jobId && data?.job.id === jobId ? data.job : null;
   const status = job?.status;

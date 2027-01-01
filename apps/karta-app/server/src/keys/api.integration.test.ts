@@ -788,6 +788,7 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
           return part.done ? undefined : new TextDecoder().decode(part.value);
         };
         expect(await read()).toContain("ping");
+        expect(await read()).toContain("live");
         wake();
         expect(await read()).toMatch(/event: (job|ping)/);
         await sql(

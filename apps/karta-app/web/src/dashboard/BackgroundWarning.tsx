@@ -5,7 +5,7 @@ import { Alert } from "../ui/index.tsx";
 
 /** Tells admins that the background work or the worker stands still, and what to check (D-185, D-239). */
 export function BackgroundWarning() {
-  const status = useBackgroundStatus();
+  const { data: status } = useBackgroundStatus();
   if (status?.workerStalled) return <WorkerWarning seenAt={status.workerSeenAt} />;
   if (!status?.stalled) return null;
   const { lastRoundAt } = status;

@@ -11,7 +11,9 @@ import {
   isJobActive,
   JobProgress,
   JobStatusBadge,
+  ofLayer,
   POLL_MS,
+  progressInBuilds,
   usePolledSWR,
   zoomRange,
 } from "../activity/shared.tsx";
@@ -135,8 +137,10 @@ export function RasterProcessingSection({
   canManage: boolean;
 }) {
   const { mutate } = useSWRConfig();
-  const builds = usePolledSWR<LayerBuilds>(canManage ? buildsKey(layer.id) : null, (data) =>
-    isBuilding(data) ? POLL_MS : 0,
+  const builds = usePolledSWR<LayerBuilds>(
+    canManage ? buildsKey(layer.id) : null,
+    (data) => (isBuilding(data) ? POLL_MS : 0),
+    { matchEvent: ofLayer(layer.id), progressIn: progressInBuilds },
   );
   const [open, setOpen] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);

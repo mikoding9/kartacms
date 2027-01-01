@@ -1,9 +1,15 @@
 /** Labels, badges and polling rules shared by the Jobs and Uploads screens. */
-import { useEffect, useRef, useState } from "react";
-import useSWR, { type SWRResponse } from "swr";
+import { useEffect, useMemo, useRef, useState } from "react";
+import useSWR, { type SWRResponse, useSWRConfig } from "swr";
 import type { ApiError } from "../api/client.ts";
-import type { Job, JobStatus, Upload, UploadStatus } from "../api/types.ts";
-import { type JobEvent, useEventStreamConnected, useJobEvents } from "../notifications/events.ts";
+import type { Job, JobStatus, LayerBuilds, Upload, UploadStatus } from "../api/types.ts";
+import {
+  type JobEvent,
+  useJobEvents,
+  useJobEventsLive,
+  withToldProgress,
+} from "../notifications/events.ts";
+import { refetchSoon, SAFETY_POLL_MS } from "../notifications/refetch.ts";
 import { isPhotoImport } from "../photoImport/notices.ts";
 import { Badge, ProgressBar } from "../ui/index.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
@@ -174,8 +180,9 @@ export function uploadsRefreshInterval(data: { uploads: Upload[] } | undefined):
  * with nothing running would never start polling after a retry; here the interval follows
  * the data, whether it came from a fetch or a local mutate.
  *
- * Job events (D-145) refetch the key as soon as a job is created or changes, so lists
- * and progress bars move live; while the stream is open the poll slows to 30 s.
+ * While job events reach the tab (D-145, D-276), they say when to ask. A job that is new or
+ * changed its status refetches the key. One that only got further doesn't: `progressIn`
+ * puts its progress into the answer as it is. The poll slows to a safety net.
  */
 export function usePolledSWR<T>(
   key: string | null,
@@ -183,48 +190,123 @@ export function usePolledSWR<T>(
   {
     keepPreviousData = false,
     matchEvent,
+    progressIn,
+    refetchOnProgress = false,
+    livePollMs = SAFETY_POLL_MS,
   }: {
     /** Keep showing the last answer while a new key loads (a table's next page). */
     keepPreviousData?: boolean;
     /** Which job events refetch this key; every one by default. */
     matchEvent?: ((event: JobEvent) => boolean) | undefined;
+    /** Where the answer has jobs whose progress is shown. A function of the module's, not a new one. */
+    progressIn?: ProgressIn<T> | undefined;
+    /** The answer has more that changes while a job runs, such as how many are done. */
+    refetchOnProgress?: boolean;
+    /** The poll while events come, for an answer that also changes without one. */
+    livePollMs?: number;
   } = {},
 ): SWRResponse<T, ApiError> {
+  const { mutate } = useSWRConfig();
   const [pollMs, setPollMs] = useState(0);
   const result = useSWR<T, ApiError>(key, { refreshInterval: pollMs, keepPreviousData });
-  const connected = useEventStreamConnected();
-  const wanted = intervalFor(result.data);
-  // With the job event stream open (D-145), events drive the refetches; the poll stays as a slow safety net.
-  const effective = wanted > 0 && connected ? Math.max(wanted, STREAM_POLL_MS) : wanted;
+  const answer = result.data;
+  const live = useJobEventsLive();
+  const wanted = intervalFor(answer);
+  const effective = wanted > 0 && live ? Math.max(wanted, livePollMs) : wanted;
   useEffect(() => setPollMs(effective), [effective]);
 
-  const mutate = useRef(result.mutate);
-  mutate.current = result.mutate;
   // The stream does not replay what it missed: refetch when it (re)connects. Not when it was
   // open already: SWR has just asked for a new key itself.
-  const wasConnected = useRef(connected);
+  const wasLive = useRef(live);
   useEffect(() => {
-    if (connected && !wasConnected.current && key !== null) void mutate.current();
-    wasConnected.current = connected;
-  }, [connected, key]);
-  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(pending.current), []);
-  useJobEvents((event) => {
-    if (matchEvent && !matchEvent(event)) return;
-    // Progress events can come several a second: refetch at most once per EVENT_REFETCH_MS.
-    if (pending.current !== undefined) return;
-    pending.current = setTimeout(() => {
-      pending.current = undefined;
-      void mutate.current();
-    }, EVENT_REFETCH_MS);
+    if (live && live !== wasLive.current && key !== null) refetchSoon(mutate, key);
+    wasLive.current = live;
+  }, [live, key, mutate]);
+
+  // Kept beside SWR's cache, not in it: a write there would throw away a refetch under way.
+  const [told, setTold] = useState(0);
+  useJobEvents((event, onlyProgress) => {
+    if (key === null || (matchEvent && !matchEvent(event))) return;
+    if (!onlyProgress || refetchOnProgress) refetchSoon(mutate, key);
+    else if (answer !== undefined && progressIn && shows(answer, progressIn, event.id)) {
+      setTold((n) => n + 1);
+    }
   }, key !== null);
-  return result;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `told` says that the progress moved.
+  const data = useMemo(
+    () => (answer !== undefined && progressIn ? progressIn(answer, withToldProgress) : answer),
+    [answer, progressIn, told],
+  );
+  return {
+    data,
+    get error() {
+      return result.error;
+    },
+    get isLoading() {
+      return result.isLoading;
+    },
+    get isValidating() {
+      return result.isValidating;
+    },
+    mutate: result.mutate,
+  } as SWRResponse<T, ApiError>;
 }
 
-/** The poll while the job event stream is open (D-145). */
-export const STREAM_POLL_MS = 30_000;
-/** How long job events are gathered before one refetch. */
-export const EVENT_REFETCH_MS = 500;
+type Told = Pick<Job, "id" | "status" | "progress">;
+/** Passes each job in an answer through `tell`, and gives the same answer back if none changed. */
+type ProgressIn<T> = (data: T, tell: <J extends Told>(job: J) => J) => T;
+
+function shows<T>(data: T, progressIn: ProgressIn<T>, id: string): boolean {
+  let found = false;
+  progressIn(data, (job) => {
+    if (job.id === id) found = true;
+    return job;
+  });
+  return found;
+}
+
+/** The list with each item changed; the same list if none was. */
+export function mapChanged<I>(items: I[], change: (item: I) => I): I[] {
+  const next = items.map(change);
+  return next.some((item, i) => item !== items[i]) ? next : items;
+}
+
+/** `progressIn` of a list of jobs. */
+export function progressInJobs<T extends { jobs: Job[] }>(
+  data: T,
+  tell: <J extends Told>(job: J) => J,
+): T {
+  const jobs = mapChanged(data.jobs, tell);
+  return jobs === data.jobs ? data : { ...data, jobs };
+}
+
+/** `progressIn` of one job. */
+export function progressInJob<T extends { job: Job }>(
+  data: T,
+  tell: <J extends Told>(job: J) => J,
+): T {
+  const job = tell(data.job);
+  return job === data.job ? data : { ...data, job };
+}
+
+/** `progressIn` of a layer's builds. */
+export function progressInBuilds(
+  data: LayerBuilds,
+  tell: <J extends Told>(job: J) => J,
+): LayerBuilds {
+  const activeJob = data.activeJob && tell(data.activeJob);
+  return activeJob === data.activeJob ? data : { ...data, activeJob };
+}
+
+/** `matchEvent` of what belongs to a layer: its jobs, and those of no layer, such as a clean-up. */
+export const ofLayer = (layerId: string) => (event: JobEvent) =>
+  event.layerId === layerId || event.layerId === null;
+
+/**
+ * `livePollMs` where a row of its own changes just after the job has ended, or without a
+ * job: the event can come too early, or not at all.
+ */
+export const LOOSE_POLL_MS = 30_000;
 
 export function JobProgress({ job }: { job: Pick<Job, "status" | "progress"> }) {
   if (job.status !== "running") return null;

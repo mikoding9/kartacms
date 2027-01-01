@@ -29,6 +29,7 @@ import {
   JobStatusBadge,
   jobRefreshInterval,
   jobTypeLabel,
+  progressInJob,
   readAsText,
   recipeResultText,
   skippedText,
@@ -44,7 +45,7 @@ export function JobDetailPage({ id }: { id: string }) {
   const { data, error, isLoading } = usePolledSWR<JobAnswer>(
     `/api/jobs/${encodeURIComponent(id)}`,
     jobRefreshInterval,
-    { matchEvent: (event) => event.id === id },
+    { matchEvent: (event) => event.id === id, progressIn: progressInJob },
   );
 
   if (isLoading) {

@@ -41,6 +41,7 @@ const BASE = `/api/layers/${layer.id}/exports`;
 
 const created: ExportJson = {
   id: "e1",
+  jobId: null,
   layer: { id: layer.id, slug: layer.slug, title: layer.title },
   format: "gpkg",
   crs: "EPSG:4326",
@@ -53,7 +54,6 @@ const created: ExportJson = {
   status: "queued",
   progress: 0,
   error: null,
-  jobId: null,
   requestedBy: null,
   createdAt: "2026-12-21T10:00:00Z",
   expiresAt: "2026-12-28T10:00:00Z",

@@ -39,6 +39,7 @@ function job(overrides: Partial<Job>): Job {
 function exportItem(overrides: Partial<ExportJson>): ExportJson {
   return {
     id: "e1",
+    jobId: null,
     layer: { id: "l1", slug: "roads", title: "Roads" },
     format: "geojson",
     crs: "EPSG:4326",
@@ -51,7 +52,6 @@ function exportItem(overrides: Partial<ExportJson>): ExportJson {
     status: "succeeded",
     progress: 1,
     error: null,
-    jobId: null,
     requestedBy: null,
     createdAt: "2026-12-21T10:00:00Z",
     expiresAt: "2026-12-28T10:00:00Z",
@@ -409,6 +409,34 @@ describe("NotificationBell (D-145)", () => {
     );
     expect(withStalledBackground([], RUNNING, at)).toEqual([]);
     expect(withStalledBackground([], undefined, at)).toEqual([]);
+  });
+
+  it("asks for what no event tells when it is opened, unless it has just asked (D-276)", async () => {
+    const { calls } = stubFetch({
+      "GET /api/me": { body: { user: ADMIN } },
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+      "GET /api/schedules/failures": { body: { failures: [] } },
+      "GET /api/webhooks": { body: { webhooks: [] } },
+      "GET /api/background": { body: RUNNING },
+    });
+    renderBell("/layers");
+    const bell = await screen.findByRole("button", { name: "Notifications" });
+    act(() => FakeEventSource.latest().open());
+    const asked = (path: string) => calls.filter((call) => call.path === path).length;
+    await vi.waitFor(() => expect(asked("/api/background")).toBe(1));
+    const user = userEvent.setup();
+    await user.click(bell);
+    await user.click(bell);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    expect(asked("/api/webhooks")).toBe(1);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 60_000);
+    await user.click(bell);
+    await vi.waitFor(() => {
+      for (const path of ["/api/schedules/failures", "/api/webhooks", "/api/background"]) {
+        expect(asked(path), path).toBe(2);
+      }
+    });
+    vi.restoreAllMocks();
   });
 
   it("does not toast a job whose page is open", async () => {

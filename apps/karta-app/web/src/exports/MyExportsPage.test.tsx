@@ -29,6 +29,7 @@ afterEach(() => {
 function makeExport(overrides: Partial<ExportJson> = {}): ExportJson {
   return {
     id: "e1",
+    jobId: null,
     layer: { id: "l1", slug: "roads", title: "Roads" },
     format: "gpkg",
     crs: "EPSG:4326",
@@ -41,7 +42,6 @@ function makeExport(overrides: Partial<ExportJson> = {}): ExportJson {
     status: "succeeded",
     progress: 1,
     error: null,
-    jobId: null,
     requestedBy: null,
     createdAt: "2026-12-21T10:00:00Z",
     expiresAt: "2026-12-28T10:00:00Z",

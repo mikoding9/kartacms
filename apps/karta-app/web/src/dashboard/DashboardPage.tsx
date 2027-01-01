@@ -14,6 +14,7 @@ import {
   JobStatusBadge,
   jobsRefreshInterval,
   jobTypeLabel,
+  progressInJobs,
   Time,
   UploadStatusBadge,
   usePolledSWR,
@@ -232,6 +233,7 @@ function RunningJobs() {
   const { data, error } = usePolledSWR<{ jobs: Job[]; total: number }>(
     RUNNING_JOBS_KEY,
     jobsRefreshInterval,
+    { progressIn: progressInJobs },
   );
   if (!error && !data?.jobs.length) return null;
   return (

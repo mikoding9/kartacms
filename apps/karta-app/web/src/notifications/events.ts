@@ -4,6 +4,10 @@
  * last. When the browser gives up on it (an error answer, the server gone), it
  * is opened again after a growing delay. Where EventSource does not exist (tests,
  * old browsers), nothing is opened and pages keep polling.
+ *
+ * An open stream is not enough to stop asking on a timer: the server says with
+ * `event: live` whether it hears of job changes itself (D-276), and a stream that has
+ * been silent for longer than its pings allow is opened again.
  */
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { JobStatus, JobType } from "../api/types.ts";
@@ -25,12 +29,18 @@ export interface JobEvent {
   routine: boolean;
 }
 
-type Listener = (event: JobEvent) => void;
+/** `onlyProgress`: a running job got further, and nothing else about it changed. */
+type Listener = (event: JobEvent, onlyProgress: boolean) => void;
 
 const listeners = new Set<Listener>();
 const connectionListeners = new Set<() => void>();
 let source: EventSource | null = null;
-let connected = false;
+/** 0 while job changes don't reach us; else a new number each time some may have been missed. */
+let live = 0;
+let lives = 0;
+/** The jobs that run, by id, with the progress last told. */
+const running = new Map<string, number>();
+let silenceTimer: ReturnType<typeof setTimeout> | undefined;
 let attempt = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -39,10 +49,47 @@ export function retryDelay(attempts: number): number {
   return Math.min(60_000, 1000 * 2 ** attempts);
 }
 
-function setConnected(next: boolean) {
-  if (connected === next) return;
-  connected = next;
-  for (const listener of connectionListeners) listener();
+/** The server pings every 25 s: after this long without a word the stream is dead. */
+export const SILENT_MS = 60_000;
+
+function setLive(next: boolean) {
+  if (!next && live === 0) return;
+  live = next ? ++lives : 0;
+  // What was told before may be out of date by now.
+  running.clear();
+  for (const listener of [...connectionListeners]) listener();
+}
+
+/** Notes what the event says of a running job; true when it only got further. */
+function note({ id, status, progress }: JobEvent): boolean {
+  const before = running.get(id);
+  if (status !== "running") {
+    running.delete(id);
+    return false;
+  }
+  running.set(id, progress);
+  // Going back means that the job began again.
+  return before !== undefined && progress >= before;
+}
+
+/**
+ * The job with the progress that events told since it was asked for (D-276); the same
+ * object when they say nothing newer. Only ever a running job, and only its progress:
+ * a change of status is asked for, as more changes with it.
+ */
+export function withToldProgress<J extends { id: string; status: JobStatus; progress: number }>(
+  job: J,
+): J {
+  const told = job.status === "running" ? running.get(job.id) : undefined;
+  return told !== undefined && told > job.progress ? { ...job, progress: told } : job;
+}
+
+function parse(data: string): unknown {
+  try {
+    return JSON.parse(data);
+  } catch {
+    return undefined;
+  }
 }
 
 function isJobEvent(value: unknown): value is JobEvent {
@@ -55,22 +102,33 @@ function open() {
   if (source || typeof EventSource === "undefined") return;
   const next = new EventSource(EVENTS_URL, { withCredentials: true });
   source = next;
+  const heard = () => {
+    clearTimeout(silenceTimer);
+    silenceTimer = setTimeout(() => {
+      close();
+      if (listeners.size > 0) open();
+    }, SILENT_MS);
+  };
   next.onopen = () => {
     attempt = 0;
-    setConnected(true);
+    heard();
   };
+  next.addEventListener("ping", heard);
+  next.addEventListener("live", (message) => {
+    heard();
+    const told = parse((message as MessageEvent<string>).data) as { live?: unknown } | undefined;
+    setLive(told?.live === true);
+  });
   next.addEventListener("job", (message) => {
-    let event: unknown;
-    try {
-      event = JSON.parse((message as MessageEvent<string>).data);
-    } catch {
-      return;
-    }
+    heard();
+    const event = parse((message as MessageEvent<string>).data);
     if (!isJobEvent(event)) return;
-    for (const listener of [...listeners]) listener(event);
+    const onlyProgress = note(event);
+    for (const listener of [...listeners]) listener(event, onlyProgress);
   });
   next.onerror = () => {
-    setConnected(false);
+    clearTimeout(silenceTimer);
+    setLive(false);
     // CONNECTING: the browser retries by itself. CLOSED: it gave up, so we retry.
     if (next.readyState !== EventSource.CLOSED) return;
     next.close();
@@ -84,11 +142,12 @@ function open() {
 
 function close() {
   clearTimeout(retryTimer);
+  clearTimeout(silenceTimer);
   retryTimer = undefined;
   source?.close();
   source = null;
   attempt = 0;
-  setConnected(false);
+  setLive(false);
 }
 
 /** A tab nobody looks at keeps its stream this long. */
@@ -115,12 +174,12 @@ if (typeof window !== "undefined") {
 }
 
 /** Calls `onEvent` for every job event while mounted; `enabled: false` subscribes to nothing. */
-export function useJobEvents(onEvent: (event: JobEvent) => void, enabled = true): void {
+export function useJobEvents(onEvent: Listener, enabled = true): void {
   const latest = useRef(onEvent);
   latest.current = onEvent;
   useEffect(() => {
     if (!enabled) return;
-    const listener: Listener = (event) => latest.current(event);
+    const listener: Listener = (event, onlyProgress) => latest.current(event, onlyProgress);
     listeners.add(listener);
     open();
     return () => {
@@ -137,12 +196,16 @@ function subscribeConnection(listener: () => void) {
   };
 }
 
-/** True while the stream is open, so pages can poll less. */
-export function useEventStreamConnected(): boolean {
+/**
+ * 0 while job changes don't reach the tab, so pages poll. Otherwise a number that grows
+ * each time the stream (re)connects or may have missed something: nothing is replayed,
+ * so whoever shows jobs asks again when it changes.
+ */
+export function useJobEventsLive(): number {
   return useSyncExternalStore(
     subscribeConnection,
-    () => connected,
-    () => false,
+    () => live,
+    () => 0,
   );
 }
 

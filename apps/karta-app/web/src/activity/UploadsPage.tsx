@@ -34,6 +34,7 @@ import {
   formatShortDateTime,
   isJobActive,
   isUploadActive,
+  LOOSE_POLL_MS,
   POLL_MS,
   Time,
   UPLOAD_STATUS_OPTIONS,
@@ -431,7 +432,7 @@ export function UploadsPage() {
   const { data, error } = usePolledSWR<UploadsAnswer>(
     `/api/uploads?${table.query()}`,
     uploadsRefreshInterval,
-    { keepPreviousData: true },
+    { keepPreviousData: true, livePollMs: LOOSE_POLL_MS },
   );
   const onlyUnused = table.view.filters[UNUSED] === "true";
   // "Show these files" goes away as it is pressed: the focus moves to the filter it set.
@@ -703,6 +704,7 @@ export function UploadDetailPage({ id }: { id: string }) {
   const { data, error, isLoading } = usePolledSWR<UploadDetail>(
     `/api/uploads/${encodeURIComponent(id)}`,
     detailRefreshInterval,
+    { livePollMs: LOOSE_POLL_MS },
   );
 
   if (isLoading) {

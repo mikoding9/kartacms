@@ -1,6 +1,6 @@
 /** The routes of an import (D-190), and how the panel follows one. */
 import type { ScopedMutator } from "swr";
-import { POLL_MS, usePolledSWR } from "../activity/shared.tsx";
+import { LOOSE_POLL_MS, POLL_MS, usePolledSWR } from "../activity/shared.tsx";
 import { api } from "../api/client.ts";
 import type { JobEvent } from "../notifications/events.ts";
 import type { FileOutcome, ImportStatus, ImportWay, LeftOutCounts, PhotoImport } from "./types.ts";
@@ -64,18 +64,21 @@ const ofLayer = (layerId: string) => (event: JobEvent) =>
   event.layerId === layerId &&
   (event.type === "attachment_import" || event.type === "attachment_import_read");
 
+/** Its counts grow with the job's progress, and a person or a clean-up may end it. */
+const FOLLOW = { refetchOnProgress: true, livePollMs: LOOSE_POLL_MS };
+
 export const useImports = (layerId: string) =>
   usePolledSWR<{ imports: PhotoImport[] }>(
     importsKey(layerId),
     (data) => pollMs(data?.imports ?? []),
-    { matchEvent: ofLayer(layerId) },
+    { ...FOLLOW, matchEvent: ofLayer(layerId) },
   );
 
 export const useImport = (layerId: string, id: string) =>
   usePolledSWR<{ import: PhotoImport }>(
     importKey(layerId, id),
     (data) => pollMs(data ? [data.import] : []),
-    { matchEvent: ofLayer(layerId) },
+    { ...FOLLOW, matchEvent: ofLayer(layerId) },
   );
 
 /** How many files an import that has begun left out, by reason: the lists' own totals. */

@@ -51,6 +51,10 @@ const mayConcern = (user: CurrentUser, event: JobEvent): boolean =>
  * `GET /api/events` (D-145): job changes as server-sent events, so the panel
  * refreshes lists and tells the user when their jobs finish. Without a source
  * the stream sends only pings.
+ *
+ * `event: live` says whether job changes reach this stream (D-276). True also means
+ * that earlier ones may have been missed: the panel then asks for what it shows, and
+ * only while it is true may it do without a short timer.
  */
 export function eventRoutes(
   source: JobEventSource | undefined,
@@ -88,6 +92,7 @@ export function eventRoutes(
     return streamSSE(c, async (stream) => {
       const queue: JobEvent[] = [];
       let pingDue = false;
+      let liveDue = true;
       let closed = false;
       let wake: (() => void) | undefined;
       const nudge = () => {
@@ -99,7 +104,15 @@ export function eventRoutes(
         source?.subscribe((event) => {
           if (!mayConcern(user, event)) return;
           queue.push(event);
-          if (queue.length > MAX_QUEUED) queue.shift();
+          if (queue.length > MAX_QUEUED) {
+            queue.shift();
+            liveDue = true;
+          }
+          nudge();
+        }) ?? (() => {});
+      const unwatch =
+        source?.onListening?.(() => {
+          liveDue = true;
           nudge();
         }) ?? (() => {});
       const ping = setInterval(() => {
@@ -119,6 +132,12 @@ export function eventRoutes(
         // The first message sets the browser's reconnect delay and confirms the stream is open.
         await stream.writeSSE({ event: "ping", data: "{}", retry: 5000 });
         while (!closed) {
+          if (liveDue) {
+            liveDue = false;
+            const live = source?.listening === true;
+            await stream.writeSSE({ event: "live", data: JSON.stringify({ live }) });
+            continue;
+          }
           if (queue.length === 0 && !pingDue) {
             await new Promise<void>((resolve) => {
               wake = resolve;
@@ -143,6 +162,7 @@ export function eventRoutes(
         }
       } finally {
         unsubscribe();
+        unwatch();
         // The signal lives as long as the process: a listener left on it would too.
         source?.stopping?.removeEventListener("abort", close);
         clearInterval(ping);
@@ -164,7 +184,7 @@ export const eventDocs: RouteDoc[] = [
     tag: "Jobs",
     summary: "Stream job changes",
     description:
-      "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`, `routine` (it succeeded and isn't news to the person listening, as with `routine` of `GET /api/jobs`). It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; publishers the jobs they started and those of layers they manage (D-169); other users only the jobs they started. This is checked again before each change is sent, so a lost role, team, session or API key counts at once. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state.",
+      "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`, `routine` (it succeeded and isn't news to the person listening, as with `routine` of `GET /api/jobs`). It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; publishers the jobs they started and those of layers they manage (D-169); other users only the jobs they started. This is checked again before each change is sent, so a lost role, team, session or API key counts at once. `event: live` says in `live`, true or false, whether job changes reach the stream at the moment (D-276): it comes at the start, at each change, and with `true` again when changes may have been missed. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state, each time `live` comes with `true`.",
     auth: "user",
     stability: "internal",
     responses: {
