@@ -53,7 +53,7 @@ OGC API – Tiles 1.0 (Core, tileset, tilesets-list, geodata-tilesets, MVT, Open
   - Permissions and their parsed rules come from the catalog cache, so this adds no database round trip (D-044).
 - **The collections list** shows the layers the caller can read by these rules, except through a map. A public layer that no admin lists (D-208) is in it only for someone who could read it if it were private; its own address answers everyone (D-223).
 - **Status codes**: an unknown layer and a layer the caller cannot read get the same 404, so private layers do not leak. A bad or expired token gets 401 with `WWW-Authenticate: Bearer error="invalid_token"`. A malformed, unknown, revoked or expired key gets the same 401 with body `error: "invalid_api_key"`. A malformed index gets 400; a tile outside the zoom range or the matrix gets 404; an empty tile gets 204. When the database has too much to do, or a query takes too long, the answer is 503 with `Retry-After` (D-223). Errors of `/ogc` and `/pub` carry `Cache-Control: no-store`.
-- **Compression**: `karta-app` gzips a tile of 1 KB or more itself for a client that accepts it, and marks its ETag as weak (D-218). A proxy in front has nothing left to do.
+- **Compression**: `karta-app` gzips a tile of 1 KB or more itself for a client that accepts it, and marks its ETag as weak (D-218). A cached tile is stored gzipped at any size, and compressed only once (D-249). A proxy in front has nothing left to do.
 - **Caching**: the ETag is a hash of the tile bytes, and `If-None-Match` gets 304. `Cache-Control` is `public, no-cache` for a public layer, or a private layer read through a public map that opens it. Otherwise it is `private, no-cache` plus `Vary: Authorization`. Either way clients revalidate and see edits made outside kartaCMS.
 - **CORS**: `Access-Control-Allow-Origin: *`. Tokens and keys are bearer credentials, never cookies.
 - The tileset metadata advertises tile matrix limits from the stored extent, but tiles outside them are served (empty), because the extent can be out of date when the table is edited outside kartaCMS.
@@ -92,11 +92,11 @@ Live is the only mode with row-level rules (D-043).
 ## Mode 2: live with a tile cache
 
 1. The tile engine looks the tile up by layer, z/y/x and the layer's current revision. The revision is read from `karta.layers` in the same statement, so an old tile is never found under a new revision.
-2. **Hit**, and younger than the layer's maximum age: the cached tile goes straight back. A request whose `If-None-Match` matches the stored ETag gets a 304 without the bytes.
-3. **Miss**, or older than the maximum age (**stale**): PostGIS runs `ST_AsMVT`, the tile is stored in the cache under the revision read in the same statement, then returned. Empty tiles are stored too.
+2. **Hit**, and younger than the layer's maximum age: the cached tile goes straight back, gzipped as it is stored, or unpacked for a client that doesn't accept gzip (D-249). A request whose `If-None-Match` matches the stored ETag gets a 304 without the bytes.
+3. **Miss**, or older than the maximum age (**stale**): PostGIS runs `ST_AsMVT`, `karta-app` gzips the tile and stores it in the cache under the revision read in the same statement, unless that has changed since, then returns it. Empty tiles are stored too.
    - What to draw (table, columns, slug) comes from the catalog cache, which can lag behind the database for a moment. So the same statement compares it with `karta.layers`, and a tile drawn from replaced data or with other attributes is returned but not stored (D-223).
 
-The ETag is a hash of the tile bytes, stored with the tile. Responses keep `no-cache`, so clients revalidate every time, and carry `X-Karta-Cache: hit`, `miss` or `stale` (D-074). When two requests miss the same tile at once, both render it and the last write wins.
+The ETag is a hash of the tile's plain bytes, stored with the tile. Responses keep `no-cache`, so clients revalidate every time, and carry `X-Karta-Cache: hit`, `miss` or `stale` (D-074). When two requests miss the same tile at once, both render it and the last write wins.
 
 Every vector layer from a table or an upload can be cached. A cached layer must have a maximum age, from 1 minute to 30 days (1 hour by default). Switching mode does not bump the revision; leaving cached mode enqueues a purge.
 

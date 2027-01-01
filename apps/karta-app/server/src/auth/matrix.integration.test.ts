@@ -43,6 +43,8 @@ const EXPECTED: Record<string, string> = {
   getStats: "2xx 2xx 2xx 2xx 2xx 2xx",
   streamEvents: "2xx 2xx 2xx 2xx 2xx 2xx",
   createTileToken: "2xx 2xx 2xx 2xx 2xx 2xx",
+  // With a key only (D-245).
+  mcp: Array(6).fill("api_key_required").join(" "),
   listApiKeys: "2xx 2xx 2xx 2xx 2xx 2xx",
   createPersonalApiKey: "2xx 2xx 2xx 2xx 2xx 2xx",
   // Someone else's.
@@ -80,6 +82,15 @@ const EXPECTED: Record<string, string> = {
   setLayerSchedule: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   deleteLayerSchedule: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
   runLayerSchedule: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  // Made from another layer (D-253), which Planners may export and nobody else.
+  checkRecipe: "ability_required ability_required 2xx 2xx 2xx 2xx",
+  listTools: "ability_required ability_required 2xx 2xx 2xx 2xx",
+  createRecipe: "ability_required ability_required 2xx not_in_team 2xx 2xx",
+  getLayerRecipe: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  changeLayerRecipe: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  runLayerRecipe: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  deleteLayerRecipe: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  listMadeLayers: "2xx 2xx 2xx layer_not_found 2xx 2xx",
   // Of the layers they manage.
   listScheduleFailures: "ability_required ability_required 2xx 2xx 2xx 2xx",
   // Not a raster: 409 to those who may ask.
@@ -307,6 +318,7 @@ const EXPECTED: Record<string, string> = {
     "admin_required admin_required admin_required admin_required admin_required 2xx",
   getBackgroundStatus:
     "admin_required admin_required admin_required admin_required admin_required 2xx",
+  getStorageUse: "admin_required admin_required admin_required admin_required admin_required 2xx",
   listAuditEvents: "admin_required admin_required admin_required admin_required admin_required 2xx",
 };
 
@@ -320,6 +332,8 @@ const ROUTES = API_GROUP.routes.filter((r) => r.operationId !== "metrics");
 const PUBLIC: Record<string, number> = {
   apiHealth: 200,
   apiOpenApi: 200,
+  getAgentGuide: 200,
+  getAgentOpenApi: 200,
   // better-auth answers these; a stand-in does here.
   signIn: 200,
   signInSso: 200,
@@ -342,6 +356,7 @@ const OWN: Record<string, string> = {
 /** The status of each code in the tables; every use of a code has the same one. */
 const STATUS: Record<string, number> = {
   invalid_url: 400,
+  api_key_required: 401,
   ability_required: 403,
   admin_required: 403,
   export_not_allowed: 403,
@@ -377,6 +392,7 @@ function withKey(route: RouteDoc, access: KeyAccess, session: string): string {
   const path = `/api${route.path.replace(/:([A-Za-z0-9_]+)/g, "x")}`;
   const rule = requirementFor(route.method.toUpperCase(), path)?.key;
   if (!rule) return "key_not_allowed";
+  if (route.operationId === "mcp") return "2xx";
   return rule === "write" && access === "read" ? "key_read_only" : session;
 }
 
@@ -418,7 +434,7 @@ const LISTS: Record<
   },
 };
 /** Lists of what everyone may use. */
-const SHARED_LISTS = ["listBasemaps", "listSpriteSets", "listFonts"];
+const SHARED_LISTS = ["listBasemaps", "listSpriteSets", "listFonts", "listTools"];
 
 /** One of each kind of thing, made for others; `title` is in the name of each. */
 interface Things {
@@ -646,6 +662,20 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       [layer, `https://data.example/${hide(randomUUID())}.geojson`, hide(`broken ${randomUUID()}`)],
     );
 
+  /** Makes the first layer one that is made from the other. */
+  async function makeFrom(layer: string, source: string): Promise<void> {
+    await sql(`insert into karta.recipes (layer_id, recipe, owner_id) values ($1, $2, $3)`, [
+      layer,
+      JSON.stringify({ version: 1, source, steps: [] }),
+      owner,
+    ]);
+    await sql(
+      "insert into karta.recipe_sources (layer_id, source_layer_id, title) values ($1, $2, 'Source')",
+      [layer, source],
+    );
+    await sql("insert into karta.layer_schedules (layer_id) values ($1)", [layer]);
+  }
+
   /** One of everything, that the outsider sees nothing of. */
   async function newThings(): Promise<Things> {
     const title = hide(`secret ${randomUUID()}`);
@@ -767,6 +797,8 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         if (!route.path.includes(":id")) return {};
         const id = await newLayer(person);
         if (route.path.includes("/schedule")) await newSchedule(id);
+        if (route.path.includes("/recipe")) await makeFrom(id, await newLayer(null));
+        if (route.path.endsWith("/made-layers")) await makeFrom(await newLayer(null), id);
         if (route.path.endsWith("/listing")) {
           await sql("update karta.layers set visibility = 'public' where id = $1", [id]);
         }
@@ -923,9 +955,18 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         ? await sql("select * from karta.maps where id = $1", [p.id])
         : [];
     const point = { type: "Point", coordinates: [13.4, 52.5] };
+    const recipe = /^(check|create)Recipe$/.test(route.operationId) && {
+      version: 1,
+      source: await newLayer(null),
+      steps: [],
+    };
     const bodies: Record<string, unknown> = {
+      checkRecipe: { recipe },
+      createRecipe: { title: "Made", teamId: planners.id, recipe },
+      changeLayerRecipe: { follow: false },
       updateMe: { name: "New name" },
       createTileToken: {},
+      mcp: { jsonrpc: "2.0", id: 1, method: "tools/list" },
       createPersonalApiKey: { name: "Mine" },
       createMapApiKey: { name: "Site" },
       updateLayer: { title: "New title" },
@@ -1072,6 +1113,9 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
     const sent = await body(route, p, own);
     if (sent && "json" in sent) headers.set("content-type", "application/json");
     if (sent && "png" in sent) headers.set("content-type", "image/png");
+    if (route.operationId === "mcp") {
+      headers.set("accept", "application/json, text/event-stream");
+    }
     const path = route.path.replace(/:([A-Za-z0-9_]+)/g, (_, name: string) => {
       if (!p[name]) throw new Error(`${route.operationId}: nothing for :${name}`);
       return p[name];
@@ -1158,7 +1202,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
               ? {}
               : { body: JSON.stringify(PUBLIC_BODIES[route.operationId] ?? {}) }),
           });
-          const open = ["/health", "/openapi.json"].includes(route.path);
+          const open = /^\/(health|openapi\.json|agents\/.+)$/.test(route.path);
           expect(res.status).toBe(open ? 200 : 403);
           if (!open) expect(await res.json()).toMatchObject({ error: "key_not_allowed" });
           return;
@@ -1236,9 +1280,9 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       const [before, all] = [await stats("outsider"), await stats("admin")];
       await newThings();
       expect(await stats("outsider")).toEqual(before);
-      expect(before).toMatchObject({ users: null, storageBytes: null, jobs: null });
+      expect(before).toMatchObject({ users: null, jobs: null });
       const after = await stats("admin");
-      for (const figure of ["layers", "maps", "styles", "storageBytes"]) {
+      for (const figure of ["layers", "maps", "styles"]) {
         expect(after[figure], figure).toBeGreaterThan(all[figure] as number);
       }
     });

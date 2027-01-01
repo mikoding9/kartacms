@@ -22,9 +22,9 @@ At least one replica must have `background` or `all`. Replicas without it hold n
 | Work | Where | When | What |
 |---|---|---|---|
 | A round | Timer | Every 15 seconds, after "Reload now", and when a schedule's job ends | Settles the runs whose jobs have ended, and gives those that are due to Hatchet. After a round that failed, the next comes a minute later |
-| `app_schedule_run` | Hatchet | One for each run | Fetches the file and records its replace, or refreshes a registered table. At most four at once over all replicas, two for the schedules of one person (D-223), and one per host |
+| `app_schedule_run` | Hatchet | One for each run | Fetches the file and records its replace, refreshes a registered table, or records the run of a recipe (D-253). At most four at once over all replicas, two for the schedules of one person (D-223), and one per host |
 | Maps of sample data | Timer | After each round, and when the load of an upload ends | Makes the map of sample data whose load has succeeded (D-219) |
-| The clean-up of uploads | Timer | Every 10 minutes | Abandoned uploads, files that arrived late, and files of old schedules. One replica at a time, under a lock of its own |
+| The clean-up of uploads | Timer | Every 10 minutes | Abandoned uploads, files that arrived late, files of old schedules, earlier files of replaced data, and files that no layer has used for `KARTA_UNUSED_UPLOAD_DAYS` (D-258). One replica at a time, under a lock of its own |
 
 - **Rounds take no lock**: each replica does its own, and a run is claimed in its row, so two rounds at once share what is due and settle a run once. "Reload now" and the end of a job begin a round at once on a replica that does them. Where another replica answers the request, the run starts within 15 seconds.
 
@@ -134,12 +134,12 @@ Milestone 6 offers two modes: `live` and `cached`. Milestone 7 adds `published` 
   - `published` answers `use_publish` (400) unless the layer is already published: a build publishes a layer (D-078). `cached` on a layer that is not a vector layer from a table or an upload answers `mode_not_supported` (409).
   - The maximum age is whole seconds from 60 to 2,592,000 (30 days), else `invalid_cache_max_age` (400). Switching to cached keeps the stored maximum age, or sets 1 hour. A maximum age may be set while live; it is kept for later.
   - Neither the mode nor the maximum age bumps the revision: tile contents do not change. A zoom change still does.
-- `GET /api/layers/:id/cache` (whoever manages the layer) answers `{ cache: { tiles, bytes, currentTiles, oldest, newest, lastPurge } }`. It is counted from `karta.tile_cache` when asked, under `statement_timeout`; nothing is counted per tile request. `tiles`, `bytes`, `oldest` and `newest` cover every row of the layer; `currentTiles` counts the fresh rows at the current revision (0 when not cached). `lastPurge` is the newest `tile_cache_purge` job of the layer, or null.
+- `GET /api/layers/:id/cache` (whoever manages the layer) answers `{ cache: { tiles, bytes, currentTiles, oldest, newest, lastPurge } }`. It is counted from `karta.tile_cache` when asked, under `statement_timeout`; nothing is counted per tile request. `tiles`, `bytes`, `oldest` and `newest` cover every row of the layer, and `bytes` counts the tiles as stored, gzipped; `currentTiles` counts the fresh rows at the current revision (0 when not cached). `lastPurge` is the newest `tile_cache_purge` job of the layer, or null.
 - `DELETE /api/layers/:id/cache` empties the layer's cache in any mode: it answers 202 with `{ job }`, a purge with scope `all`, or the one already queued.
-- **Purges** are recorded in the transaction of the change and enqueued after it commits, with scope `stale`: when a cached layer's revision is bumped (a zoom change or the refresh action), and when a layer leaves cached mode. None is recorded when a queued purge of the same layer already covers it (a queued `all` covers `stale`), nor when a layer is deleted: the worker's sweep removes those tiles.
-- **The tile path** (`src/tiles/cached.ts`) chooses by the mode in the catalog cache. A cached tile costs one statement that reads the layer's mode, revision and maximum age with the tile stored at that revision (rule 2). A fresh tile is a **hit**: its stored bytes and ETag, or 304 for a matching `If-None-Match` without reading the bytes. No tile (**miss**) or one older than the maximum age (**stale**): it is rendered and stored in one more statement, which reads the revision again. Empty tiles are stored as zero bytes. The stored ETag is the same hash of the bytes a live tile gets.
+- **Purges** are recorded in the transaction of the change and enqueued after it commits, with scope `stale`: when a cached layer's revision is bumped (a zoom change or the refresh action), and when a layer leaves cached mode. None is recorded when a queued purge of the same layer already covers it (a queued `all` covers `stale`), nor when a layer is deleted: the worker's cleanup removes those tiles.
+- **The tile path** (`src/tiles/cached.ts`) chooses by the mode in the catalog cache. A cached tile costs one statement that reads the layer's mode, revision and maximum age with the tile stored at that revision (rule 2). A fresh tile is a **hit**: its stored bytes and ETag, or 304 for a matching `If-None-Match` without reading the bytes. No tile (**miss**) or one older than the maximum age (**stale**): it is rendered in one more statement, which reads the revision again, gzipped, and stored in another on the same connection, unless the revision has changed since. Tiles are stored gzipped and sent as they are to clients that accept gzip; the others get them unpacked (D-249). Empty tiles are stored as zero bytes. The stored ETag is the hash of the plain bytes, the same as a live tile's.
   - If the database says the layer is no longer cached (the catalog lagged), the tile is rendered live and not stored. If the layer is gone, the answer is 404.
-  - If only storing fails (a role without the grant, say), the tile is rendered alone and served, and the failure is logged once. Render errors are not hidden.
+  - If only storing fails (a role without the grant, say), the rendered tile is served all the same, and the failure is logged once. Render errors are not hidden.
   - Responses for cached layers carry `X-Karta-Cache: hit | miss | stale` on 200, 204 and 304; live tiles carry none. `/ogc` exposes the header through CORS. `Cache-Control` stays `no-cache`.
 
 ## Published mode (D-077 to D-081)
@@ -197,17 +197,30 @@ An upload belongs to a team, and is for that team's publishers; one without a te
   - With `sourceSrid` (a CSV only, D-119) the worker reads the CSV's coordinates in that coordinate system instead of WGS84; it goes into the payload as `source_srid`. Refused with `invalid_body` (400) for any other file, and `srid_not_found` (422) when PostGIS does not know the SRID.
 - `GET /api/layers/:id/files` (whoever manages the layer): the files the layer's data came from, newest first, with the action (`load`, `replace`, `reprocess`) and which one is current.
 - `POST /api/uploads/:id/abort` aborts the multipart upload, or deletes the single object, and marks the upload `aborted`. Whoever started it may do so even after leaving the team.
-- `GET /api/uploads` (paged, see [List queries](#list-queries-d-143)) and `GET /api/uploads/:id` (with its jobs and layers): a publisher gets their teams' uploads, with the jobs and layers they may see.
+- `GET /api/uploads` (paged, see [List queries](#list-queries-d-143)) and `GET /api/uploads/:id` (with its jobs and layers): a publisher gets their teams' uploads, with the jobs and layers they may see. `unused=true` lists the stored files that no layer uses and no job reads, and `totalSize` is the bytes of all that match (D-258).
 - `GET /api/layers/:id/upload/download` (D-101): the original file, for admins, and for a publisher when it is their team's file and they manage every layer made from it.
 - Upload URLs live 1 hour. The storage key is `uploads/<upload id>/<cleaned file name>`: `[A-Za-z0-9._-]` only, no leading dot, at most 100 characters, extension kept. The original name is stored as given and never used as a path.
 - The API never returns the storage key, the multipart upload id, a job's payload or its Hatchet run id.
+
+### When an uploaded file goes (D-156, D-258)
+
+A file is kept so that its data can be loaded again and downloaded. `src/uploads/unused.ts` says what a file that no layer uses is: stored (not `pending`, not `aborted`), named by no layer, read by no queued or running job, not the zip of a photo import, a schedule's file or the sample data, and not an earlier file of a layer that is still there (`earlierUpload`: a load of it into the layer went well). An earlier file is its own state, with its own time stamp (`earlier_since`, beside `unused_since`): the list names its layer and when it goes (`earlierOf`), and it counts as unused only once its layer is deleted.
+
+- **By hand:** `DELETE /api/uploads/:id` deletes the record and then the file, under the row's lock. It refuses while a layer names the file or a job reads it (`upload_in_use`, 409), while it is still being sent, and for an hour after an abort (`upload_pending`, 409). A storage failure rolls the record back.
+- **With its layer:** `DELETE /api/layers/:id?deleteUpload=<upload id>`. The panel sends it unless the person unticks the box; without it the file stays. The id is the file the person was shown: after a replace nothing is deleted (`upload_changed`, 409).
+- **Never completed:** aborted 24 hours after its last change, 7 days after its start at most (D-155, D-196).
+- **Fetched by a schedule:** the present file and the last loaded one before it stay (D-176).
+- **After a replace by hand:** the same. `deleteReplaced` finds the stored files that were loaded into a living layer, by the jobs that went well (`jobs.layer_id`, and `result.layer_ids` for a file that made several layers). For each layer, the present file and the newest other one stay. A file goes when it is older than that for every living layer it was loaded into, the load that pushed it out went well longer ago than `KARTA_BUILD_GRACE_PERIOD` (rule 7's period, which karta-app reads for this), and `unused_since` is as old. It is one statement for all files (`replacedUpload`), which reads the succeeded loads once through `jobs_upload_id_idx`: about 9 ms with 100,000 jobs, 3,300 of them loads. Each delete asks it again under the lock, so a round deletes 50 at most.
+- **Unused for long:** `deleteUnused` writes `uploads.unused_since` on the first round after a file became unused, and clears it when something uses the file again. With `KARTA_UNUSED_UPLOAD_DAYS`, it deletes a file whose time is older than that, unless one of its jobs changed within those days, so a retried load has its days again. Without the setting it only writes the time.
+- Both passes call the same delete as a person, with the condition asked again under the lock, and log one line per file.
+- Nothing lists `uploads/` in the bucket: an object without a record is never found.
 
 Jobs (`src/jobs/`):
 
 - Job type = Hatchet task name = payload schema name: `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`, `attachment_process` and others. The payload types come from `@karta/job-types`, generated from the schemas (rule 9).
 - A job is inserted as `queued` with its own id in the payload, committed, then enqueued. The Hatchet run id is stored afterwards. If enqueueing fails or takes more than 15 s, the job is marked failed with a message that says what to do; the reason goes to the log only.
 - `GET /api/jobs` (paged, sorted and searched as in [List queries](#list-queries-d-143)) and `GET /api/jobs/:id`. Maintenance jobs (`tile_cache_purge`, `cleanup`, `attachment_process`, `attachment_import_read`) are left out unless `maintenance=true`, or `type` names them (D-076). `routine=false` leaves out the successful jobs that aren't news: those nobody started, such as a schedule's (D-176), `attachment_process`, as the form shows each file's state (D-186), and `attachment_import_read` of others: one's own is listed there without `maintenance`, since its preview waits for an answer (D-190). The live events' `routine` says the same for the person listening. A publisher sees the jobs they started and those of layers they manage (`src/jobs/access.ts`, D-169); any other answers `job_not_found` (404). Which teams lost a permission to a replace is left out of the result for them.
-- `POST /api/jobs/:id/retry`: only a failed or cancelled job (`job_not_retryable`, 409, otherwise). It resets status, progress, error, result and times, and enqueues a new run. For `vector_ingest` it also puts the upload back to `uploaded`. A sweep run (a `tile_cache_purge` without `layer_id`) answers `not_retryable` (409): the next sweep runs on schedule. A publisher retries only what they could start now: they manage the layer, or are still in the team that gets the new layers.
+- `POST /api/jobs/:id/retry`: only a failed or cancelled job (`job_not_retryable`, 409, otherwise). It resets status, progress, error, result and times, and enqueues a new run. For `vector_ingest` it also puts the upload back to `uploaded`. A cleanup answers `job_not_retryable` (409): the next one runs on schedule. A publisher retries only what they could start now: they manage the layer, or are still in the team that gets the new layers.
 - `POST /api/jobs/:id/cancel`: only a queued or running job (`job_not_cancellable`, 409, otherwise). It marks the job cancelled, then asks Hatchet to cancel the run; a failure there is only logged. The worker stands down through its guarded updates. A publisher cancels their own jobs and those of layers they manage.
 - Retry and cancel are single guarded `UPDATE ... WHERE status IN (...)` statements, so two at once cannot both succeed.
 
@@ -355,6 +368,23 @@ Routes in `src/routes/layer-fields.ts`; `src/registry/field-changes.ts` checks a
 - **Saves from before a change** don't bring an old name back. A rename raises the revision of each map whose filter it rewrites (`map_changed`). A style's `PATCH` takes the `updatedAt` it was read with and answers `style_changed` (409) when it is another now. Settings that name a field are checked again under the layer's lock (`fields_changed`, 409). A layer's `fields` are replaced as a whole, so its `PATCH` takes the list it was made from as `previousFields` and gives the same answer when the layer has another one now: a form that was open for long never deletes the labels or rules (D-180) that someone else saved. The list can take at most 256 KB as JSON (`fields_too_large`, 413).
 - **How a value is shown** is `display` in its field's settings: `link`, `image` or `markdown` (D-159, D-189), and for the first two an optional `template` such as `https://photos.example.com/{value}.jpg` (D-188). `@karta/job-types/field-display` says what suits a type: any of them for text, a template with a link or an image for whole numbers. A save that doesn't fit is `400 invalid_fields`; a stored setting that no longer fits is left out where it is read. `@karta/job-types/address-template` checks a template by filling it with two values that must give the same origin, and fills it in the browser, which checks the origin again. The server never asks for these addresses.
 
+## Layers made from other layers (D-253, D-260 to D-262)
+
+Routes in `src/routes/recipes.ts`, all `experimental` (D-254); the code is in `src/recipes/`. A recipe is checked by `checkRecipe` (`packages/schemas/typescript/src/recipe.ts`), which the panel uses too: it works out the fields and the kind of shape after each step.
+
+- `POST /api/recipes/check` checks and makes nothing. `POST /api/recipes` checks, records a `recipe_run` job and answers 202 with it. `GET`, `PUT` and `DELETE /api/layers/:id/recipe`, and `POST …/recipe/run`, are for whoever manages the layer. `GET /api/layers/:id/made-layers` lists what is made from a layer, and from that in turn, as far as the reader may see it.
+- **Rights** (`rights.ts`): each source must be a vector layer in PostGIS, or a raster of values whose uploaded file is still there (D-261), that the person reads whole and may export, and that has no row rule for any team. A layer that a custom tool gets is a source too. The layers are locked in the order of their ids, and the rights are read in a second statement, so a rule stored at the same moment is seen. A source that is closed to the person reads as one that isn't there.
+- **Two owners:** the layer belongs to its team, the recipe to the person who last saved or ran it. A run uses that person's rights as they are then.
+- **What others see** (`hide.ts`): someone who manages the made layer but can't open a source gets a made-up id for it, no title, and neither the conditions nor the field names that came from it. Such a recipe can't be sent back. What a custom tool was given and what it reported is left out for them too.
+- **Following** (`schedules/want.ts`, `runner.ts`): each made layer has a row in `layer_schedules` without an address. A round wants a run when a source's `revision` differs from `recipes.source_state`, at most every 10 minutes for one layer. It isn't wanted while the schedule is paused or the recipe has stopped. Times can be set as well, for sources that change outside Karta.
+- **A row rule** stored on a source sets `recipes.stopped` in the same transaction (`made.ts`). The answer names the made layers in `madeLayers`.
+- **Refused on a made layer** (409 `layer_has_recipe`): feature edits and restores, new data, field changes, attachments, and an address in its schedule. A layer's JSON says `hasRecipe`.
+- **Too often:** three runs within 10 minutes make the next one wait. One that a person asks for gets 409 `made_too_often`; one that Karta starts comes later.
+- **A first run that failed** can be retried as a job. A run of a layer that exists can't: the recipe is run again instead, as it is now.
+- **Custom tools** (D-260, `recipes/tools.ts`): the worker writes `karta.tools`, and `karta-app` only reads it. It never calls a tool. `GET /api/tools` lists them for whoever may make layers, without their addresses. The check of a recipe takes the manifests from there. `usedTools` in `GET /api/layers/:id/recipe` says which tools made the present data.
+- **A tool's own words** (`jobs/tool-words.ts`): in the error of a job or a schedule they follow ` It says: `, and are cut off for a person who can't open every layer of that run. A search in errors doesn't find them either.
+- **Recipe files** (D-262) are the panel's alone: `packages/schemas/typescript/src/recipe-file.ts` writes and reads them, and there is no route.
+
 ## Maps (D-067 to D-069)
 
 Routes under `/api` (`src/routes/maps.ts`, `src/maps/service.ts`). Any signed-in user reads the maps they may and changes their own (D-085); a publisher may make their own public (D-170); map keys need an admin.
@@ -407,6 +437,18 @@ Routes under `/api` (`src/routes/api-keys.ts`, `src/keys/`). Map keys need an ad
 - Every write sends NOTIFY `api_key`. A revoked key stops working within seconds, and within the catalog TTL at worst. A tile token already issued lives out its few minutes.
 - There is no "last used": recording it would write to the database on the tile path.
 
+### MCP, for AI agents (D-245)
+
+`POST /api/mcp` (`src/routes/mcp.ts`, `src/mcp/`) speaks the Model Context Protocol over Streamable HTTP, for the `api` role.
+
+- **No state**: each request is answered from itself, as JSON. There are no sessions and no streams (`GET` and `DELETE` get 405), so any replica can answer. The official SDK serves the specification of 2026-07-28 and clients of the versions before. Only `server.ts` imports it, and the first request loads it.
+- **Who comes in**: a personal API key in `Authorization`. A session gets `api_key_required` (401), and an `Origin` other than the public address gets `cross_origin_request_refused` (403) before the key is looked at.
+- **Tools** (`tools.ts`) call the routes of `/api` inside the process (`call.ts`): a function call with the caller's key, without the network. Guards, limits, checks, errors and the audit log are therefore those of the API. The audit log gets `via: "mcp"` in its details.
+- **Only tools refuse** what the API would allow: saving a map that is public or has a map key of its own (`map_is_public`, `map_is_embedded`), or a style that visitors see (`style_is_public`). `PUT /api/maps/:id` is sent with `visibility: "private"`, which the service refuses for a map that was made public meanwhile.
+- **`make_layer`** checks a recipe, starts its job and, called again with the job, says how far it is and which layer it made (D-253). **`list_custom_tools`** gives the custom tools with their manifests (D-260).
+- **Limit**: 60 calls a minute and key of the tools that change something, in memory, per replica. The rest of `/api` has no such limit.
+- **`check_map`** (`check.ts`) finds missing fields, empty layers, a page without a legend, layers without credits, and labels and texts with too little contrast. It reads the map; it doesn't draw it.
+
 ### The tile-token exchange with a key
 
 `POST /api/tile-tokens` with `Authorization: Bearer karta_…` needs no session. It is registered before the session guard: with a key, the key decides, even next to a session cookie; without one, the session decides as before.
@@ -450,6 +492,7 @@ Three OpenAPI documents describe what clients can call. All are public:
   - response schemas are strict objects, and integration tests check real responses against them with `expectDocumented(operationId, status, body)`;
   - `openapi/admin.json` and `openapi/pub.json` are committed copies (with a relative server URL); a test fails when they differ from the code, so every API change shows in review. `pnpm openapi` rewrites them.
 - **Version** (D-110): the root `package.json` `version` (`src/version.ts`). It is `info.version` of the documents, and `GET /api/health` reports it. The API is not stable before 1.0.0.
+- **For AI agents** (D-244, `src/agents/`): `/llms.txt`, served with the SPA, leads to `GET /api/agents/guide.md` (`guide/agent-guide.md`, the page that the website shows too) and `GET /api/agents/openapi.json` (the operations in `AGENT_OPERATIONS`, under 100 KB). All three are open, and the same for everyone.
 - **The reference page** is `/docs/api` in the SPA (see `07-admin-panel.md`).
 
 ### Errors and shapes (D-111)
@@ -460,7 +503,7 @@ Every error on `/api` and `/pub` is JSON, `{error, message, …details}`. `error
 |---|---|---|
 | The request doesn't match the schema | 400 | `invalid_body`, `invalid_query` |
 | No session; an invalid or expired token or key | 401 | `unauthenticated`, `invalid_token`, `expired_token`, `invalid_api_key` |
-| Not allowed | 403 | `admin_required`, `cross_origin_request_refused`, … |
+| Not allowed | 403 | `admin_required`, `cross_origin_request_refused`, `password_change_required` (D-259), … |
 | The resource in the path doesn't exist, or the caller can't read it | 404 | `<entity>_not_found` |
 | A conflict with a name or slug | 409 | `<entity>_<field>_taken` |
 | The resource is in the wrong state | 409 | `<entity>_not_<state>` |
@@ -484,7 +527,7 @@ Four lists page, sort and filter on the server. Common parameters: `limit` 1 to 
 | Endpoint | `q` matches | Filters | `sort` fields (default) |
 |---|---|---|---|
 | `GET /api/jobs` (publishers, admins) | type, error message | `status`, `type`, `maintenance` (D-076) | `created`, `started`, `finished`, `type`, `status` (`-created`) |
-| `GET /api/uploads` (publishers, admins) | filename | `status` | `created`, `filename`, `size`, `status` (`-created`) |
+| `GET /api/uploads` (publishers, admins) | filename | `status`, `unused` (D-258) | `created`, `filename`, `size`, `status` (`-created`) |
 | `GET /api/exports` | filename, layer title | `status` (the job's), `format`, `all` (admins) | `created`, `filename`, `size`, `expires`, `format` (`-created`) |
 | `GET /api/layers` | title, slug, keywords | `kind`, `mode`, `visibility`, `source` | `title`, `updated`, `created`, `kind`, `mode` (`title`) |
 
@@ -514,6 +557,7 @@ Four lists page, sort and filter on the server. Common parameters: `limit` 1 to 
 - **Tiles** are counted in the tile routes. On the tile path all of this adds to numbers in memory: no query, and nothing waited for (rule 2).
 - **Jobs, schedules and webhooks** are read at each scrape, one query each with a 2-second `statement_timeout`. A source that fails is left out, `karta_metrics_source_up` says 0 for it, and the log says so once. A replica with neither `api` nor `background` leaves them to the others. One without `tiles` leaves out the catalogue, which it doesn't keep.
 - No label holds the name, id or address of anything.
+- **What the installation stores** (D-263, `src/stats/storage.ts`) is a source like the others, but its answer is kept for a minute for each replica: its sums read whole tables. What counts against the limit is exact, the database's size is `pg_database_size`, and what lies in object storage is added up from the records, never listed from the bucket.
 
 ### Scheduled refresh (D-176)
 
@@ -533,7 +577,7 @@ A layer can keep its data up to date by itself: `GET`, `PUT` and `DELETE /api/la
 
 ### Loads per person (D-223)
 
-`src/jobs/loads.ts`. `record` refuses a load (`vector_ingest`, `raster_build`) with 409 `too_many_loads` when the person who starts it has `KARTA_USER_UNFINISHED_LOADS` that are queued or running, under a lock per person; so does a retry. `POST /api/uploads` refuses too, before the file is sent. Loads of schedules have no person and don't count. `enqueue` sends whose load it is as metadata: who started it, or for a schedule who set it. It isn't in the payload, so it doesn't stay in the job's row when the person is deleted.
+`src/jobs/loads.ts`. `record` refuses a load (`vector_ingest`, `raster_build`, `recipe_run`) with 409 `too_many_loads` when the person who starts it has `KARTA_USER_UNFINISHED_LOADS` that are queued or running, under a lock per person; so does a retry. `POST /api/uploads` refuses too, before the file is sent. Loads of schedules have no person and don't count. `enqueue` sends whose load it is as metadata: who started it, or for a schedule who set it. It isn't in the payload, so it doesn't stay in the job's row when the person is deleted.
 
 ### Storage per person (D-196)
 
@@ -543,6 +587,9 @@ A layer can keep its data up to date by itself: `GET`, `PUT` and `DELETE /api/la
   - their uploads that are not aborted, by `uploads.counts_for`. That is the uploader, or who set the schedule that fetched the file. It gives no rights; `uploaded_by` does. A multipart upload that arrived with another size loses its file, and then counts for nobody, unless storage could not delete it;
   - their attachments by `created_by`, as long as the row is there: deleted ones too, until the clean-up. A refused one goes a day later. A caption can be set only on one that is `processing` or `ready`, so it can't put that off;
   - for an import of photos, beside the photos it has added, what is left of the zip's size or the photos still to come, whichever is more, for who sent it. The total stays what its start checked, until the zip is deleted at the end.
+  - the tables of layers they had made from others, by `recipes.owner_id` and `recipes.bytes`, and of those they kept without the recipe, in `kept_layers` (D-253).
+- **A recipe's run** gets the room that is left as its limit. A person with a limit has one such run at a time, so two can't both fill the same room (`src/recipes/retry.ts`).
+- **The whole installation** (D-263): `KARTA_STORAGE_MAX_BYTES`. The same statement without a person gives what everyone stores, with the rows of admins and those that count for nobody; there each table is added up by itself, which PostgreSQL does with several workers. `assertRoom` asks it after the person's limit, under one advisory lock for the installation (`karta.storage`), taken only where the setting is on and held to the end of the transaction. It refuses with `409 installation_storage_limit`, with `limit` and `used` for every reader. Late files are held to 3 times that limit as well, summed over all addresses. `roomsOf` gives both rooms where no lock is wanted: a schedule's download, and a recipe's run, which gets the smaller of the two that are left, with `max_bytes_of` in its payload when that is the installation's. Runs for several people at once can each take what was left. `GET /api/me/storage` answers `installation` where the setting is on, and `GET /api/storage` gives admins the figures of the metrics (`src/stats/storage.ts`).
 - **`assertRoom`** comes last in the transaction that adds something: it takes an advisory lock on the person, then reads the sum with the new rows in it. Whoever holds that lock waits for no other, so it can't be part of a deadlock. Two uploads at the same moment can't both take the last room.
 - **Checked** when an upload, an attachment or a zip is started, and again when it is completed, since the limit may have been lowered. A refused completion leaves it pending, to be completed once there is room. The start of an import checks the photos it would add, as far as they are more than the zip.
 - **Refused** with `409 storage_limit` and `limit` in bytes. `used` is there only when it is the reader's own.
@@ -617,6 +664,7 @@ better-auth with its Drizzle adapter (D-045). It is self-hosted, with no outside
 
 - Its tables live in the `karta` schema. The role is a column of `users`: `admin`, `publisher`, `editor` or `viewer`. Teams, their members and permissions are kartaCMS tables (D-165).
 - The first admin is created at first start from two env variables (`KARTA_ADMIN_EMAIL`, `KARTA_ADMIN_PASSWORD`), and only if no user exists. An advisory lock makes sure only one replica creates it.
+- **A temporary first password** (D-259): with `KARTA_ADMIN_PASSWORD_TEMPORARY=true`, the seed sets `users.must_change_password`. While it is set, `guardApi` lets a session through to `GET /api/me` only, and `keyGate` refuses the person's API keys, the MCP server included: `403 password_change_required`. better-auth's routes come before the guard, so the session, the password change and sign-out stay open. The mark is read with the row that the session or the key needs anyway. `POST /api/auth/change-password` and a reset or invite link lift it in the transaction that stores the password, and refuse the temporary one again (`PASSWORD_UNCHANGED`, `password_unchanged`).
 - Sign-up is disabled: admins create the other users. Passwords are at least 12 characters.
 - Email (D-120): `src/mail/` (nodemailer) is the only code that sends mail. `POST /api/users` and `POST /api/users/:id/link` send the invite or reset email after the commit and answer the link with `delivery`: `null` (email off), `{status: "sent", to}` or `{status: "failed", to, error}`. `POST /api/password-resets` (no session) answers `202` for every address and, after answering, makes and emails a link for an active user; `404 email_off` without email. `GET /api/health` has `email: boolean`.
 - Feature editing (D-125 to D-128, `src/data/write.ts`, `src/data/edit-input.ts`): `GET`, `PATCH` and `DELETE /api/layers/:id/items/:fid` and `POST /api/layers/:id/items`, on upload layers with a feature id, for admins, and for Editors and Publishers in a team with `write` (which needs `read`). The rows a person may edit are the union of the rules of the teams that grant `write`, which may be fewer than they read (D-166). Geometry is GeoJSON in WGS84, transformed to the column's SRID, made multi when the column is, and checked for family, range and validity (`400 invalid_geometry` with `reason`). Values are coerced by PostgreSQL (`jsonb_populate_record`; `400 invalid_value` with `attribute`). Items carry an `etag` (`md5` of the row) and `editable`, whether the caller may edit that row; `PATCH` and `DELETE` need `If-Match` (`428 etag_required`) and answer `412 edit_conflict` with `current` when the row changed or is one the caller doesn't read. A row they read but may not edit: `403 row_not_editable`. New values outside the rows they may edit: `403 out_of_scope`. After that come the fields' own rules (D-180, `src/data/form-rules.ts`, with the shared checks in `@karta/job-types/form-rules`): `422 rules_broken` with every problem, judged in SQL on the new row, all rules for a new feature and only those of changed values for an update; `?broken=true` on `items` and `items/count` finds the rows that break one, with the same SQL. One transaction, run again after a deadlock, locks the layer (`FOR NO KEY UPDATE`), makes the change, writes `karta.feature_edits` (with the API key's name and prefix, if one was used), bumps the revision and sends the NOTIFY; after commit a cached layer gets a `stale` purge and a published layer a `vector_tile_build`, unless one is already queued. Layer JSON carries `canEdit` and `editBlock`. `GET /api/layers/:id/edits` (whoever manages the layer) pages the log. OGC API Features stays read-only.
@@ -643,7 +691,7 @@ better-auth with its Drizzle adapter (D-045). It is self-hosted, with no outside
 - kartaCMS signs tile tokens itself: HS256 JWTs with audience `karta-tiles`, carrying the user, their team ids, an admin flag, an optional list of layer ids and, for a map token, the map id. A map token carries no teams and is never an admin token. A token keeps its teams until it expires. better-auth's JWT plugin keeps its keys in the database, which the tile path must not read.
 - The token-signing secret (`KARTA_TILE_TOKEN_SECRET`) is one env value shared by all replicas. A second, previous value (`KARTA_TILE_TOKEN_PREVIOUS_SECRET`) is accepted for verification only, so the secret can be rotated without invalidating live tokens. Lifetime: `KARTA_TILE_TOKEN_TTL_SECONDS`, 300 by default.
 - Sign-in through one provider (D-137, D-194) is another way to obtain the same session; see Single sign-on below.
-- Session cookies set the `Secure` flag only when the public app URL is HTTPS.
+- Sign-in cookies are bound to the exact host when the public app URL is HTTPS (D-257, `cookieSettings` in `src/auth/auth.ts`): `__Host-karta.session_token`, `__Host-karta.state` and `__Host-karta.dont_remember`, each with `Secure`, `Path=/` and no `Domain`. Over plain HTTP they keep better-auth's names (`better-auth.session_token`…) without `Secure`. Nothing in Karta reads a cookie by its name; better-auth does.
 
 ### Single sign-on (D-137, D-167, D-194)
 

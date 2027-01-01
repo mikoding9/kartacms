@@ -27,7 +27,7 @@ So Karta is not a replacement, and it can stand beside them. GeoServer can read 
 
 **Karta must not waste resources.** I want it to run on the smallest server that can do the work. That matters most where servers are expensive, but it is good everywhere. A smaller server costs less and uses less energy, and I love this planet.
 
-In our test, all of Karta ran in the memory of a 2 GB server with swap turned on: the app, the worker, the database, the storage and the job queue. If you already have a database and storage, Karta's own two containers passed in 1 GB with swap. For daily work we recommend [a little more](/docs/operate/requirements/#memory).
+In our test, all of Karta ran in the memory of a 2 GB server with swap turned on: the app, the worker, the database, the storage and the job queue. On a rented server of that size, with the files on S3, every job finished too. If you already have a database and storage, Karta's own two containers passed in 1 GB with swap. For daily work we recommend [a little more](/docs/operate/requirements/#memory).
 
 This shaped the design:
 
@@ -53,13 +53,19 @@ I chose TypeScript and Python because software has to be looked after for years.
 
 Karta does not try to be the fastest. It tries to be fast enough on a small server, and easy to keep running.
 
+## How I built it
+
+I have worked as a spatial software engineer for 8 years, and Karta has been in my mind for the last 3. By the time I wrote the first line, I knew what it should do, and what it should leave out.
+
+Coding agents helped me a lot, and that is why it came together so quickly. The design and the decisions are mine, and so is the responsibility when something breaks. The reasons are [written down](https://github.com/mikoding9/kartacms/blob/release/docs/decisions/decision-log.md), so you can check them, and disagree.
+
 ## Who it is for
 
 Anyone who likes maps. But I think most of the people who do serious work with them, in government and in companies: people who have data that others need, and no team to build a platform for it.
 
 ## Where it stands
 
-Karta is open source, and it is not at version 1 yet. If you need to serve WMS or WMTS, use GeoServer: Karta does not offer them. The [known limitations](/docs/operate/known-limitations/) are written down, and so are [the reasons for every decision](https://github.com/mikoding9/kartacms/blob/release/docs/decisions/decision-log.md).
+Karta is open source, and it is not at version 1 yet. If you need to serve WMS or WMTS, use GeoServer: Karta does not offer them. The [known limitations](/docs/operate/known-limitations/) are written down.
 
 If this is the tool you were looking for as well, [try it](/docs/quick-start/), and tell me what is missing.
 

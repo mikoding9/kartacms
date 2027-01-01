@@ -12,7 +12,7 @@ import pg from "pg";
 import { asker } from "../net/asker.js";
 import { ClientGoneError, FairQueue, type FairQueueObserver } from "../net/fair-queue.js";
 import { Canceller } from "./cancel.js";
-import { type Db, poolSettings } from "./client.js";
+import { type Db, poolSettings, surviveLostConnections } from "./client.js";
 import * as schema from "./schema.js";
 
 /** How many of the connections are for public queries: about seven of ten, and never all. */
@@ -38,8 +38,6 @@ function toMs(timeout: string): number {
   const [, n = "0", unit = "ms"] = /^(\d+)(ms|s|min)?$/.exec(timeout) ?? [];
   return Number(n) * (UNITS[unit] ?? 1) || Number.POSITIVE_INFINITY;
 }
-
-const ignore = () => {};
 
 /** Every way to a connection leads through `connect`: a query, a statement, a transaction. */
 function queueFor(pool: pg.Pool, queue: FairQueue, canceller: Canceller | undefined): void {
@@ -74,13 +72,8 @@ function queueFor(pool: pg.Pool, queue: FairQueue, canceller: Canceller | undefi
     client.release = (e) => {
       signal?.removeEventListener("abort", gone);
       if (!cancelled) return giveBack(e);
-      // A cancelled query is an error, but its connection is as good as before. Should it
-      // break while this waits, the pool sees that itself; unheard, it would end the process.
-      client.on("error", ignore);
-      void cancelled.settled(client).then((known) => {
-        giveBack(!known);
-        client.off("error", ignore);
-      });
+      // The cancelled query is an error, but its connection is as good as before.
+      void cancelled.settled(client).then((known) => giveBack(!known));
     };
     return client;
   }
@@ -110,5 +103,6 @@ export function createPublicDb(url: string, options: PublicDbOptions): Db {
   pool.on("error", (err) => {
     console.warn(`database: idle connection closed: ${err.message}`);
   });
+  surviveLostConnections(pool);
   return drizzle(pool, { schema, casing: "snake_case" });
 }

@@ -25,6 +25,7 @@ done
 ```
 
 - **Run what you checked.** A tag can be moved after the check, a digest can't. `docker buildx imagetools inspect ghcr.io/mikoding9/kartacms/karta-app:X.Y.Z` prints the digest; put it in `.env` as `KARTA_APP_IMAGE=ghcr.io/mikoding9/kartacms/karta-app:X.Y.Z@sha256:…`, and the same for `KARTA_WORKER_IMAGE`. Change them at each upgrade: `KARTA_VERSION` no longer chooses the image then.
+- **A custom tool** (D-260) has its own releases and its own way to check them. `KARTA_VERSION` never chooses its image.
 - **What is in an image:** add `--predicate-type https://spdx.dev/Document/v2.3 --format json --jq '.[].verificationResult.statement.predicate'` to the image's command. It prints two lists in the SPDX format, for amd64 and arm64, which scanners such as Grype and Trivy read.
 - **Without a GitHub account,** [cosign](https://docs.sigstore.dev/cosign/) 3 checks the images, because the statements are in the registry too:
 
@@ -80,6 +81,14 @@ One `karta-app` is enough for most. A second one keeps maps and the panel up whi
 - **Limits on sign-in and password reset** count in each replica, so with two a client gets each limit twice (D-121).
 - **Metrics:** let Prometheus read [each replica by its own address](#monitor).
 - **Slow live tiles:** serve the layer as cached or published instead. See [layer modes](architecture/04-tile-request-flow.md).
+
+## Several installations under one parent domain
+
+For example `a.example.org` and `b.example.org`. A session of one is never valid on the other, as long as each has its own `KARTA_AUTH_SECRET` and its own database.
+
+- **Give each its own `KARTA_AUTH_SECRET` and database.** The cookie is signed with the secret, and the session is looked up in the database.
+- **Serve them over HTTPS.** The sign-in cookies are then bound to the exact host (D-257): another host under `example.org` can neither set them nor put its own before them. Over plain HTTP there is no such protection.
+- **Keep other hosts off that parent domain,** the storage host included, or register the parent domain on the [Public Suffix List](https://publicsuffix.org/). Any host under `example.org` can still set so many cookies for `example.org` that a browser drops those of an installation, which signs people out. No cookie name stops that. On the list, browsers treat each name under the domain as a site of its own. It reaches browsers with their releases, so it takes months to hold everywhere.
 
 ## What holds state
 
@@ -160,6 +169,35 @@ After a restore, a registered table that an admin had unlocked for editing (D-19
 
 CI runs this whole round trip on every change: it backs up, removes every volume and `.env`, restores, and checks that a published layer and a public map still serve.
 
+## Remove an instance from a shared PostgreSQL server
+
+Where several instances share a PostgreSQL server (D-209), `scripts/db-setup.sh --remove-instance NAME` drops one of them: the database `NAME` and the logins `NAME_owner`, `NAME_app` and `NAME_worker` (D-255). **It can't be undone.**
+
+1. Back up the database, if you may want it again: `pg_dump -Fc --exclude-table-data=karta.tile_cache -d <URL of the database NAME> -f NAME.dump`. Copy its files in storage too, as [Back up](#back-up) says.
+2. Stop the instance's containers: `docker compose stop karta-app karta-worker`, and `karta-background` where you have one. Do it on every machine that runs one of them. Close any `psql` and any pooler that is connected to the database.
+3. Remove it, as the role that made it or as a superuser:
+
+   ```sh
+   KARTA_DB_ADMIN_URL=postgresql://admin:…@host:5432/postgres scripts/db-setup.sh --remove-instance NAME
+   ```
+
+   It says what it will drop and asks you to type the name. Where there is no terminal, pass `--confirm NAME`. It needs no `.env`.
+
+It refuses, and removes nothing:
+
+- **a name that is not an instance.** Nothing marks an instance, so the script knows one by what `--instance` leaves: the three logins, `NAME_app` in the group `karta_app` and `NAME_worker` in `karta_worker`, and their right to connect to the database. The names that `--instance` refuses are refused here too;
+- **while anyone is connected to the database.** It lists the sessions by login and application. It never ends a session itself: one that is cut off may be in the middle of a job;
+- a role that is neither the one that made the instance nor a superuser;
+- when `KARTA_DB_ADMIN_URL` connects to the database `NAME` itself. Connect to another one, such as `postgres`.
+
+It can run again. When nothing is left it says so and ends well. When the database is dropped and the logins are not, because they still own something or hold a right in another database, it shows what PostgreSQL said and ends with an error. Give what they own there to another role, revoke what they were granted, and run it again.
+
+It leaves:
+
+- **the instance's files in object storage, its Hatchet tenant, its backups and its `.env`.** Remove them yourself. On a shared Hatchet Lite, `deploy/hatchet/create-token.sh --remove-tenant NAME` removes the tenant ([Several instances on one Hatchet Lite](architecture/05-deployment.md#several-instances-on-one-hatchet-lite));
+- **the groups `karta_app` and `karta_worker`,** which the other instances use. After the last instance they are still there. To use the server for a single install then, drop them by hand: `DROP ROLE karta_app, karta_worker`;
+- every other instance, to whose databases it never connects.
+
 ## Upgrade
 
 Upgrades only go forward. There is no downgrade: to go back, restore the backup made before the upgrade, with the old version's files and image tags.
@@ -195,6 +233,45 @@ A live tile is a query in PostgreSQL. With the default of 10 database connection
 
 - For a layer that many people read, choose cached or published mode. A large layer says so itself on its page.
 - `KARTA_DB_POOL_MAX` raises the number of connections, where PostgreSQL has cores to spare. On a server with fewer cores, the live tiles a second fall with them.
+
+## Uploaded files and the room they take
+
+kartaCMS keeps the file of every upload, so that the data can be loaded again and downloaded. A file takes room in the bucket, under `uploads/`, and counts against the storage limit of the person who sent it (`KARTA_USER_STORAGE_MAX_BYTES`) and against that of the whole installation (`KARTA_STORAGE_MAX_BYTES`).
+
+**A limit for the whole installation** (D-263)
+
+`KARTA_STORAGE_MAX_BYTES` is the most that everyone together may store, in bytes. It is unset by default: no limit. Set it where several installations share a database server or a disk, or to keep one installation to a size.
+
+- **It counts what people sent,** admins too: uploaded files, files that schedules fetched, photos, PDFs, pictures on maps' pages, and the tables of layers made from other layers. A deleted person's files count as long as they are there.
+- **It does not count what kartaCMS makes from them:** the tables that files are loaded into, tiles, prepared rasters, exports, and the smaller versions of photos. Plan for 3 to 5 times the files. To keep the disk under a size, set the limit to a third or a fifth of it, and watch `karta_database_size_bytes`.
+- **When it is reached,** every new file is refused with `409 installation_storage_limit`, for admins too. The message says how much the installation has left, or that it is full when nothing is. Schedules fail with that reason. Everything that is there stays readable. Deleting files makes room: Files › Uploads lists those that no layer uses.
+- **Lowering it deletes nothing.** Nobody can add files until enough are deleted.
+- **It can be passed in two ways.** Files sent again to an address after their upload was aborted or deleted are held to 3 times the limit, with what is used, until the clean-up removes them about an hour and a half later. And layers that are made from other layers for several people at the same moment can each take the room that was left when they began.
+- **What the check costs:** it runs only when a file is added, and those who add files at the same moment wait for each other for that long. Measured as below: 1.5 ms with 200 uploads and 500 photos, 10 ms with 5,000 and 50,000, and 27 ms with 50,000 and 500,000, or 66 ms there while 20,000 uploads were begun within the last hour and a half.
+- **Reading it:** the dashboard's Storage card for admins, and the metrics under [What the installation stores](#what-the-installation-stores). From nine tenths of the limit the card says "Nearly full". Where people add files, they see what the installation uses beside their own use. A script reads the room left with `GET /api/me/storage`, which a personal API key may use (D-264): the figures of the key's own person, and the installation's. The refusal's body has `limit` and `used` too, and the operator's script reads the metrics.
+- It holds beside `KARTA_USER_STORAGE_MAX_BYTES`: a file must fit in both.
+
+**When a file goes by itself**
+
+- An upload that was never completed is aborted a day after its last change.
+- A schedule keeps the present file and the one before.
+- After someone replaces a layer's data, the present file and the one before stay. An older one is deleted a day after the replace that pushed it out: the grace period of replaced builds, `KARTA_BUILD_GRACE_PERIOD`. After the upgrade to the version that began this, nothing is deleted for that period.
+- Deleting a layer in the panel deletes its file too, unless the person unticks the box. Through the API the file stays unless the request names it (`deleteUpload`).
+
+**What stays, and counts, until someone deletes it:** the file of a layer that was deleted without it, and a file whose load failed or was cancelled. These are the files that no layer uses. Files › Uploads lists them with the filter **No layer uses it**, says how much they hold and whose storage they count for, and deletes them one by one or all that are ticked.
+
+**The file before the present one** counts too, but is not one of them: the list shows it as **Earlier file of** its layer. It can be deleted by hand. It becomes a file that no layer uses when its layer is deleted.
+
+**`KARTA_UNUSED_UPLOAD_DAYS`** deletes such a file once nothing has used it for so many days. It is unset by default: nothing is deleted. Where it is set, the panel tells people after how many days such files are deleted. Set it in `.env`, for example to `30`, and run `docker compose up -d`.
+
+- The days count from when the file was last used, not from when it was uploaded. For files that were unused before the upgrade to the version with this setting, they count from that upgrade.
+- A failed load can be retried until its file goes. Each retry starts the count again.
+- The replica with the role `background` does it, every 10 minutes, and writes a line to its log for each file: `Deleted upload <id>: no layer had used it for 30 days.`
+- Files that a schedule fetched, the zips of photo imports and the sample data are not touched by it.
+
+**Other things hold more room than the uploads:** the tile files and rasters built from them, the tables in PostgreSQL, exports until they expire, and photos. Plan for 3 to 5 times the uploaded files.
+
+**Not found by anything:** an object under `uploads/` that has no record, which a crash between two steps can leave. Compare the bucket with `karta.uploads.storage_key` if the numbers do not add up.
 
 ## Storage keys
 
@@ -283,7 +360,7 @@ From outside, Caddy passes on only the bucket's path. RustFS's admin interface, 
 |---|---|---|
 | `KARTA_AUTH_SECRET` | | Everyone signs in again |
 | `KARTA_TILE_TOKEN_SECRET` | To change it without a gap, move the old value to `KARTA_TILE_TOKEN_PREVIOUS_SECRET` for one token lifetime (5 minutes), then remove that line | Without that, open maps with private layers may miss tiles until they fetch a new token |
-| `KARTA_ADMIN_PASSWORD` | It only counts while there are no users. Remove it together with `KARTA_ADMIN_EMAIL`. **If that person still has the example password, change it in the panel as well** | |
+| `KARTA_ADMIN_PASSWORD` | It only counts while there are no users. Remove it together with `KARTA_ADMIN_EMAIL`. **If that person still has the example password, change it in the panel as well.** With `KARTA_ADMIN_PASSWORD_TEMPORARY=true` at the first start, the admin had to choose their own at their first sign-in (D-259), and this value opens nothing since | |
 | `KARTA_POSTGRES_SUPERUSER_PASSWORD` | `\password postgres` | |
 | `KARTA_OWNER_DB_PASSWORD`, `KARTA_APP_DB_PASSWORD`, `KARTA_WORKER_DB_PASSWORD` | `\password karta_owner`, `karta_app`, `karta_worker`. With a database elsewhere, there, and in the three database addresses | A short interruption |
 | `HATCHET_DB_PASSWORD` | `\password hatchet` | A short interruption |
@@ -358,10 +435,14 @@ What it reports:
 | `karta_schedules{state}` | Layer schedules: `ok`, `failing`, or `stopped` after ten failures |
 | `karta_webhook_messages_waiting` | Webhook messages not delivered yet |
 | `karta_background_last_round_timestamp_seconds` | When the background work last ran with Hatchet at hand; written every minute (D-185, D-191). Missing until the first time |
-| `karta_metrics_source_up{source}` | 0 when this scrape could not read the jobs, schedules or webhooks; their numbers are then missing |
+| `karta_storage_counted_bytes{kind}` | **Exact.** What counts against the storage limits, of everyone together (D-263). `kind`: `uploads`, `attachments` (photos and PDFs), `map_pictures`, `made_layers` (the tables of layers made from other layers). The sum over the kinds is what `KARTA_STORAGE_MAX_BYTES` limits |
+| `karta_storage_limit_bytes` | `KARTA_STORAGE_MAX_BYTES`. Missing where the installation has no limit |
+| `karta_database_size_bytes` | **Exact.** The size of this installation's database, as PostgreSQL gives it: every table, with indexes, the tile cache and the tables of loaded data |
+| `karta_storage_objects_bytes{kind}` | **An estimate.** What lies in object storage as the records say. `kind`: `uploads`, `builds` (tiles and prepared rasters in use), `replaced_builds` (those that wait for the clean-up), `exports`, `attachments`, `attachment_versions` (the smaller versions of photos), `map_pictures` |
+| `karta_metrics_source_up{source}` | 0 when this scrape could not read the jobs, schedules, webhooks or storage figures; their numbers are then missing |
 | `process_*`, `nodejs_*`, `karta_build_info{version,role}` | Memory, CPU, how late the event loop runs, the version and the role |
 
-Jobs, schedules and webhooks come from the database, so every replica that reports them reports the same number: use `max`, not `sum`. Replicas with the role `tiles` alone leave them out. The replicas for background work have no published port: let Prometheus reach them on the Compose network, as `karta-background:3000`. No metric names a layer, a map, a person, an address or a key.
+Jobs, schedules, webhooks and the storage figures come from the database, so every replica that reports them reports the same number: use `max`, not `sum`. Replicas with the role `tiles` alone leave them out. The replicas for background work have no published port: let Prometheus reach them on the Compose network, as `karta-background:3000`. No metric names a layer, a map, a person, an address or a key.
 
 Alerts worth having:
 
@@ -396,7 +477,22 @@ groups:
       - alert: KartaCatalogNotListening   # changes take up to KARTA_CATALOG_TTL_SECONDS to show
         expr: karta_catalog_listening == 0
         for: 10m
+      - alert: KartaStorageNearlyFull   # over 90 % of KARTA_STORAGE_MAX_BYTES; at 100 % uploads are refused
+        expr: |
+          sum(max by (kind) (karta_storage_counted_bytes))
+            / max(karta_storage_limit_bytes) > 0.9
+        for: 15m
 ```
+
+### What the installation stores
+
+Four figures say how much room an installation takes (D-263). An admin sees the same ones on the dashboard, in the Storage card.
+
+- **`karta_storage_counted_bytes` is the number that the limit is judged by.** It is exact. It counts what people sent and what still exists: uploaded files, those under way by their announced size, files that schedules fetched, photos, PDFs, pictures on maps' pages, and the tables of layers made from other layers. Admins' files count, and so do the files of people who were deleted. It is not the room on the disk: tables, tiles and exports made from the files come on top.
+- **`karta_database_size_bytes` is the room in PostgreSQL.** It is exact, and it is what fills a database server that several installations share. It has every table of loaded data with its indexes, and the tile cache, which grows and shrinks with use.
+- **`karta_storage_objects_bytes` is the room in the bucket, as far as kartaCMS has a record of it.** It is an estimate. kartaCMS never lists the bucket. So these are not in it: a file without a record, which a crash during an upload can leave; the parts of an upload in parts that was never completed, until the store or the clean-up removes them; files sent again to an old address, for about an hour and a half; and thumbnails, sprites and fonts, whose sizes are not written down. Compare it with the store's own figure for the prefix now and then. A store's figure that is much larger means files without a record.
+- **How fresh they are:** each replica reads them once a minute and answers scrapes from that in between. One reading is two statements that scan the files' tables. Measured on a laptop with generated rows: 1 ms with 200 uploads and 500 photos, 11 ms with 5,000 uploads and 50,000 photos, and 55 to 85 ms with 50,000 uploads and 500,000 photos.
+- **Total use in the bucket,** as far as it is known: `sum(max by (kind) (karta_storage_objects_bytes))`.
 
 ### When public requests queue
 
@@ -436,11 +532,15 @@ docker compose up -d
 
 Run the second command from a shell that has not exported `.env`: Compose would take the old token from the shell. Jobs that wait stay in the queue. With Hatchet Cloud or a Hatchet of your own, make a token in its dashboard, choose its lifetime there, and put it in `.env` on every machine. The old token goes on working until its end; [after a leak](#after-a-leak), revoke it.
 
+**Several instances on one Hatchet Lite** have a tenant and a token each (D-256). Where Hatchet Lite runs: `deploy/hatchet/create-token.sh --tenant NAME --env-file PATH --force` writes a new token of that tenant into the instance's `.env` (without `--env-file` it prints the token). Then start the instance again. The tenant's earlier tokens go on working: revoke them in the dashboard, where the admin chooses the tenant first. `--remove-tenant NAME` revokes them all and removes the tenant; see [Several instances on one Hatchet Lite](architecture/05-deployment.md#several-instances-on-one-hatchet-lite). If the admin's password was changed in the dashboard, write it to `.env` and run `docker compose up -d hatchet-lite` first: the script signs in with what the container has. Hatchet lets one address sign in 10 times at once, and then once every 30 seconds (`SERVER_API_RATE_LIMIT` in `SERVER_API_RATE_LIMIT_WINDOW`, 10 in 300 seconds). `--tenant` signs in once and `--remove-tenant` twice. Past the limit the script waits as long as Hatchet says, for up to two minutes, and then asks you to run it again. To make many tenants in a row without waiting, start one every 30 seconds after the first ten.
+
 ### Hatchet's dashboard
 
 Hatchet Lite shows its tasks at `http://127.0.0.1:8888` (`KARTA_HATCHET_PORT`; from elsewhere, through an SSH tunnel). Sign in with `HATCHET_ADMIN_EMAIL` and `HATCHET_ADMIN_PASSWORD`.
 
 Nobody can make an account there by themselves (D-223). To add someone, set `HATCHET_ALLOW_SIGNUP=true` in `.env`, run `docker compose up -d hatchet-lite`, and invite them in the dashboard. Once they have their account, remove the line and run the command again.
+
+The bundled Hatchet keeps runs for 7 days (`SERVER_LIMITS_DEFAULT_TENANT_RETENTION_PERIOD` in `deploy/compose/compose.hatchet.yaml`, D-240), then drops their tables, a day at a time. It checks at its start and every 15 minutes. The setting counts for every tenant of the server. In Hatchet's database the first tenant says `720h` (`dataRetentionPeriod` in the table `Tenant`): that number drops nothing, and there is no need to change it. Karta's own record of jobs is not shortened by any of this.
 
 | Task | What it is |
 |---|---|

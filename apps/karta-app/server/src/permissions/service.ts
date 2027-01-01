@@ -31,6 +31,7 @@ import {
   makePrivateMapsOpening,
   opensLayerSql,
 } from "../maps/make-private.js";
+import { hasRecipe, type MadeLayer, stopRecipesOf } from "../recipes/made.js";
 import { type PermissionJson, rowFilterText } from "../teams/service.js";
 import { layerAccess, teamsAccess } from "../tiles/access.js";
 import { liveAttributesFor, ruleFits } from "./fit.js";
@@ -82,6 +83,9 @@ export interface PermissionService {
    * With `makePrivate` and a row rule, the public maps that show the layer whole
    * to everyone are made private in the same transaction, in that admin's name
    * (D-225), and named in `madePrivate`. Without it they stay public.
+   *
+   * A row rule also stops the recipes that use the layer (D-253): `madeLayers` are the
+   * layers made from it, which still hold every row.
    */
   put(
     layerId: string,
@@ -91,7 +95,7 @@ export interface PermissionService {
     writeAllowed?: boolean | undefined,
     manageAllowed?: boolean | undefined,
     makePrivate?: MakingPrivate | undefined,
-  ): Promise<{ permission: PermissionJson; madePrivate: MapRef[] }>;
+  ): Promise<{ permission: PermissionJson; madePrivate: MapRef[]; madeLayers: MadeLayer[] }>;
   /** Removes the team's read permission, and with it the export, write and manage ones. */
   remove(layerId: string, teamId: string): Promise<void>;
   /** The team, for the "View as" tile token (D-084); undefined if unknown. */
@@ -432,7 +436,9 @@ export function createPermissionService(
           .returning({ id: schema.permissions.id });
         if (!row) throw new Error("The permission was not stored.");
         if (writeAllowed === true) {
-          const block = featureEditBlock(layer, dataSchema);
+          const block =
+            featureEditBlock(layer, dataSchema) ??
+            ((await hasRecipe(tx, layer.id)) ? "has_recipe" : null);
           // A team that has it keeps it while the table is locked, for the next time (D-192).
           const keeps =
             block === "locked" &&
@@ -501,14 +507,16 @@ export function createPermissionService(
           makePrivate && audit && rule !== null
             ? await makePrivateMapsOpening(tx, audit, layer.id, { teamId: found.id }, makePrivate)
             : [];
-        return { teamId: found.id, layerId: layer.id, madePrivate };
+        const madeLayers =
+          rule !== null ? await stopRecipesOf(tx, layer.id, "row_rule", audit) : [];
+        return { teamId: found.id, layerId: layer.id, madePrivate, madeLayers };
       });
       const [json] = await permissions(
         db,
         and(eq(schema.permissions.layerId, id.layerId), eq(schema.permissions.teamId, id.teamId)),
       );
       if (!json) throw layerNotFound(layerId);
-      return { permission: json, madePrivate: id.madePrivate };
+      return { permission: json, madePrivate: id.madePrivate, madeLayers: id.madeLayers };
     },
 
     async remove(layerId, teamId) {

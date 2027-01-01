@@ -14,8 +14,33 @@ export const DEFAULT_UNFINISHED_LOADS = 100;
 /** Beside the input of a load's run: whose share it takes. The worker's key reads it. */
 export const PERSON_KEY = "person";
 
-const LOAD_TYPES: readonly string[] = ["vector_ingest", "raster_build"];
+const LOAD_TYPES: readonly string[] = ["vector_ingest", "raster_build", "recipe_run"];
 export const isLoad = (type: string): boolean => LOAD_TYPES.includes(type);
+
+/** A second transaction that adds a load for the person waits for the end of the first. */
+async function lockLoads(tx: DbOrTx, userId: string): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`karta.loads:${userId}`}::text, 0))`,
+  );
+}
+
+/**
+ * Whether a layer is being made with this person's rights (D-253), whoever or whatever
+ * asked. Holds the same lock as `refuseMoreLoads`, so the answer stays true until the
+ * transaction ends, and what a run that has ended takes is seen after it.
+ */
+export async function isMakingLayer(tx: DbOrTx, userId: string): Promise<boolean> {
+  await lockLoads(tx, userId);
+  const n = await tx.$count(
+    schema.jobs,
+    and(
+      eq(schema.jobs.type, "recipe_run"),
+      inArray(schema.jobs.status, ["queued", "running"]),
+      sql`${schema.jobs.payload} ->> 'owner_id' = ${userId}`,
+    ),
+  );
+  return n > 0;
+}
 
 /**
  * 409 too_many_loads when the person has as many unfinished loads as they may. With
@@ -28,11 +53,7 @@ export async function refuseMoreLoads(
   max: number,
   options: { lock?: boolean } = {},
 ): Promise<void> {
-  if (options.lock) {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`karta.loads:${userId}`}::text, 0))`,
-    );
-  }
+  if (options.lock) await lockLoads(tx, userId);
   const n = await tx.$count(
     schema.jobs,
     and(
@@ -53,8 +74,13 @@ export async function refuseMoreLoads(
 /** Whose share of the worker a load takes: who started it, or who set the schedule. */
 export async function personOf(
   db: DbOrTx,
-  job: Pick<JobRow, "createdBy" | "uploadId">,
+  job: Pick<JobRow, "type" | "createdBy" | "uploadId" | "payload">,
 ): Promise<string | null> {
+  // Made for its recipe's owner, whoever or whatever asked (D-253).
+  if (job.type === "recipe_run") {
+    const { owner_id: owner } = job.payload as { owner_id?: unknown };
+    return typeof owner === "string" ? owner : null;
+  }
   if (job.createdBy !== null || job.uploadId === null) return job.createdBy;
   const [upload] = await db
     .select({ countsFor: schema.uploads.countsFor })

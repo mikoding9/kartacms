@@ -38,9 +38,12 @@ One task per page, in five groups in the sidebar: Add data, Edit data, Make and 
 | Upload a raster | `docs/status.md` (M12) |
 | Replace a layer's data | `docs/status.md` (M16) |
 | Keep a layer up to date | `docs/status.md` (M31) |
+| Make a layer from other layers | New (D-253) |
 | Fields and rules | `docs/status.md` (M25, M32, M33) |
 | Load data from a script | Adapted from `docs/automation.md` |
+| Connect an AI agent | New (D-245); the clients' own documentation for their settings |
 | Webhooks | Adapted from `docs/webhooks.md` |
+| Write a custom tool | New (D-260), from `tools/README.md` and `packages/schemas/tools/README.md` |
 | Style a layer (editor, icons, fonts) | `docs/status.md` (M3) |
 | Build a map and choose a basemap | `docs/status.md` (M4) |
 | Share a map (public, private, with roles, embed) | `docs/status.md` (M5, M22b) |
@@ -64,6 +67,7 @@ One task per page, in five groups in the sidebar: Add data, Edit data, Make and 
 | Single sign-on with OpenID Connect | `05-deployment.md` (D-137) |
 | Backup, restore and upgrade | Adapted from `docs/operations.md` |
 | Monitoring | Adapted from `docs/operations.md` ("Monitor") |
+| Add a custom tool | New (D-260), from `05-deployment.md` and the README of karta-energy (D-268). The panel links to its address, `operate/custom-tools` |
 | Known limitations | Adapted from `docs/status.md` ("Known limitations and open items") |
 
 ### Reference

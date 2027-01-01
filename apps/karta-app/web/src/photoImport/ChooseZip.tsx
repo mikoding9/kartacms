@@ -14,7 +14,7 @@ import { layerAudience } from "../layers/attachmentSummary.ts";
 import { cx } from "../layers/shared.tsx";
 import { Alert, Button, ProgressBar, Spinner } from "../ui/index.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
-import { roomLeft, roomProblem, StorageLine, useStorage } from "../uploads/storage.tsx";
+import { roomProblem, StorageLine, useStorage } from "../uploads/storage.tsx";
 import { formatBytes, isAbortError, type UploadProgress } from "../uploads/uploadFile.ts";
 import { importPage, importsKey } from "./api.ts";
 import { importMessage } from "./messages.ts";
@@ -47,7 +47,7 @@ export function ChooseZip({
   const items = useSWR<ItemPage, ApiError>(
     `/api/layers/${encodeURIComponent(layer.id)}/items?limit=1`,
   );
-  const { storage, reload: reloadStorage } = useStorage();
+  const { storage, admin, reload: reloadStorage, fresh: freshStorage } = useStorage();
   const [file, setFile] = useState<File | null>(null);
   const [sending, setSending] = useState<Sending | null>(null);
   const [notice, setNotice] = useState<{ title?: string; text: string; error: boolean } | null>(
@@ -71,17 +71,19 @@ export function ChooseZip({
   const settings = uploads.data;
   const data = items.data?.data;
 
-  function choose(files: ArrayLike<File>) {
+  async function choose(files: ArrayLike<File>) {
     const picked = files[0];
     if (!picked || !settings) return;
-    const tooMuch = roomProblem(picked, roomLeft(storage));
-    // Perhaps they made room elsewhere: choosing it again then works.
-    if (tooMuch) reloadStorage();
-    const problem =
-      files.length > 1
-        ? "Put the photos in one zip first: select them on your computer, right-click, and choose Compress."
-        : (zipProblem(picked, settings.maxBytes) ?? tooMuch);
-    setNotice(problem ? { title: "Choose a zip", text: problem, error: true } : null);
+    const several = files.length > 1;
+    // Asked again first: a page left open must not judge by an old number.
+    const tooMuch = roomProblem(picked, await freshStorage(), { admin });
+    const notZip = several
+      ? "Put the photos in one zip first: select them on your computer, right-click, and choose Compress."
+      : zipProblem(picked, settings.maxBytes);
+    const problem = notZip ?? tooMuch;
+    // A zip that is right but finds no room is refused as any other file is.
+    const title = notZip ? "Choose a zip" : "This file cannot be used";
+    setNotice(problem ? { title, text: problem, error: true } : null);
     setFile(problem ? null : picked);
     // Picking the same file again must fire `change` again.
     if (inputRef.current) inputRef.current.value = "";
@@ -122,7 +124,7 @@ export function ChooseZip({
   function onDrop(event: DragEvent<HTMLLabelElement>) {
     event.preventDefault();
     setDragging(false);
-    choose(event.dataTransfer.files);
+    void choose(event.dataTransfer.files);
   }
 
   if (sending) {
@@ -247,7 +249,7 @@ export function ChooseZip({
             aria-label="Choose a zip"
             aria-describedby={helpId}
             className="sr-only"
-            onChange={(event) => choose(event.target.files ?? [])}
+            onChange={(event) => void choose(event.target.files ?? [])}
           />
         </label>
         <StorageLine storage={storage} />

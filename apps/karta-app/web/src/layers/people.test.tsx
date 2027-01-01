@@ -214,7 +214,8 @@ describe("What would remove a row rule, for a publisher", () => {
     await userEvent.click(mode.getByRole("radio", { name: /Cached/ }));
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
     await findToast(/only an admin can do that/);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // The message is an alertdialog itself: no other one asks.
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
     expect(calls.some((call) => call.path === `${PATH}/permissions`)).toBe(false);
   });
 
@@ -235,7 +236,8 @@ describe("What would remove a row rule, for a publisher", () => {
     const [refresh] = await screen.findAllByRole("button", { name: "Refresh" });
     await userEvent.click(refresh as HTMLElement);
     await findToast(/only an admin can do that/);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // The message is an alertdialog itself: no other one asks.
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
   });
 });
 
@@ -359,6 +361,8 @@ describe("Add layer, for publishers", () => {
     multipartThreshold: 500,
     partSize: 100,
     extensions: [".gpkg"],
+    vectorExtensions: [".gpkg"],
+    rasterExtensions: [],
   };
   function open(user: CurrentUser, routes: StubRoutes = {}) {
     vi.stubGlobal("XMLHttpRequest", createFakeXhr().Xhr);
@@ -487,7 +491,14 @@ describe("Add layer, for an admin whose team list fails", () => {
       "GET /api/sources/postgis": { body: { tables: [] } },
       "GET /api/layers": { body: { layers: [] } },
       "GET /api/uploads/settings": {
-        body: { maxBytes: 1000, multipartThreshold: 500, partSize: 100, extensions: [".gpkg"] },
+        body: {
+          maxBytes: 1000,
+          multipartThreshold: 500,
+          partSize: 100,
+          extensions: [".gpkg"],
+          vectorExtensions: [".gpkg"],
+          rasterExtensions: [],
+        },
       },
       "GET /api/teams": () =>
         fails
@@ -609,6 +620,8 @@ describe("Sharing a map, for its owner", () => {
     canEditWithoutClosed: false,
     canMakePublic: true,
     canEdit: true,
+    teams: [],
+    keywords: [],
     view: null,
     revision: 1,
     owner: { id: PUBLISHER.id, name: PUBLISHER.name },

@@ -97,6 +97,11 @@ body {
   color: var(--color-neutral-600);
 }
 
+/* There is no room beside the map's buttons on a phone: the open popup lies over them. */
+.karta-page[data-screen="phone"] .karta-viewer-popup-frame {
+  z-index: 11;
+}
+
 /* A popup as a panel at the side (D-206). MapLibre places popups with a transform. */
 .maplibregl-popup.karta-popup-side {
   inset: 0 0 0 auto;
@@ -140,16 +145,17 @@ body {
   color: var(--color-neutral-900);
 }
 
-.karta-page .maplibregl-popup-tip {
+/* With `.maplibregl-popup` too: MapLibre's own rules for the arrow are white, and may load later. */
+.karta-page .maplibregl-popup .maplibregl-popup-tip {
   border-top-color: var(--color-surface);
   border-bottom-color: var(--color-surface);
 }
-.karta-page .maplibregl-popup-anchor-left .maplibregl-popup-tip {
+.karta-page .maplibregl-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip {
   border-top-color: transparent;
   border-bottom-color: transparent;
   border-right-color: var(--color-surface);
 }
-.karta-page .maplibregl-popup-anchor-right .maplibregl-popup-tip {
+.karta-page .maplibregl-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip {
   border-top-color: transparent;
   border-bottom-color: transparent;
   border-left-color: var(--color-surface);

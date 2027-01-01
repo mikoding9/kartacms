@@ -6,6 +6,7 @@ import { Suspense, useEffect, useId, useState } from "react";
 import type { IconType } from "react-icons";
 import {
   LuArrowUpRight,
+  LuBlocks,
   LuBookOpen,
   LuCompass,
   LuFolder,
@@ -23,7 +24,6 @@ import {
   LuType,
   LuUserRound,
   LuUsers,
-  LuWebhook,
   LuX,
 } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
@@ -33,6 +33,7 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { useSession } from "../auth/session.ts";
 import { Logo, LogoMark } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
+import { useMapsHref } from "../maps/lastMap.ts";
 import { NotificationBell } from "../notifications/NotificationBell.tsx";
 import { CommandPalette, PaletteTrigger } from "../palette/CommandPalette.tsx";
 import { SampleDialogs } from "../sample/SampleDialogs.tsx";
@@ -139,10 +140,10 @@ const NAV: NavSection[] = [
         needs: "administer",
       },
       {
-        label: "Webhooks",
+        label: "Integrations",
         href: "/settings/webhooks",
-        icon: LuWebhook,
-        isActive: under("/settings/webhooks"),
+        icon: LuBlocks,
+        isActive: (path) => under("/settings/webhooks")(path) || under("/settings/tools")(path),
         needs: "administer",
       },
       { label: "Account", href: "/account", icon: LuUserRound, isActive: under("/account") },
@@ -297,6 +298,7 @@ function SidebarContent({
 }) {
   const [location] = useLocation();
   const user = useCurrentUser();
+  const mapsHref = useMapsHref(user.id, location);
   const { signOut } = useSession();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
@@ -386,6 +388,7 @@ function SidebarContent({
                     <NavLink
                       key={item.href}
                       item={item}
+                      href={item.href === "/maps" ? mapsHref : item.href}
                       active={item.isActive(location)}
                       collapsed={collapsed}
                     />
@@ -432,10 +435,13 @@ function SidebarContent({
 
 function NavLink({
   item,
+  href,
   active,
   collapsed,
 }: {
   item: NavItem;
+  /** Where it leads now: Maps goes back to the map worked on. */
+  href: string;
   active: boolean;
   collapsed: boolean;
 }) {
@@ -444,7 +450,7 @@ function NavLink({
     <li>
       <Tooltip label={item.label} side="right" disabled={!collapsed}>
         <Link
-          href={item.href}
+          href={href}
           data-tour={`nav-${item.href}`}
           aria-current={active ? "page" : undefined}
           className={cx(

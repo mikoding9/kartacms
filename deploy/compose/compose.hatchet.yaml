@@ -6,7 +6,9 @@
 
 services:
   hatchet-lite:
-    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.126.0@sha256:2ce45e1676e5ebc14cebd8408fff86f3a3933d316a93e9c30f53f6026586c335
+    # At a new version, check how deploy/hatchet/create-token.sh removes a tenant (D-256):
+    # scripts/README.md says how.
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.126.10@sha256:46515a74c9761b0bafd29ca7c73b6f7b141ab5d65e85d0fe857947bf82866468
     environment:
       DATABASE_URL: ${HATCHET_DATABASE_URL:-postgresql://hatchet:${HATCHET_DB_PASSWORD}@postgres:5432/hatchet?sslmode=disable}
       SERVER_MSGQUEUE_KIND: postgres
@@ -24,7 +26,12 @@ services:
       SERVER_ALLOW_SIGNUP: ${HATCHET_ALLOW_SIGNUP:-false}
       # How long it keeps finished runs (D-240): some 80 tables a day, 30 days by its own
       # default. A job waits at most 72 hours, and Karta keeps its own list of jobs.
+      # The server drops the tables by this setting alone. The first tenant still says 720h
+      # in Hatchet's database (dataRetentionPeriod): that number drops nothing.
       SERVER_LIMITS_DEFAULT_TENANT_RETENTION_PERIOD: 168h
+      # The most connections of each of its pools; it has several, so the total is
+      # higher: some 44 with 15. Hatchet's own default is 50 (D-272).
+      DATABASE_MAX_CONNS: ${HATCHET_DB_MAX_CONNECTIONS:-50}
       ADMIN_EMAIL: ${HATCHET_ADMIN_EMAIL}
       ADMIN_PASSWORD: ${HATCHET_ADMIN_PASSWORD}
     volumes:

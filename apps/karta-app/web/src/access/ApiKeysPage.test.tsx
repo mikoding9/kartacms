@@ -287,4 +287,14 @@ describe("ApiKeysPage", () => {
     expect(screen.getByRole("button", { name: "New personal key" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Revoke QGIS laptop" })).toBeInTheDocument();
   });
+
+  it("has a text for an AI agent, with where to begin and without a key (D-244)", async () => {
+    renderPage();
+    const text = await screen.findByRole<HTMLTextAreaElement>("textbox", {
+      name: "Text for your agent",
+    });
+    expect(text.value).toContain(`${window.location.origin}/llms.txt`);
+    expect(text.value).not.toContain("karta_");
+    expect(screen.getByRole("button", { name: "Copy text for your agent" })).toBeEnabled();
+  });
 });

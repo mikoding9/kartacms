@@ -134,6 +134,7 @@ export default defineConfig({
             "docs/guides/upload-a-file",
             "docs/guides/upload-a-raster",
             "docs/guides/add-a-remote-layer",
+            "docs/guides/make-a-layer-from-other-layers",
             "docs/guides/replace-a-layers-data",
             "docs/guides/keep-a-layer-up-to-date",
           ],
@@ -169,7 +170,10 @@ export default defineConfig({
           items: [
             "docs/guides/use-layers-in-other-software",
             "docs/guides/load-data-from-a-script",
+            "docs/guides/connect-an-agent",
+            "docs/guides/make-maps-with-an-agent",
             "docs/guides/webhooks",
+            "docs/guides/write-a-custom-tool",
           ],
         },
         {
@@ -183,6 +187,7 @@ export default defineConfig({
             "docs/operate/single-sign-on",
             "docs/operate/backup-restore-and-upgrade",
             "docs/operate/monitoring",
+            "docs/operate/custom-tools",
             "docs/operate/known-limitations",
           ],
         },

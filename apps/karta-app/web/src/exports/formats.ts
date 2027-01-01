@@ -16,7 +16,11 @@ import { type FilterRule, type Filters, filterRule } from "../layers/filters.ts"
 export const FORMATS: { value: ExportFormat; label: string; help: string }[] = [
   { value: "gpkg", label: "GeoPackage", help: "One file for QGIS and most GIS tools." },
   { value: "geojson", label: "GeoJSON", help: "For web maps and scripts. Always WGS84." },
-  { value: "csv", label: "CSV", help: "For spreadsheets. Points as x and y, other shapes as WKT." },
+  {
+    value: "csv",
+    label: "CSV",
+    help: "For spreadsheets. Points as x and y, other shapes as WKT. Text that looks like a formula gets an apostrophe in front.",
+  },
   { value: "shapefile", label: "Shapefile", help: "For older GIS tools. A zip file." },
   { value: "flatgeobuf", label: "FlatGeobuf", help: "Fast to read and stream, for large data." },
   { value: "kml", label: "KML", help: "For Google Earth. Always WGS84." },
@@ -67,16 +71,14 @@ export function parseEpsg(text: string): string | null {
 }
 
 /**
- * Whether the caller may export the layer (D-099): the server's `canExport`
- * when it sends one; else its managers, and public layers. Remote layers never
- * (D-097); uploaded rasters as their COG only (D-105).
+ * Whether the caller may export the layer (D-099). Remote layers never (D-097);
+ * uploaded rasters as their COG only (D-105).
  */
-export function layerExportable(layer: Layer, canManage: boolean): boolean {
+export function layerExportable(layer: Layer): boolean {
   if (layer.sourceType === "remote") return false;
   const raster = layer.kind === "raster" && layer.sourceType === "upload";
   if (!raster && layer.kind !== "vector") return false;
-  if (typeof layer.canExport === "boolean") return layer.canExport;
-  return canManage || layer.visibility === "public";
+  return layer.canExport;
 }
 
 /** The layer's attributes an export can choose from (the geometry is always written). */

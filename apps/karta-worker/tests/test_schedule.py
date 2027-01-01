@@ -5,7 +5,11 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from types import SimpleNamespace as NS
 from typing import Any
+from unittest.mock import MagicMock
 
+import pytest
+
+from karta_worker import app
 from karta_worker.schedule import reconcile_schedules
 
 NOW = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
@@ -35,10 +39,10 @@ class FakeHatchet:
 
 def test_off_deletes_the_cron_and_cancels_queued_and_running_runs() -> None:
     hatchet = FakeHatchet(
-        crons=[("c1", "cleanup", "0 * * * *"), ("c2", "tile_cache_sweep", "*/15 * * * *")],
-        workflows={"cleanup": "w-cleanup", "cleanup_old": "w-other", "tile_cache_sweep": "w-sweep"},
+        crons=[("c1", "cleanup", "0 * * * *"), ("c2", "other", "*/15 * * * *")],
+        workflows={"cleanup": "w-cleanup", "cleanup_old": "w-other", "other": "w-other-task"},
     )
-    reconcile_schedules(hatchet, {"cleanup": [], "tile_cache_sweep": ["*/15 * * * *"]}, NOW)
+    reconcile_schedules(hatchet, {"cleanup": [], "other": ["*/15 * * * *"]}, NOW)
 
     assert hatchet.deleted == ["c1"]
     assert len(hatchet.cancelled) == 1
@@ -74,3 +78,34 @@ def test_an_unreachable_hatchet_is_logged_not_raised(caplog: Any) -> None:
 
     assert "HATCHET_CLIENT_SERVER_URL" in caplog.text
     assert hatchet.cancelled == []
+
+
+def test_the_cron_of_the_old_sweep_goes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An installation from before D-247 has it in Hatchet, which keeps it for ever."""
+    schedules: dict[str, list[str]] = {}
+
+    class Started(Exception):
+        pass
+
+    def reconcile(_: object, wanted: dict[str, list[str]]) -> None:
+        schedules.update(wanted)
+        raise Started
+
+    monkeypatch.setenv("HATCHET_CLIENT_TOKEN", "unused")
+    for name in ("refuse_example_secrets", "wait_for_services", "check_storage", "Hatchet"):
+        monkeypatch.setattr(app, name, MagicMock())
+    monkeypatch.setattr(app, "grants", MagicMock())
+    monkeypatch.setattr(app, "temp_files", MagicMock())
+    monkeypatch.setattr(app, "tool_registry", MagicMock())
+    monkeypatch.setattr(app, "reconcile_schedules", reconcile)
+    with pytest.raises(Started):
+        app.main([])
+    assert schedules == {"cleanup": ["0 * * * *"], "tile_cache_sweep": []}
+
+    hatchet = FakeHatchet(
+        crons=[("c1", "cleanup", "0 * * * *"), ("c2", "tile_cache_sweep", "*/15 * * * *")],
+        workflows={"cleanup": "w-cleanup", "tile_cache_sweep": "w-sweep"},
+    )
+    reconcile_schedules(hatchet, schedules, NOW)
+    assert hatchet.deleted == ["c2"]
+    assert [c.filters.workflow_ids for c in hatchet.cancelled] == [["w-sweep"]]

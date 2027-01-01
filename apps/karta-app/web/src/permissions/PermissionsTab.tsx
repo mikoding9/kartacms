@@ -37,6 +37,8 @@ import { Card, SelectField } from "../layers/shared.tsx";
 import { editingSectionHref } from "../layers/tableEditing.ts";
 import { createTileTokenSource } from "../map/tileToken.ts";
 import { MapLinks } from "../maps/MapLinks.tsx";
+import { type MadeLayer, madeLayersKey } from "../recipes/api.ts";
+import { LayerLinks } from "../recipes/MadeLayersSection.tsx";
 import {
   Alert,
   Badge,
@@ -76,14 +78,17 @@ export const ROW_RULES_REASON: Record<RowRulesReason, string> = {
   remote: "Row rules do not apply to remote layers.",
 };
 
-/** `write` on a permission (D-125); absent from older servers. */
+/** `write` on a permission (D-125). */
 const writeOf = (permission: PermissionJson | undefined): boolean => permission?.write === true;
 
 /**
  * Why no team can be given edit, or null. Not while a replace runs or a registered
  * table is paused: both pass by themselves.
  */
-export function editBlockedNote(layer: Pick<Layer, "editBlock">): string | null {
+export function editBlockedNote(layer: Pick<Layer, "editBlock" | "hasRecipe">): string | null {
+  if (layer.hasRecipe) {
+    return "This layer is made from other layers, so its features can't be edited.";
+  }
   switch (layer.editBlock) {
     case "not_upload":
       return "Rasters and remote layers have no features to edit.";
@@ -109,6 +114,8 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
   const [editing, setEditing] = useState<string | null>(null);
   /** The public maps the row rule just saved doesn't reach (D-170). */
   const [bypassing, setBypassing] = useState<MapRef[]>([]);
+  /** The layers made from this one, which hold every row (D-253). */
+  const [holding, setHolding] = useState<MadeLayer[]>([]);
 
   if ((teams.isLoading && !teams.data) || (permissions.isLoading && !permissions.data)) {
     return <TableSkeleton label="Loading permissions" columns={4} />;
@@ -223,6 +230,7 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
                       aria-label={`Edit access of ${team.name}`}
                       onClick={() => {
                         setBypassing([]);
+                        setHolding([]);
                         setEditing(team.id);
                       }}
                     >
@@ -265,12 +273,22 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
           permission={byTeam.get(editingTeam.id)}
           rulesReason={reasonText}
           onClose={() => setEditing(null)}
-          onRuleSaved={setBypassing}
+          onRuleSaved={(maps, madeLayers) => {
+            setBypassing(maps);
+            setHolding(madeLayers);
+          }}
         />
       )}
       {bypassing.length > 0 && (
         <Alert tone="warning">
           These public maps still show every row: <MapLinks maps={bypassing} />.
+        </Alert>
+      )}
+      {holding.length > 0 && (
+        <Alert tone="warning">
+          {holding.length === 1 ? "This layer is" : "These layers are"} made from this one and still{" "}
+          {holding.length === 1 ? "holds" : "hold"} every row: <LayerLinks layers={holding} />.
+          Check who may read {holding.length === 1 ? "it" : "them"}.
         </Alert>
       )}
       {list.length > 0 && <ViewAs layer={layer} teams={list} />}
@@ -441,6 +459,18 @@ function ShownWholeText({ shown, team }: { shown: ShownWhole | "unknown"; team: 
   );
 }
 
+/** What a row rule means for the layers made from this one (D-253). */
+function MadeLayersText({ layers }: { layers: readonly MadeLayer[] }) {
+  const one = layers.length === 1;
+  return (
+    <p className="mt-3">
+      {one ? "This layer was" : "These layers were"} made from it and still {one ? "holds" : "hold"}{" "}
+      every row: <LayerLinks layers={layers} />. {one ? "It is" : "They are"} no longer made again.
+      Whoever may read {one ? "it" : "them"} sees those rows.
+    </p>
+  );
+}
+
 function AccessEditor({
   layer,
   team,
@@ -454,8 +484,8 @@ function AccessEditor({
   permission: PermissionJson | undefined;
   rulesReason: string | null;
   onClose: () => void;
-  /** With the public maps that show the layer whole, whatever its row rules. */
-  onRuleSaved: (publicMaps: MapRef[]) => void;
+  /** With the public maps that show the layer whole, whatever its row rules, and the made layers. */
+  onRuleSaved: (publicMaps: MapRef[], madeLayers: MadeLayer[]) => void;
 }) {
   const { mutate } = useSWRConfig();
   const attributes = layer.attributes;
@@ -473,6 +503,8 @@ function AccessEditor({
   /** Asked before a rule is stored: the public maps it doesn't reach (D-225). */
   const [asking, setAsking] = useState<ShownWhole | "unknown" | null>(null);
   const [sending, setSending] = useState<PublicMapsChoice | null>(null);
+  /** Told with it: the layers made from this one, which keep every row (D-253). */
+  const [madeLayers, setMadeLayers] = useState<MadeLayer[]>([]);
 
   /** "unknown" when they could not be asked for. */
   async function mapsShowingWhole(): Promise<ShownWhole | "unknown"> {
@@ -486,13 +518,25 @@ function AccessEditor({
     }
   }
 
+  /** None when they could not be asked for: the answer to the save names them again. */
+  async function layersMadeFromThis(): Promise<MadeLayer[]> {
+    // With a rule there already, they stopped then.
+    if (initialChoice === "rule") return [];
+    try {
+      return (await api<{ layers: MadeLayer[] }>(madeLayersKey(layer.id))).layers;
+    } catch {
+      return [];
+    }
+  }
+
   async function save() {
     if (choice === "rule") {
       setBusy(true);
       setError(null);
-      const shown = await mapsShowingWhole();
+      const [shown, made] = await Promise.all([mapsShowingWhole(), layersMadeFromThis()]);
       setBusy(false);
-      if (shown === "unknown" || shown.maps.length + shown.others > 0) {
+      setMadeLayers(made);
+      if (shown === "unknown" || shown.maps.length + shown.others + made.length > 0) {
         setAsking(shown);
         return;
       }
@@ -518,6 +562,7 @@ function AccessEditor({
     // The paths of what is sent, to put the server's errors on their nodes.
     const sent = choice === "rule" ? draftToRule(draft, attributes) : null;
     let publicMaps: MapRef[] = [];
+    let made: MadeLayer[] = [];
     try {
       if (choice === "none") {
         if (permission) await api<void>(url, { method: "DELETE" });
@@ -526,6 +571,7 @@ function AccessEditor({
           permission: PermissionJson;
           publicMaps?: MapRef[];
           madePrivate?: MapRef[];
+          madeLayers?: MadeLayer[];
         }>(url, {
           method: "PUT",
           // The rest is kept as it was; it needs read, so "none" removes it too
@@ -538,7 +584,10 @@ function AccessEditor({
             ...(sent && publicMapsChoice ? { publicMaps: publicMapsChoice } : {}),
           },
         });
-        if (sent) publicMaps = saved.publicMaps ?? [];
+        if (sent) {
+          publicMaps = saved.publicMaps ?? [];
+          made = saved.madeLayers ?? [];
+        }
         const madePrivate = saved.madePrivate ?? [];
         if (madePrivate.length > 0) {
           toast.success(
@@ -551,7 +600,7 @@ function AccessEditor({
         mutate(TEAMS_KEY),
         mutate(teamPermissionsKey(team.id)),
       ]);
-      onRuleSaved(publicMaps);
+      onRuleSaved(publicMaps, made);
       onClose();
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "invalid_row_rule" && sent) {
@@ -595,6 +644,9 @@ function AccessEditor({
   ];
 
   const canSave = choice !== "rule" || checked.ok;
+  /** Only the made layers are to be told: no public map shows the layer. */
+  const onlyMade =
+    asking !== null && asking !== "unknown" && asking.maps.length + asking.others === 0;
   const oneMap =
     asking !== null && asking !== "unknown" && asking.maps.length + asking.others === 1;
 
@@ -676,7 +728,18 @@ function AccessEditor({
       </div>
       {/* One map known: "it"; several, or not known: "them". */}
       <ConfirmDialog
-        open={asking !== null}
+        open={onlyMade}
+        onOpenChange={(next) => !next && !busy && setAsking(null)}
+        title="Layers made from this one keep every row"
+        confirmLabel="Save the rule"
+        busy={busy}
+        onConfirm={() => void send().finally(() => setAsking(null))}
+      >
+        <p>The rule hides rows from {team.name} in this layer only.</p>
+        <MadeLayersText layers={madeLayers} />
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={asking !== null && !onlyMade}
         onOpenChange={(next) => !next && sending === null && setAsking(null)}
         title={
           oneMap
@@ -698,7 +761,8 @@ function AccessEditor({
           onClick: () => void answer("keep"),
         }}
       >
-        {asking !== null && <ShownWholeText shown={asking} team={team.name} />}
+        {asking !== null && !onlyMade && <ShownWholeText shown={asking} team={team.name} />}
+        {madeLayers.length > 0 && <MadeLayersText layers={madeLayers} />}
         <p className="mt-3">
           If you leave {oneMap ? "it" : "them"} public, everyone still sees all rows there, people
           in {team.name} too. A private map no longer opens for visitors. An admin can make it

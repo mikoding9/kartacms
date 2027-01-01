@@ -31,7 +31,15 @@ const UPLOAD: UploadJson = {
   uploadedBy: { id: ADMIN.id, name: null },
   team: null,
 };
-const SHOWN = { ...UPLOAD, canDownload: false, inUse: null };
+const SHOWN = {
+  ...UPLOAD,
+  canDownload: false,
+  inUse: null,
+  mine: true,
+  layers: [],
+  layerCount: 0,
+  earlierOf: null,
+};
 
 const JOB: JobRow = {
   id: "33333333-3333-4333-8333-333333333333",
@@ -105,11 +113,18 @@ function make(
     discard: record("discard", undefined),
     tidyScheduled: record("tidyScheduled", 0),
     deleteLeftScheduled: record("deleteLeftScheduled", 0),
+    deleteReplaced: record("deleteReplaced", 0),
+    deleteUnused: record("deleteUnused", 0),
     delete: record("delete", undefined),
     checkUnused: record("checkUnused", UPLOAD),
     deleteLateFiles: record("deleteLateFiles", 0),
     tryDelete: record("tryDelete", true),
-    list: record("list", { uploads: [SHOWN], total: 1 }),
+    list: record("list", {
+      uploads: [SHOWN],
+      total: 1,
+      totalSize: SHOWN.size,
+      ownSize: SHOWN.size,
+    }),
     get: record("get", { upload: SHOWN, jobs: [], layers: [] }),
     ...overrides.uploads,
   };
@@ -124,6 +139,7 @@ function make(
     cancel: record("cancel", { ...JOB, status: "cancelled" as const }),
     layersOf: record("layersOf", [{ id: JOB.id, slug: "roads", title: "Roads" }]),
     failLost: record("failLost", 0),
+    deleteOld: record("deleteOld", 0),
     ...overrides.jobs,
   };
   const unused = () => Promise.reject(new Error("not used"));
@@ -506,7 +522,12 @@ describe("upload routes", () => {
       sort: { field: "size", descending: true },
       offset: 50,
     });
-    for (const q of ["status=nope", "sort=layer", "offset=-1", "limit=201", "page=2"]) {
+    // Files that no layer uses (D-258).
+    await req(app, "GET", "/api/uploads?unused=true");
+    expect(calls.at(-1)?.args[0]).toEqual({ unused: true });
+    await req(app, "GET", "/api/uploads?unused=false&unused=");
+    expect(calls.at(-1)?.args[0]).toEqual({ unused: false });
+    for (const q of ["status=nope", "sort=layer", "offset=-1", "limit=201", "page=2", "unused=1"]) {
       const bad = await req(app, "GET", `/api/uploads?${q}`);
       expect(bad.status, q).toBe(400);
       expect((await json(bad)).error).toBe("invalid_query");

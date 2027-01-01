@@ -8,16 +8,33 @@ import type { SsoSettings } from "../config.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { reason } from "../reason.js";
-import { endAccess } from "../users/password.js";
+import { endAccess, SAME_PASSWORD } from "../users/password.js";
 import { authLogger } from "./log.js";
 import { createSignInClaims, type SignOnChange, ssoHooks, ssoPlugin } from "./sso.js";
 import { createAuthDb } from "./transactions.js";
+
+/**
+ * How the sign-in cookies are named and sent (D-257). Over HTTPS they carry the
+ * `__Host-` prefix, as `__Host-karta.session_token`: a browser takes such a
+ * cookie only with `Secure`, `Path=/` and no `Domain`, so no other host under
+ * the same parent domain can set or shadow it. better-auth's own switch gives
+ * `__Secure-`, which allows a `Domain`; so it is off and the prefix is ours.
+ * Over plain HTTP browsers refuse both prefixes, and the names stay better-auth's.
+ */
+export function cookieSettings(publicAppUrl: string) {
+  if (!publicAppUrl.startsWith("https://")) return { useSecureCookies: false };
+  return {
+    useSecureCookies: false,
+    cookiePrefix: "__Host-karta",
+    defaultCookieAttributes: { secure: true },
+  };
+}
 
 export interface AuthOptions {
   db: Db;
   /** KARTA_AUTH_SECRET: signs session cookies. */
   secret: string;
-  /** The public app URL: cookies are Secure only when it is HTTPS. */
+  /** The public app URL: over HTTPS the cookies are Secure and bound to its host (D-257). */
   publicAppUrl: string;
   /** Sign-in with one provider (D-137, D-194); undefined: off. */
   sso?: SsoSettings | undefined;
@@ -83,7 +100,7 @@ export function createAuth({
   };
   const lockPerson = (userId: string) =>
     authDb.hooks
-      .select({ id: schema.users.id })
+      .select({ id: schema.users.id, mustChangePassword: schema.users.mustChangePassword })
       .from(schema.users)
       .where(eq(schema.users.id, userId))
       .for("update");
@@ -174,7 +191,7 @@ export function createAuth({
     },
     advanced: {
       database: { generateId: "uuid" },
-      useSecureCookies: publicAppUrl.startsWith("https://"),
+      ...cookieSettings(publicAppUrl),
     },
     databaseHooks: {
       // Only just-in-time users of single sign-on come through better-auth:
@@ -205,13 +222,27 @@ export function createAuth({
             // In the transaction that stores a changed password.
             const userId = context?.context.session?.user.id;
             if (context?.path === "/change-password" && userId) {
-              await lockPerson(userId);
+              const [person] = await lockPerson(userId);
               // A reset came first: this was the password before it.
               if (!(await stillTheirs(userId))) {
                 throw new APIError("BAD_REQUEST", {
                   code: "INVALID_PASSWORD",
                   message: "Invalid password",
                 });
+              }
+              // The password they were given was temporary (D-259): the current one
+              // was just checked, so the same again would keep it.
+              if (person?.mustChangePassword) {
+                if (context.body?.newPassword === context.body?.currentPassword) {
+                  throw new APIError("BAD_REQUEST", {
+                    code: SAME_PASSWORD.code.toUpperCase(),
+                    message: SAME_PASSWORD.message,
+                  });
+                }
+                await authDb.hooks
+                  .update(schema.users)
+                  .set({ mustChangePassword: false })
+                  .where(eq(schema.users.id, userId));
               }
               await endAccess(authDb.hooks, userId);
             }

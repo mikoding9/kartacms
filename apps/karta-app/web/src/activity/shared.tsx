@@ -54,6 +54,11 @@ const JOB_TYPE: Record<string, { label: string; done: string; failed: string }> 
     done: "Layer created",
     failed: "Creating the layer failed",
   },
+  recipe_run: {
+    label: "Make layer from other layers",
+    done: "Layer made from other layers",
+    failed: "Making a layer from other layers failed",
+  },
   attachment_process: {
     label: "Process photo or PDF",
     done: "Photo or PDF processed",
@@ -135,9 +140,14 @@ export function UploadStatusBadge({ status }: { status: UploadStatus }) {
 export const isJobActive = (job: Pick<Job, "status">) =>
   job.status === "queued" || job.status === "running";
 
-/** A photo import that ended isn't taken up again: its zip is gone, and is sent again (D-190). */
-export const canRetryJob = (job: Pick<Job, "status" | "type">) =>
-  (job.status === "failed" || job.status === "cancelled") && !isPhotoImport(job.type);
+/**
+ * A photo import that ended isn't taken up again: its zip is gone, and is sent again (D-190).
+ * A layer that couldn't be made again is run from its own page, by its present recipe (D-253).
+ */
+export const canRetryJob = (job: Pick<Job, "status" | "type" | "layerId">) =>
+  (job.status === "failed" || job.status === "cancelled") &&
+  !isPhotoImport(job.type) &&
+  !(job.type === "recipe_run" && job.layerId !== null);
 
 /** Poll every 2 s while something is still moving, and not at all once nothing is (D-061). */
 export const POLL_MS = 2000;
@@ -235,6 +245,18 @@ export function excerpt(text: string | null, length = 80): string {
   return line.length > length ? `${line.slice(0, length - 1).trimEnd()}…` : line;
 }
 
+/** "Dec 30, 10:00": a time in little room, where the year goes without saying. */
+export function formatShortDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export function Time({ iso }: { iso: string | null }) {
   if (!iso) return <span>—</span>;
   return <time dateTime={iso}>{formatDateTime(iso)}</time>;
@@ -247,6 +269,23 @@ export function deletedText(deleted: number): string {
 
 const plural = (n: number, one: string, many: string) =>
   `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/**
+ * A recipe run's result (D-253): "Made 1,234 features", and the shapes that had to be
+ * repaired on the way.
+ */
+export function recipeResultText(result: Job["result"]): string | null {
+  const counts = result?.step_counts;
+  const made = Array.isArray(counts) ? counts.at(-1) : undefined;
+  if (typeof made !== "number") return null;
+  const repaired = result?.repaired;
+  return (
+    `Made ${plural(made, "feature", "features")}` +
+    (typeof repaired === "number" && repaired > 0
+      ? `, and repaired ${plural(repaired, "invalid shape", "invalid shapes")}`
+      : "")
+  );
+}
 
 /** A zoom range: "0–14", or "5" when both ends are the same. */
 export function zoomRange(min: number, max: number): string {

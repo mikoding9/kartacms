@@ -94,14 +94,26 @@ export interface Config {
   personalMapNote: string | undefined;
   /** Signs session cookies (better-auth). */
   authSecret: string;
-  /** First admin, created at start only if no user exists (D-045). */
-  firstAdmin: { email: string; password: string } | undefined;
+  /**
+   * First admin, created at start only if no user exists (D-045). `temporary`:
+   * they must choose their own password at their first sign-in (D-259).
+   */
+  firstAdmin: { email: string; password: string; temporary: boolean } | undefined;
   /** Hatchet client settings (D-061); undefined for tiles alone, which starts no jobs. */
   hatchet: HatchetSettings | undefined;
   /** Largest file a browser may upload, in bytes (D-060). */
   uploadMaxBytes: number;
   /** The most each person may store, in bytes (D-196); undefined: no limit. */
   userStorageMaxBytes: number | undefined;
+  /** The most the whole installation may store, in bytes (D-263); undefined: no limit. */
+  storageMaxBytes: number | undefined;
+  /**
+   * KARTA_BUILD_GRACE_PERIOD in seconds: how long the worker keeps a replaced build, and
+   * karta-app an earlier file of replaced data (D-258).
+   */
+  buildGraceSeconds: number;
+  /** How long a file that no layer uses is kept, in days (D-258); undefined: for ever. */
+  unusedUploadDays: number | undefined;
   /** How many files of one person can wait and be loaded at once (D-223). */
   userUnfinishedLoads: number;
   /** Photos and PDFs on features (D-186): the largest file, in bytes, and how many a feature may have. */
@@ -234,9 +246,25 @@ export interface HatchetSettings {
   apiUrl: string | undefined;
 }
 
-const postgresUrl = z.string().refine((v) => /^postgres(ql)?:\/\//.test(v) && URL.canParse(v), {
-  message: "must be a postgres:// or postgresql:// URL",
-});
+/**
+ * `sslmode=require` as PostgreSQL's own tools and the worker read it: encrypted, without a
+ * check of who signed the certificate. node-postgres takes it for `verify-full`, which
+ * refuses providers that sign their own, such as Amazon RDS (D-272).
+ */
+function standardSslMode(url: string): string {
+  const query = new URL(url).searchParams;
+  return query.get("sslmode") === "require" && !query.has("uselibpqcompat")
+    ? `${url}&uselibpqcompat=true`
+    : url;
+}
+
+const postgresUrl = z
+  .string()
+  .refine((v) => /^postgres(ql)?:\/\//.test(v) && URL.canParse(v), {
+    message: "must be a postgres:// or postgresql:// URL",
+    abort: true,
+  })
+  .transform(standardSslMode);
 
 const httpUrl = z
   .string()
@@ -470,15 +498,6 @@ function checkSsoType(
   }
 }
 
-/** The settings of 0.5.0, before there were other kinds: refused, or sign-in would be off unnoticed. */
-function refuseOldSsoNames(env: Record<string, string | undefined>): void {
-  const old = Object.keys(env).filter((k) => k.startsWith("KARTA_OIDC_") && emptyAsUnset(env[k]));
-  if (old.length === 0) return;
-  throw new Error(
-    `Invalid configuration:\n${old.map((k) => `✖ ${k} is now ${k.replace("KARTA_OIDC_", "KARTA_SSO_")}`).join("\n")}\nRename every KARTA_OIDC_ setting and add KARTA_SSO_TYPE=oidc (D-194).`,
-  );
-}
-
 const EnvSchema = z
   .object({
     KARTA_SERVER_ROLE: z
@@ -545,6 +564,8 @@ const EnvSchema = z
       }),
     KARTA_ADMIN_EMAIL: z.email().optional(),
     KARTA_ADMIN_PASSWORD: z.string().min(12, "must be at least 12 characters").optional(),
+    // The first admin must choose their own password at their first sign-in (D-259).
+    KARTA_ADMIN_PASSWORD_TEMPORARY: bool.default(false),
     // Empty counts as unset: Compose passes `${HATCHET_CLIENT_TOKEN:-}`.
     HATCHET_CLIENT_TOKEN: z
       .string()
@@ -573,6 +594,32 @@ const EnvSchema = z
         .min(1)
         .max(2 ** 50)
         .optional(),
+    ),
+    // The same for the whole installation, admins too (D-263). Unset: no limit.
+    KARTA_STORAGE_MAX_BYTES: z.preprocess(
+      (v) => (v === "" ? undefined : v),
+      z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(2 ** 50)
+        .optional(),
+    ),
+    // The worker's setting, in its form: <n>s, <n>m, <n>h, <n>d or seconds; 24 hours by
+    // default. The worker checks that it is long enough; here it only delays a delete (D-258).
+    KARTA_BUILD_GRACE_PERIOD: z
+      .string()
+      .trim()
+      .regex(/^\d+\s*[smhd]?$/, 'must be like "24h", "30m", "2d" or a number of seconds')
+      .default("24h")
+      .transform((v) => {
+        const unit = { s: 1, m: 60, h: 3600, d: 86_400 }[v.at(-1) as "s" | "m" | "h" | "d"] ?? 1;
+        return Number.parseInt(v, 10) * unit;
+      }),
+    // Unset or 0 by default: kept for ever (D-258). Compose passes an empty string for unset.
+    KARTA_UNUSED_UPLOAD_DAYS: z.preprocess(
+      (v) => (v === "" ? undefined : v),
+      z.coerce.number().int().min(0).max(36_500).optional(),
     ),
     KARTA_USER_UNFINISHED_LOADS: z.coerce.number().int().min(1).max(100_000).default(100),
     // 20 MB and 20 files by default (D-186). The worker reads a file whole.
@@ -795,6 +842,14 @@ const EnvSchema = z
     message: "set both KARTA_SMTP_URL and KARTA_MAIL_FROM to send email, or neither (D-120)",
     path: ["KARTA_MAIL_FROM"],
   })
+  .refine(
+    (e) => !new URL(e.KARTA_PUBLIC_STORAGE_URL).hostname.startsWith(`${e.KARTA_STORAGE_BUCKET}.s3`),
+    {
+      message:
+        "leave the bucket out: Karta adds it after the host, so for AWS this is https://s3.<region>.amazonaws.com (D-271)",
+      path: ["KARTA_PUBLIC_STORAGE_URL"],
+    },
+  )
   .superRefine(checkSsoType)
   .refine(
     (e) =>
@@ -879,7 +934,6 @@ export function parseTeamMap(text: string): [string, string][] {
 
 /** Reads the configuration from the environment; throws one error listing every problem. */
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
-  refuseOldSsoNames(env);
   const parsed = EnvSchema.safeParse(env);
   if (!parsed.success) {
     throw new Error(`Invalid configuration:\n${z.prettifyError(parsed.error)}`);
@@ -923,7 +977,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     authSecret: e.KARTA_AUTH_SECRET,
     firstAdmin:
       e.KARTA_ADMIN_EMAIL && e.KARTA_ADMIN_PASSWORD
-        ? { email: e.KARTA_ADMIN_EMAIL.toLowerCase(), password: e.KARTA_ADMIN_PASSWORD }
+        ? {
+            email: e.KARTA_ADMIN_EMAIL.toLowerCase(),
+            password: e.KARTA_ADMIN_PASSWORD,
+            temporary: e.KARTA_ADMIN_PASSWORD_TEMPORARY,
+          }
         : undefined,
     hatchet:
       needsHatchet(e.KARTA_SERVER_ROLE) && e.HATCHET_CLIENT_TOKEN && e.HATCHET_CLIENT_HOST_PORT
@@ -936,6 +994,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         : undefined,
     uploadMaxBytes: e.KARTA_UPLOAD_MAX_BYTES,
     userStorageMaxBytes: e.KARTA_USER_STORAGE_MAX_BYTES,
+    storageMaxBytes: e.KARTA_STORAGE_MAX_BYTES,
+    buildGraceSeconds: e.KARTA_BUILD_GRACE_PERIOD,
+    unusedUploadDays: e.KARTA_UNUSED_UPLOAD_DAYS || undefined,
     userUnfinishedLoads: e.KARTA_USER_UNFINISHED_LOADS,
     attachments: {
       maxBytes: e.KARTA_ATTACHMENT_MAX_BYTES,

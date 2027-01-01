@@ -11,6 +11,14 @@ It is read only. `/ogc/api` is the OpenAPI document of your own Karta.
 
 Public layers need nothing. For private ones, send an [API key](/docs/guides/api-keys-and-tile-tokens/) or a tile token as `Authorization: Bearer`, or as `?api_key=` or `?token=`. The list shows only what you may read. Row rules count here too.
 
+A public map also opens its private layers. Add `?map=` and the map's slug to the layer's address, and no key is needed:
+
+```sh
+curl "https://maps.example.org/ogc/collections/cafes/items?map=city-trees&limit=10"
+```
+
+This works for every address of a layer below. Without `?map=`, a private layer answers `404`. It is not in the list of layers either way.
+
 ## Addresses
 
 `<layer>` is the layer's slug.

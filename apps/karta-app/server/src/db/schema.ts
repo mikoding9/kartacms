@@ -11,7 +11,9 @@
 import type { FieldRules } from "@karta/job-types/form-rules";
 import type { LayerInteraction, MapDesign } from "@karta/job-types/map-design";
 import type { Below } from "@karta/job-types/map-scene";
+import type { Recipe } from "@karta/job-types/recipe";
 import type { RowRule } from "@karta/job-types/row-rule";
+import type { ToolManifest } from "@karta/job-types/tool";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -959,7 +961,7 @@ export const uploads = karta.table(
     // chosen so by an admin, or the team is gone.
     teamId: uuid("team_id").references((): AnyPgColumn => teams.id, { onDelete: "set null" }),
     // The layer whose schedule fetched it (D-176); null: a person uploaded it.
-    // Only these are ever deleted by themselves. No foreign key: it says who
+    // These have their own rules for when they go. No foreign key: it says who
     // made the file, also when the layer is gone.
     scheduleLayerId: uuid("schedule_layer_id"),
     // The zip of an import of photos (D-190): not data, and never listed as a file.
@@ -968,6 +970,11 @@ export const uploads = karta.table(
     // other file. `loading` until its map is made, once; `removing` once its removal
     // has begun, which may stay so while another map uses one of its layers.
     sample: text("sample").$type<SampleState>(),
+    // Since when the clean-up has found that no layer uses the file and it is no earlier
+    // file of a living layer (D-258); null: otherwise, or the clean-up has not looked yet.
+    unusedSince: timestamp("unused_since", { withTimezone: true }),
+    // Since when the clean-up has found it to be an earlier file of a living layer.
+    earlierSince: timestamp("earlier_since", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -1210,6 +1217,9 @@ export const users = karta.table(
     // One of the four fixed roles (D-165); no default, so every insert says which.
     role: userRole("role").notNull(),
     status: userStatus("status").notNull().default("active"),
+    // The password they were given is temporary (D-259): until they choose their
+    // own, /api lets them do nothing else.
+    mustChangePassword: boolean("must_change_password").notNull().default(false),
     ...timestamps,
   },
   (t) => [
@@ -1454,6 +1464,113 @@ export const layerSchedules = karta.table(
       sql`(${t.headerName} is null) = (${t.secretCiphertext} is null) and (${t.headerName} is null or ${t.url} is not null)`,
     ),
   ],
+);
+
+/** How a layer is made from other layers (D-253). The layer is an upload layer without a file. */
+/** In recipes.last_run, written by the worker. */
+export interface RecipeLastRun {
+  tools: {
+    /** The step's number, from 1. */
+    step: number;
+    name: string;
+    version: string;
+    image: string | null;
+    manifest_hash: string;
+    params: Record<string, unknown>;
+    /** The layer of each input but the first; null: not given. */
+    inputs: Record<string, string | null>;
+    /** Reported by the tool, not checked. */
+    used: Record<string, unknown>;
+    notes: string[];
+  }[];
+}
+/**
+ * The custom tools of this Karta, as the worker found them (D-260). Only the
+ * operator installs one, with KARTA_TOOLS; karta-app reads this and never calls a tool.
+ */
+export const tools = karta.table(
+  "tools",
+  {
+    name: text("name").primaryKey(),
+    // packages/schemas/tools/tool_manifest.schema.json; the last good one, null before it.
+    manifest: jsonb("manifest").$type<ToolManifest>(),
+    manifestHash: text("manifest_hash"),
+    state: text("state").$type<"ok" | "unreachable" | "invalid">().notNull(),
+    // Why it can't be used, for people.
+    message: text("message"),
+    seenAt: timestamp("seen_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [check("tools_state", sql`${t.state} in ('ok', 'unreachable', 'invalid')`)],
+);
+export const recipes = karta.table(
+  "recipes",
+  {
+    layerId: uuid("layer_id")
+      .primaryKey()
+      .references((): AnyPgColumn => layers.id, { onDelete: "cascade" }),
+    // packages/schemas/recipes/recipe.schema.json
+    recipe: jsonb("recipe").$type<Recipe>().notNull(),
+    // Make it again when a source's revision changes.
+    follow: boolean("follow").notNull().default(true),
+    // Whose rights a run uses, and whose storage the result counts for.
+    ownerId: uuid("owner_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    // The revision of each source that the present data was made from, by layer id.
+    sourceState: jsonb("source_state").$type<Record<string, number>>().notNull().default({}),
+    // Features after the source and after each step of the last run.
+    stepCounts: jsonb("step_counts").$type<number[]>().notNull().default([]),
+    bytes: bigint("bytes", { mode: "number" }).notNull().default(0),
+    madeAt: timestamp("made_at", { withTimezone: true }).notNull().defaultNow(),
+    // Why it no longer runs by itself; null while it does.
+    stopped: text("stopped").$type<
+      "row_rule" | "source_gone" | "no_access" | "tool_gone" | "tool_changed"
+    >(),
+    // Which custom tools the last run used, and what they reported (D-260); null without one.
+    lastRun: jsonb("last_run").$type<RecipeLastRun>(),
+    ...timestamps,
+  },
+  (t) => [
+    index("recipes_owner_id_idx").on(t.ownerId),
+    check(
+      "recipes_stopped",
+      sql`${t.stopped} in ('row_rule', 'source_gone', 'no_access', 'tool_gone', 'tool_changed')`,
+    ),
+  ],
+);
+
+/** The layers that a recipe reads. A source that was deleted stays here, by its last title. */
+export const recipeSources = karta.table(
+  "recipe_sources",
+  {
+    layerId: uuid("layer_id")
+      .notNull()
+      .references((): AnyPgColumn => recipes.layerId, { onDelete: "cascade" }),
+    sourceLayerId: uuid("source_layer_id").notNull(),
+    title: text("title").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.layerId, t.sourceLayerId] }),
+    index("recipe_sources_source_layer_id_idx").on(t.sourceLayerId),
+  ],
+);
+
+/**
+ * What a layer still takes of a person's storage after its recipe was removed ("Keep as it
+ * is", D-253). It goes with the layer, or when a file replaces its data.
+ */
+export const keptLayers = karta.table(
+  "kept_layers",
+  {
+    layerId: uuid("layer_id")
+      .primaryKey()
+      .references((): AnyPgColumn => layers.id, { onDelete: "cascade" }),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "cascade" }),
+    bytes: bigint("bytes", { mode: "number" }).notNull(),
+    ...timestamps,
+  },
+  (t) => [index("kept_layers_owner_id_idx").on(t.ownerId)],
 );
 
 /** When the background work last ran (D-185). One row, made by its migration. */

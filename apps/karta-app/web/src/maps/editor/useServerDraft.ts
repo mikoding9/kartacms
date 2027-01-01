@@ -8,6 +8,7 @@ import { ApiError, api } from "../../api/client.ts";
 import type { MapSaveBody } from "../../api/types.ts";
 import { type MapDraft, sameDraft } from "../draft.ts";
 import { groupsOf, itemsFrom, layersOf } from "../items.ts";
+import { noteOnMap, useLastMap } from "../lastMap.ts";
 
 /** A change is sent this long after it; those until then go with it. */
 export const KEEP_MS = 500;
@@ -50,6 +51,8 @@ export interface DraftOffer {
   updatedAt: string;
   /** The map was saved after they were begun. */
   outdated: boolean;
+  /** This tab kept it, and nobody saved the map since: no need to ask. */
+  own: boolean;
 }
 
 export type KeepState =
@@ -66,6 +69,8 @@ export type KeepState =
 export interface ServerDraftState {
   state: KeepState;
   offer: DraftOffer | null;
+  /** What was there before is known and dealt with: the editor may change the draft by itself. */
+  ready: boolean;
   /** Ends the offer; what is in the editor counts from here on. */
   settle: () => void;
   /** After "elsewhere": this tab's changes replace the other's. */
@@ -92,6 +97,7 @@ export function useServerDraft({
   const [state, setState] = useState<KeepState>("off");
   const [offer, setOffer] = useState<DraftOffer | null>(null);
   const [id, setId] = useState<string | null>(null);
+  const [asked, setAsked] = useState(false);
   const now = useRef({ revision, draft, saved });
   now.current = { revision, draft, saved };
   /** What the server has: null for no row. */
@@ -119,10 +125,11 @@ export function useServerDraft({
         },
       });
       server.current = answer;
+      noteOnMap(mapId, { draft: { id: answer.id, version: answer.version } });
       sent.current = JSON.stringify(doc);
       if (mounted.current) setId(answer.id);
     },
-    [url],
+    [url, mapId],
   );
 
   /** Sends what isn't there yet, until nothing is left. */
@@ -168,15 +175,20 @@ export function useServerDraft({
     api<{ draft: ServerDraft | null }>(url).then(
       ({ draft: found }) => {
         if (cancelled) return;
+        setAsked(true);
         server.current = found && { id: found.id, version: found.version };
         sent.current = JSON.stringify(found?.doc ?? null);
         if (found) setId(found.id);
         const before = found?.doc && draftFromDoc(found.doc);
         if (found && before && !sameDraft(before, now.current.saved)) {
+          const outdated = found.baseRevision !== now.current.revision;
+          const { last } = useLastMap.getState();
+          const kept = last?.mapId === mapId ? last.draft : undefined;
           setOffer({
             draft: before,
             updatedAt: found.updatedAt,
-            outdated: found.baseRevision !== now.current.revision,
+            outdated,
+            own: !outdated && kept?.id === found.id && kept.version === found.version,
           });
           return;
         }
@@ -185,12 +197,14 @@ export function useServerDraft({
         schedule();
       },
       // Without drafts the editor works as it is: they are lost with the tab.
-      () => {},
+      () => {
+        if (!cancelled) setAsked(true);
+      },
     );
     return () => {
       cancelled = true;
     };
-  }, [url, enabled, schedule]);
+  }, [url, mapId, enabled, schedule]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: any change of the draft or of what is saved.
   useEffect(schedule, [draft, saved, schedule]);
@@ -207,6 +221,7 @@ export function useServerDraft({
   return {
     state,
     offer,
+    ready: asked && offer === null,
     id,
     settle: useCallback(() => {
       setOffer(null);

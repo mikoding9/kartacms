@@ -8,7 +8,7 @@ You need `curl` and `jq`. The commands are for bash and run as they stand, in on
 
 - A key acts as the person who made it, with their role and teams as they are at each request.
 - A **read** key reads what they can read. A **write** key also changes it: layers, features, styles, maps, uploads and exports. It must expire within a year.
-- A write key can set a map's thumbnail, the picture in the catalogue and in link previews.
+- A write key can set a map's thumbnail, the picture in the catalogue and in link previews, and send pictures for a map's page.
 - A write key can make a layer's photos and PDFs private, but not open them to others: it turns them on only where they are private.
 - No key manages people, teams, permissions, keys or settings, makes anything public or private, or shares a map. Those need a person who is signed in.
 - Send it as `Authorization: Bearer karta_…`. In an address (`?api_key=`), `/api` refuses it.
@@ -147,6 +147,10 @@ A key that may change things, of someone who manages the layer, can send a zip o
 - **Look at `warnings`** in the answer to `POST` and `PATCH` of a style and to `PUT /api/maps/{id}`: a sentence for each layer that lacks a field which the style, chart, number or filter reads. It is saved all the same, but draws or counts nothing by that field. An empty list means that all is well.
 - **A public map** can be saved only by someone who could make it public (D-170). When a person makes the script's map public, its next save is refused with `403 make_public_required`, until an admin ticks **Can make public** for the team of the script's user. Replacing the data of its layers goes on as before.
 
+## Let an AI agent do it
+
+An agent that speaks the Model Context Protocol (MCP) can use the same key at `$KARTA_URL/api/mcp`. Its tools go through the operations on this page, with the same rights and errors, and leave out deleting, sharing and changing what is public. A key makes at most 60 changes a minute there. It can also make a layer from other layers, by operations that are still experimental. The address isn't part of the API promise yet. How to connect: [Connect an AI agent](https://kartacms.com/docs/guides/connect-an-agent/).
+
 ## When something is refused
 
 Answers are JSON with a stable `error` code.
@@ -158,6 +162,7 @@ Answers are JSON with a stable `error` code.
 | 403 | `key_not_allowed` | No key may do this: sign in. |
 | 403 | `make_public_required` | The map is public, and the key's user could not make it so. See [above](#save-a-style-or-a-map). |
 | 400 | `api_key_in_url` | The key was in the address. |
+| 409 | `storage_limit`, `installation_storage_limit` | The file does not fit in the storage of the key's user, or of the whole installation. The body has `limit` and `used`. `GET /api/me/storage` says what is left before you send. |
 | 413 | `body_too_large` | The body is over the limit: 4 MB, or 64 MB for a feature. |
 | 429 | `rate_limited` | Too many bad keys from this address. Wait for `Retry-After`. |
 | 500 | `internal_error` | Something went wrong on the server. Its log has the error. |

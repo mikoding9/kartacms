@@ -42,6 +42,7 @@ import { type RateLimits, rateLimited } from "../net/rate-limit.js";
 import { limitGuessing } from "../net/sign-in-limit.js";
 import { API_GROUP, groupDocument } from "../openapi/groups.js";
 import type { PermissionService } from "../permissions/service.js";
+import type { RecipeService } from "../recipes/service.js";
 import type { FieldChangeService } from "../registry/field-changes.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import type { TableEditingService } from "../registry/table-editing.js";
@@ -61,6 +62,7 @@ import type { NamePeople } from "../users/names.js";
 import type { UserService } from "../users/service.js";
 import { VERSION } from "../version.js";
 import type { WebhookService } from "../webhooks/service.js";
+import { agentRoutes } from "./agents.js";
 import { apiKeyRoutes } from "./api-keys.js";
 import { assetRoutes } from "./assets.js";
 import { attachmentImportRoutes } from "./attachment-imports.js";
@@ -78,11 +80,14 @@ import { mapDraftRoutes } from "./map-drafts.js";
 import { mapImageRoutes } from "./map-images.js";
 import { mapVersionRoutes } from "./map-versions.js";
 import { mapRoutes } from "./maps.js";
+import { mcpGate, mcpRoute } from "./mcp.js";
+import { recipeRoutes } from "./recipes.js";
 import { remoteRoutes } from "./remote.js";
 import { sampleRoutes } from "./sample.js";
 import { scheduleRoutes } from "./schedules.js";
 import { settingsRoutes } from "./settings.js";
 import { statsRoutes } from "./stats.js";
+import { type StorageDeps, storageRoutes } from "./storage.js";
 import { styleRoutes } from "./styles.js";
 import { tableEditingRoutes } from "./table-editing.js";
 import { teamRoutes } from "./teams.js";
@@ -155,10 +160,14 @@ export interface ApiDeps {
   exports?: ExportService | undefined;
   /** Remote layers (D-091); without it, none can be added or changed. */
   remote?: RemoteService | undefined;
+  /** Layers made from other layers (D-253); without it, their routes answer 503. */
+  recipes?: RecipeService | undefined;
   /** Layers' schedules (D-176); without it, their routes answer 503. */
   schedules?: ScheduleService | undefined;
   /** When the background work last ran (D-185); without it, its route answers 503. */
   background?: BackgroundStatusService | undefined;
+  /** What the installation stores (D-263); without it there is no such route. */
+  storageUse?: StorageDeps | undefined;
   /** The names of people that a caller may see (D-220); without it, only their own. */
   people?: NamePeople | undefined;
   /** The clock for token expiries; tests set it. */
@@ -220,6 +229,9 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   );
   // The admin API's OpenAPI document is public (D-108).
   api.get("/openapi.json", (c) => c.json(groupDocument(API_GROUP, deps.publicAppUrl)));
+  api.use("/mcp", mcpGate(deps.publicAppUrl));
+  // The same for everyone, and nothing about what is on this server (D-244).
+  api.route("/", agentRoutes(deps.publicAppUrl));
   // better-auth's own limiter is off; this one keys on the address rule of D-121.
   const limits = deps.rateLimits;
   const addressOf = deps.clientAddress ?? connectionAddress;
@@ -244,6 +256,18 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.on(["GET", "POST"], "/auth/*", async (c) => guardHtml(await deps.authHandler(c.req.raw)));
   // A map key has no user: its exchange comes before the guards (D-072).
   api.post("/tile-tokens", mapKeyTileTokens(deps.tokens, deps.now));
+  const log = deps.log ?? ((message: string) => console.warn(`[karta-app] ${message}`));
+  // Before the session is looked at: only a key counts here (D-245).
+  api.post(
+    "/mcp",
+    mcpRoute({
+      api,
+      publicAppUrl: deps.publicAppUrl,
+      catalog: deps.catalog,
+      writes: limits?.mcpWrites,
+      log,
+    }),
+  );
   // Invite and reset links: the user has no session yet (D-082).
   api.route(
     "/",
@@ -277,8 +301,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
     const elsewhere = /\/(tile-tokens|draft|camera|images)$/.test(c.req.path);
     if (change && c.res.status < 400 && !elsewhere) deps.onChange?.();
   });
-  if (deps.audit)
-    api.use("*", auditTrail(deps.audit, deps.log ?? ((m) => console.warn(`[karta-app] ${m}`))));
+  if (deps.audit) api.use("*", auditTrail(deps.audit, log));
 
   api.route("/", meRoutes(deps.users, deps.settings));
   // A layer a non-admin cannot read, and its styles, answer 404 (D-085).
@@ -314,6 +337,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
       deps.styles,
     ),
   );
+  api.route("/", recipeRoutes(deps.recipes, deps.people));
   api.route("/", scheduleRoutes(deps.schedules));
   api.route("/", styleRoutes(deps.styles, present));
   api.route(
@@ -345,6 +369,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.route("/", apiKeyRoutes(deps.apiKeys));
   api.route("/", statsRoutes({ ...deps, unreadable: unreadableLayers(deps.catalog, deps.now) }));
   api.route("/", backgroundRoutes(deps.background));
+  api.route("/", storageRoutes(deps.storageUse));
   api.route("/", basemapRoutes(deps.basemaps));
   api.route("/", assetRoutes(deps.spriteSets, deps.fonts, deps.people));
   api.route("/", uploadRoutes(deps.uploads, deps.people));

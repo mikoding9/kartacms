@@ -32,7 +32,7 @@ Numbers and charts follow what is in view as visitors move the map. Choose **The
 
 A chart takes the colours that its values have on the map. You can give each value another one under **Colours by value**.
 
-The ready-made page **Dashboard** starts with one of each.
+The ready-made page **Dashboard** starts with one of each. It prefers fields that you gave a label or kept in the popups.
 
 ![A map of earthquakes with a panel beside it: the number in view, bars for the depth, a histogram of the strength and a line by year.](../../../../assets/screens/screen-map-charts.webp)
 
@@ -92,6 +92,10 @@ Under **Interaction**, for each layer:
 ## Link to a filtered map
 
 A button can open the map with a filter already on. Set a filter on the map's page, copy the address from the browser, and use it for the button. It works on the same map and on another one.
+
+For the same map, the part from `#filter=` on is enough. It changes the filters in place, also in a map inside another page.
+
+Links in the map's texts and popups work the same way. They can lead to a web address, to a page of your Karta such as `/m/storms`, or to `#filter=…`. For example, `[Only big ones](#filter=…)`.
 
 The address names the filter by its id, which stands in the block's settings. You can give it a name of your own there. Buttons, texts and CSS of this map follow the new name, but links on other pages do not.
 

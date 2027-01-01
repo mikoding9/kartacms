@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tool_manifest.schema.json",
+  "title": "ToolManifest",
+  "description": "Can still change before 1.0. What Karta knows about a custom tool: its inputs, its parameters and its result. A tool says it as a process of OGC API - Processes. At most 64 KB of JSON. What a JSON Schema can't express is in README.md beside this file, and in fixtures/manifests.json.",
+  "type": "object",
+  "properties": {
+    "contract": {
+      "description": "The version of this format.",
+      "const": 1
+    },
+    "name": {
+      "description": "The tool's name in a recipe and in KARTA_TOOLS.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
+    "version": {
+      "description": "The tool's own version. It changes when the same inputs can give another result.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "image": {
+      "description": "The image it runs from, as the operator states it. Karta can't verify it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "title": { "$ref": "#/$defs/title" },
+    "description": { "$ref": "#/$defs/description" },
+    "inputs": {
+      "description": "The first is the recipe's result so far: vector and required. The others are layers.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": { "$ref": "#/$defs/input" }
+    },
+    "params": { "$ref": "#/$defs/params" },
+    "output": { "$ref": "#/$defs/output" }
+  },
+  "required": ["contract", "name", "version", "title", "inputs", "params", "output"],
+  "additionalProperties": false,
+  "$defs": {
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "description": {
+      "description": "Plain text, never shown as HTML or Markdown.",
+      "type": "string",
+      "maxLength": 2000
+    },
+    "input_name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+    "field_name": {
+      "description": "Lower case, so that it is one name in PostgreSQL and in a GeoPackage.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,62}$"
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "name": { "$ref": "#/$defs/input_name" },
+        "kind": { "enum": ["vector", "raster"] },
+        "geometry": {
+          "description": "For a vector input; left out, any geometry is accepted. Multi-geometries are always accepted.",
+          "enum": ["point", "line", "polygon"]
+        },
+        "title": { "$ref": "#/$defs/title" },
+        "description": { "$ref": "#/$defs/description" },
+        "required": { "type": "boolean", "default": true },
+        "whenAbsent": {
+          "description": "What it means for the result when this optional input is not given.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "required": ["name", "kind"],
+      "additionalProperties": false
+    },
+    "params": {
+      "description": "A JSON Schema of one flat object, of the few keywords listed here only.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "object" },
+        "additionalProperties": { "const": false },
+        "required": {
+          "type": "array",
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": { "type": "string" }
+        },
+        "properties": {
+          "type": "object",
+          "maxProperties": 50,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+          "additionalProperties": {
+            "oneOf": [{ "$ref": "#/$defs/scalar_param" }, { "$ref": "#/$defs/list_param" }]
+          }
+        }
+      },
+      "required": ["type", "additionalProperties", "properties"],
+      "additionalProperties": false
+    },
+    "scalar_param": {
+      "oneOf": [
+        { "$ref": "#/$defs/string_param" },
+        { "$ref": "#/$defs/number_param" },
+        { "$ref": "#/$defs/boolean_param" }
+      ]
+    },
+    "string_param": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "string" },
+        "title": { "$ref": "#/$defs/title" },
+        "description": { "$ref": "#/$defs/description" },
+        "enum": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": { "type": "string", "maxLength": 200 }
+        },
+        "default": { "type": "string", "maxLength": 1000 },
+        "minLength": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "maxLength": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "x-karta-field": {
+          "description": "The value is the name of a field of this vector input. Without types, any field.",
+          "type": "object",
+          "properties": {
+            "input": { "$ref": "#/$defs/input_name" },
+            "types": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "$ref": "#/$defs/field_type" }
+            }
+          },
+          "required": ["input"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["type"],
+      "additionalProperties": false
+    },
+    "number_param": {
+      "type": "object",
+      "properties": {
+        "type": { "enum": ["integer", "number"] },
+        "title": { "$ref": "#/$defs/title" },
+        "description": { "$ref": "#/$defs/description" },
+        "enum": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": { "type": "number" }
+        },
+        "default": { "type": "number" },
+        "minimum": { "type": "number" },
+        "maximum": { "type": "number" },
+        "exclusiveMinimum": { "type": "number" },
+        "exclusiveMaximum": { "type": "number" }
+      },
+      "required": ["type"],
+      "additionalProperties": false
+    },
+    "boolean_param": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "boolean" },
+        "title": { "$ref": "#/$defs/title" },
+        "description": { "$ref": "#/$defs/description" },
+        "default": { "type": "boolean" }
+      },
+      "required": ["type"],
+      "additionalProperties": false
+    },
+    "list_param": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "array" },
+        "title": { "$ref": "#/$defs/title" },
+        "description": { "$ref": "#/$defs/description" },
+        "items": { "$ref": "#/$defs/scalar_param" },
+        "minItems": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "maxItems": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "uniqueItems": { "type": "boolean" },
+        "default": { "type": "array", "maxItems": 1000 }
+      },
+      "required": ["type", "items", "maxItems"],
+      "additionalProperties": false
+    },
+    "field_type": {
+      "enum": ["text", "integer", "number", "boolean", "date", "timestamp"]
+    },
+    "output": {
+      "description": "One layer in a GeoPackage, in WGS 84.",
+      "type": "object",
+      "properties": {
+        "geometry": { "enum": ["point", "line", "polygon"] },
+        "keepsFieldsOf": {
+          "description": "The vector input whose fields the result has too, under their own names.",
+          "$ref": "#/$defs/input_name"
+        },
+        "fields": {
+          "description": "The fields the tool adds. A value may be null.",
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "$ref": "#/$defs/field_name" },
+              "type": { "$ref": "#/$defs/field_type" },
+              "title": { "$ref": "#/$defs/title" },
+              "description": { "$ref": "#/$defs/description" }
+            },
+            "required": ["name", "type"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["geometry", "fields"],
+      "additionalProperties": false
+    }
+  }
+}

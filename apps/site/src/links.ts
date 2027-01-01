@@ -18,6 +18,7 @@ export const demo = {
   url: "https://demo.kartacms.com/login",
   /** The demo's list of public maps: no sign-in. */
   catalogue: "https://demo.kartacms.com/explore",
+  map: (slug: string) => `https://demo.kartacms.com/m/${slug}`,
 };
 
 /*
@@ -34,8 +35,12 @@ export const feedback = {
 };
 
 export const links = {
+  /** Karta Cloud, before it opens: its page says "coming soon". No prices or dates here. */
+  cloud: "https://cloud.kartacms.com",
+  cloudWaitlist: "https://cloud.kartacms.com/waitlist",
   feedback: "/feedback/",
   docs: "/docs/",
+  blog: "/blog/",
   concepts: "/docs/concepts/",
   getStarted: "/docs/quick-start/",
   github: REPOSITORY,

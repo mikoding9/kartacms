@@ -25,8 +25,17 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 - A file with several tables needs the table's name, typed by hand, when it replaces a layer's data.
 - One export holds one layer. Remote layers cannot be exported.
 - Rasters in NetCDF or HDF are refused. A new raster layer cannot be made from a web address.
+- A [layer made from other layers](/docs/guides/make-a-layer-from-other-layers/) has no preview before it is made. It is always points, lines or areas, never a raster.
+- Areas made from a raster have edges like steps, along its cells.
+- Such a layer keeps all its rows when a source gets a row rule later. Karta names it before the rule is saved.
+- A renamed field in a source stops the recipe that uses it, until someone edits the recipe.
+- A layer made from a registered table sees changes by other programs only after that table's layer is refreshed.
 - Field rules guide the form. A replaced file can bring values that break them.
-- The storage limit counts the files people send. Tables, tiles and exports come on top: plan for 3 to 5 times the files.
+- The storage limit counts the files people send, and layers they make from other layers. A person can pass it once, by at most one such layer. Other tables, tiles and exports come on top: plan for 3 to 5 times the files.
+- The limit for a whole installation counts the same, of everyone together. It is not a limit on the disk. Files sent again after they were deleted can take up to 3 times the limit for about an hour and a half, and layers made from other layers for several people at the same moment can each take the room that was left.
+- The figure for object storage in the metrics is an estimate from Karta's records. Karta does not measure the bucket.
+- An uploaded file that no layer uses is kept, and counts, until someone deletes it. `KARTA_UNUSED_UPLOAD_DAYS` deletes such files after a number of days, and is off by default.
+- Nothing finds a file in the storage that has no record in Karta, which a crash during an upload can leave.
 
 ## Serving
 
@@ -73,8 +82,9 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 - The scripts back up the included PostgreSQL only. They do not encrypt or rotate backups.
 - The included PostgreSQL, storage and Hatchet do not encrypt their connections. Keep them on one machine or a private network.
 - Karta limits sign-in attempts, password guesses, bad API keys and the searches of the map viewer. Each copy of `karta-app` counts for itself. For tiles and everything else, use what stands in front of Karta.
+- Karta cannot tell whether the numbers of a [custom tool](/docs/operate/custom-tools/) are right, and a tool can fill the disk. How Karta speaks with tools can still change before version 1.0.
 - Email that cannot be sent is not tried again.
 - An installation from before 0.9.0 has no `KARTA_SECRETS_KEY` unless you set it. Without it, a webhook, a remote layer with a secret and a schedule with a header are refused. Set it as [Settings](/docs/operate/settings/) says.
 - After a restore, a registered table that you had unlocked for editing can be locked again. Unlock it again.
-- [Memory](/docs/operate/requirements/#memory) was measured on a Mac with limits, not on a rented server. There are no figures for processor use.
+- [Memory](/docs/operate/requirements/#memory) was measured on a Mac with limits and on two small servers at AWS, not with other providers. There are no figures for processor use.
 - Before version 1.0.0, a release can change the API. The changelog says how.

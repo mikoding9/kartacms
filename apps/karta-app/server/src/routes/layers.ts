@@ -18,6 +18,7 @@ import type { DataService } from "../data/service.js";
 import { ApiError, apiErrorResponse, errorJson, notThere, notThereMessage } from "../errors.js";
 import { isExportable } from "../exports/access.js";
 import { type JobJson, type JobRow, jobToJson } from "../jobs/service.js";
+import { madeByRecipe } from "../openapi/recipe-error.js";
 import { LayerRefSchema, named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import type { LayerUserAccess, PermissionService } from "../permissions/service.js";
@@ -184,7 +185,7 @@ const UpdateBody = z.strictObject({
 const DeleteQuery = z.strictObject({
   deleteUpload: z.uuid().optional().meta({
     description:
-      "Also delete this upload, the file the layer's data came from (D-156): the layer's current `uploadId`. The answer is then 200 and says whether the file was deleted.",
+      "Also delete this upload, the file the layer's data came from (D-156): the layer's current `uploadId`. The answer then says whether the file was deleted. Without it the file is kept, for as long as files that no layer uses are kept (D-258).",
   }),
 });
 
@@ -332,6 +333,8 @@ export type LayerView = ReturnType<typeof layerJson<Layer>> & {
   dataSize: TableSize | null;
   /** A team has a row rule on it: said only to who manages it. */
   hasRowRules: boolean;
+  /** It is made from other layers (D-253). */
+  hasRecipe: boolean;
 };
 
 /** Turns layers into what the caller sees of them (D-111). */
@@ -360,7 +363,7 @@ const NO_SOURCE = {
  * manage the layer (D-220).
  */
 export function layerPresenter(
-  registry: Pick<LayerRegistry, "rasterBuilds" | "editStates" | "tableSizes" | "rowRuled">,
+  registry: Pick<LayerRegistry, "rasterBuilds" | "editStates" | "tableSizes" | "rowRuled" | "made">,
   permissions: Pick<
     PermissionService,
     "access" | "managers" | "openUploads" | "downloadableOriginals"
@@ -376,6 +379,10 @@ export function layerPresenter(
       ? await registry.rasterBuilds(readable)
       : new Map<string, RasterBuildJson>();
     const states = await registry.editStates(readable);
+    // Only an upload layer without a file can be one.
+    const candidates = readable.filter((l) => l.sourceType === "upload" && l.uploadId === null);
+    const made =
+      candidates.length > 0 ? await registry.made(candidates.map((l) => l.id)) : new Set<string>();
     const managers = user.isAdmin
       ? await permissions.managers(readable.map((l) => l.id))
       : undefined;
@@ -400,6 +407,9 @@ export function layerPresenter(
     const ruled =
       ruleCandidates.length > 0 ? await registry.rowRuled(ruleCandidates) : new Set<string>();
     return readable.map((l) => {
+      const hasRecipe = made.has(l.id);
+      // Whatever its table allows (D-253).
+      const block = hasRecipe ? "has_recipe" : (states.get(l.id)?.block ?? null);
       const row = rows.get(l.id);
       const mine = access?.get(l.id);
       return {
@@ -417,9 +427,9 @@ export function layerPresenter(
           : {}),
         access: mine ? mine.read : null,
         canExport: mine ? mine.export : isExportable(l),
-        canEdit: (mine ? mine.write : user.isAdmin) && states.get(l.id)?.block === null,
-        editBlock: states.get(l.id)?.block ?? null,
-        editing: states.get(l.id)?.editing ?? null,
+        canEdit: (mine ? mine.write : user.isAdmin) && block === null && states.has(l.id),
+        editBlock: block,
+        editing: hasRecipe ? null : (states.get(l.id)?.editing ?? null),
         canManage: mine ? mine.manage : user.isAdmin,
         canMakePublic: mine ? mine.makePublic : user.isAdmin,
         managedBy: mine ? mine.managedBy : (managers?.get(l.id) ?? []),
@@ -427,6 +437,7 @@ export function layerPresenter(
         // Like the extent, it covers every row: not for a caller under a row rule (D-113).
         dataSize: mine?.read === "rows" ? null : (sizes.get(l.id) ?? null),
         hasRowRules: ruled.has(l.id),
+        hasRecipe,
       };
     });
   }
@@ -786,7 +797,7 @@ export function layerRoutes(
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
-    const { permission, madePrivate } = await permissions.put(
+    const { permission, madePrivate, madeLayers } = await permissions.put(
       c.req.param("id"),
       c.req.param("teamId"),
       body.data.rowFilter,
@@ -800,7 +811,7 @@ export function layerRoutes(
     // Read after the rule is stored: a map made public since had to be an admin's to open it.
     const publicMaps =
       permission.rowFilter === null ? [] : await permissions.publicMapsOpening(c.req.param("id"));
-    return c.json({ permission, publicMaps, madePrivate });
+    return c.json({ permission, publicMaps, madePrivate, madeLayers });
   });
 
   routes.delete("/layers/:id/permissions/:teamId", async (c) => {
@@ -848,7 +859,7 @@ export function layerRoutes(
 /** A row rule (D-084), as packages/schemas/rules/row_rule.schema.json describes it. */
 export const RowRuleJson = z.record(z.string(), z.unknown()).meta({
   description:
-    "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules.",
+    'A row rule (D-084): tests on the layer\'s attributes or geometry, combined with `all`, `any` and `not`, such as `{"all": [{"attr": "kind", "op": "in", "values": ["park"]}, {"attr": "area", "op": "ge", "value": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules.',
 });
 
 const RemoteRuleJson = z.strictObject({
@@ -1018,11 +1029,11 @@ export const LayerSchema = named(
         "The caller may edit the layer's features now: an admin, or an editor or publisher in a team with `write`, and `editBlock` is null (D-125).",
     }),
     editBlock: z
-      .enum(["not_upload", "no_feature_id", "replace_active", "locked", "paused"])
+      .enum(["not_upload", "no_feature_id", "replace_active", "locked", "paused", "has_recipe"])
       .nullable()
       .meta({
         description:
-          "Why the layer cannot be edited now: `not_upload` (a remote or raster layer), `no_feature_id`, `replace_active` (its data is being replaced), or for a registered table `locked` (no admin has allowed it, D-192) and `paused` (the table doesn't allow it any more). Null when it can.",
+          "Why the layer cannot be edited now: `not_upload` (a remote or raster layer), `no_feature_id`, `replace_active` (its data is being replaced), or for a registered table `locked` (no admin has allowed it, D-192) and `paused` (the table doesn't allow it any more). `has_recipe`: it is made from other layers (D-253). Null when it can.",
       }),
     editing: z
       .strictObject({
@@ -1071,6 +1082,10 @@ export const LayerSchema = named(
     hasRowRules: z.boolean().meta({
       description:
         "A team has a row rule on the layer, which caching or publishing it would remove (D-055). Said only to a caller who manages the layer: false for everyone else.",
+    }),
+    hasRecipe: z.boolean().meta({
+      description:
+        "The layer is made from other layers (D-253), so its features and fields can't be changed here. Part of an experimental feature.",
     }),
   }),
 );
@@ -1312,6 +1327,10 @@ export const layerDocs: RouteDoc[] = [
       strayTeams,
       { status: 400, code: "invalid_title", when: "The title is empty." },
       {
+        ...madeByRecipe,
+        when: "`attachments.enabled` for a layer that is made from other layers.",
+      },
+      {
         status: 409,
         code: "attachments_not_supported",
         when: "`attachments` for a layer that is not from an upload or has no feature id.",
@@ -1419,7 +1438,7 @@ export const layerDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Delete a layer",
     description:
-      "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156).",
+      "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156): the panel names it unless the person asks to keep the file. A file that no layer uses can be deleted later with `DELETE /api/uploads/{id}`, and goes by itself after `KARTA_UNUSED_UPLOAD_DAYS` days where that is set (D-258).",
     auth: "manage",
     stability: "stable",
     keyRefused: "With an admin's API key, when a team has a row rule on the layer.",
@@ -1778,6 +1797,10 @@ export const layerDocs: RouteDoc[] = [
               description:
                 'The maps that `publicMaps: "makePrivate"` made private with the rule (D-225). Empty otherwise.',
             }),
+          madeLayers: z.array(LayerRefSchema).meta({
+            description:
+              "With a row rule: the layers made from this one, and from those in turn (D-253). They still hold every row, with permissions of their own. Those made from it directly are no longer made again. Empty without a rule, and without such layers.",
+          }),
         }),
       },
     },

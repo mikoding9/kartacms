@@ -12,7 +12,7 @@ The file `.env.example` that comes with each release has the others too, with co
 | Setting | What it is |
 |---|---|
 | `KARTA_PUBLIC_APP_URL` | The address of Karta, such as `https://maps.example.org`. No path, no slash at the end |
-| `KARTA_PUBLIC_STORAGE_URL` | The address where browsers reach the storage |
+| `KARTA_PUBLIC_STORAGE_URL` | The address where browsers reach the storage, without the bucket. For AWS: `https://s3.REGION.amazonaws.com` |
 | `KARTA_STORAGE_CORS_ORIGINS` | Which sites may read the storage from a browser. It must include the address of Karta |
 | `KARTA_ACME_EMAIL` | Where Let's Encrypt writes to about certificates. Optional |
 | `KARTA_HSTS_SECONDS` | How long browsers use only HTTPS for these addresses after a visit (HSTS). A year by default. `0` turns it off. Only for the included Caddy, and only with `https://` |
@@ -26,6 +26,7 @@ The file `.env.example` that comes with each release has the others too, with co
 | `KARTA_SECRETS_KEY` | Encrypts the secrets of remote layers, schedules and webhooks. On a new installation, `scripts/fill-secrets.sh` makes it. To make one by hand: `openssl rand -base64 32`. Without it, none of these can be stored |
 | `KARTA_SECRETS_PREVIOUS_KEY` | The old key, while you replace it. Save each secret again, then remove this |
 | `KARTA_ADMIN_EMAIL`, `KARTA_ADMIN_PASSWORD` | The first admin. Used only while there are no users |
+| `KARTA_ADMIN_PASSWORD_TEMPORARY` | `true`: the first admin must choose their own password at their first sign-in, and can do nothing else until then. For when you set Karta up for someone else. Used only when the first admin is created. Default `false` |
 
 ## Compose
 
@@ -53,7 +54,7 @@ Leave these out to use the included PostgreSQL.
 | `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS` | How long a query for a visitor may take, for tiles, features and search, and how long it may wait for its turn, 1 to 300 seconds. 15 by default |
 | `KARTA_TOTALS_TIMEOUT_SECONDS` | How long a number or a chart on a map's page may take to work out, 1 to 60 seconds. 3 by default |
 
-Add `?sslmode=require` for a managed server. One address in `KARTA_DATABASE_URL` is enough if its role may create Karta's schemas.
+Add `?sslmode=require` for a managed server, such as Amazon RDS. It encrypts the connection, and doesn't check the server's certificate. `sslmode=verify-full` checks it too, if a public authority signed it. One address in `KARTA_DATABASE_URL` is enough if its role may create Karta's schemas.
 
 ## Storage
 
@@ -75,6 +76,7 @@ See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key
 |---|---|
 | `HATCHET_CLIENT_TOKEN` | The access token. `create-token.sh` fills it in for the included Hatchet Lite, for 5 years |
 | `HATCHET_ALLOW_SIGNUP` | `true` lets people make accounts in the dashboard of the included Hatchet. Off by default |
+| `HATCHET_DB_MAX_CONNECTIONS` | How many connections to its database the included Hatchet may open in each of its groups. 50 by default. Use 15, which makes about 44 in total, if your PostgreSQL allows fewer than 100 |
 | `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_SERVER_URL`, `HATCHET_CLIENT_TLS_STRATEGY` | Only for a Hatchet elsewhere |
 
 ## Uploads and files
@@ -82,7 +84,9 @@ See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key
 | Setting | Default | What it limits |
 |---|---|---|
 | `KARTA_UPLOAD_MAX_BYTES` | 2 GB | One uploaded file |
-| `KARTA_USER_STORAGE_MAX_BYTES` | No limit | What each person may store: uploads, files their schedules fetch, photos and PDFs. Admins have no limit |
+| `KARTA_USER_STORAGE_MAX_BYTES` | No limit | What each person may store: uploads, files their schedules fetch, photos and PDFs, and the tables of layers they make from other layers. Admins have no limit |
+| `KARTA_STORAGE_MAX_BYTES` | No limit | What the whole installation may store: the same files, of everyone together, admins too. Tables, tiles and exports made from them do not count. Over it, new files are refused until some are deleted |
+| `KARTA_UNUSED_UPLOAD_DAYS` | Kept for ever | Days an uploaded file that no layer uses is kept: the file of a deleted layer, or one whose load failed. Counted from when it was last used. An earlier file of a layer that is still there is not one of them |
 | `KARTA_USER_UNFINISHED_LOADS` | 100 | Files of one person that can wait to be loaded or be loading |
 | `KARTA_USER_LOAD_CONCURRENCY` | 4 | Files of one person that load at once, vector files and rasters each. The others wait their turn |
 | `KARTA_ATTACHMENT_MAX_BYTES` | 20 MB | One photo or PDF. At most 200 MB |
@@ -92,8 +96,25 @@ See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key
 | `KARTA_INGEST_TIMEOUT_SECONDS` | 7200 | Loading one file |
 | `KARTA_BUILD_TIMEOUT_SECONDS` | 7200 | Building one published layer or raster |
 | `KARTA_SCHEDULE_TIMEOUT_MS` | 30 minutes | One download of a layer that reloads by itself |
+| `KARTA_RECIPE_MAX_FEATURES` | 1,000,000 | The features in each layer that a [recipe](/docs/guides/make-a-layer-from-other-layers/) reads, and after each of its steps |
+| `KARTA_RECIPE_TIMEOUT_SECONDS` | 900 | One run of a recipe |
+| `KARTA_RECIPE_MAX_BYTES` | 10 GiB | What the result of a recipe may take in the database |
+| `KARTA_RECIPE_MAX_PIXELS` | 250 million | The cells of a raster that a recipe reads. Areas between values take more memory, so their limit is two fifths of this: 100 million |
+| `KARTA_POSTGRES_PROCESS_MEMORY` | Two fifths of its memory | The memory of one process of the included PostgreSQL. A query that needs more fails, and the others go on. `0` is no limit |
 
-The limit for each person counts the original files. Tables, tiles and exports come on top. As a rough guide, plan for 3 to 5 times as much disk space.
+The limit for each person counts the original files, and the tables of layers made from other layers. Other tables, tiles and exports come on top. As a rough guide, plan for 3 to 5 times as much disk space.
+
+## Custom tools
+
+These can still change before version 1.0. [Add a custom tool](/docs/operate/custom-tools/) explains them.
+
+| Setting | Default | What it is |
+|---|---|---|
+| `KARTA_TOOLS` | None | The name and address of each tool, with commas between: `measure-area=http://tool-measure-area:8080`. The same for every worker |
+| `KARTA_TOOL_MAX_BYTES` | 2 GiB | The largest file that a tool gets or gives |
+| `KARTA_TOOL_<NAME>_IMAGE` | None | The image of a tool, with its name in capitals: `KARTA_TOOL_MEASURE_AREA_IMAGE`. For Compose files made from Karta's template |
+| `KARTA_TOOL_<NAME>_MEMORY` | `1g` | The memory of this tool's container |
+| `KARTA_TOOL_<NAME>_RUNS` | 1 | How many of its runs may go on at once |
 
 ## Exports
 
@@ -110,7 +131,7 @@ The limit for each person counts the original files. Tables, tiles and exports c
 |---|---|---|
 | `KARTA_EDIT_HISTORY_DAYS` | 365 | The history of feature edits. `0` keeps it forever |
 | `KARTA_AUDIT_RETENTION_DAYS` | 365 | The audit log. `0` keeps it forever |
-| `KARTA_BUILD_GRACE_PERIOD` | `24h` | How long the file of a replaced build stays |
+| `KARTA_BUILD_GRACE_PERIOD` | `24h` | How long the file of a replaced build stays, and an earlier file of replaced data that is older than the one before |
 
 ## Outbound requests
 

@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Karta admin API",
-    "version": "0.10.3",
-    "description": "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, teams, API keys and exports.\n\n- **Sign in** with `POST /api/auth/sign-in/email`; the session cookie then authenticates every call. Changes must come from the app's own origin.\n- **Or send an API key**, from a script: `Authorization: Bearer karta_…` (D-172). Each operation says which key it takes: any personal key, one with write access, or none. A key never opens data to others, manages people, teams, permissions or keys, or reads the audit log. A bad key is `401 invalid_api_key`, and too many from one address are `429 rate_limited`. `?api_key=` is refused here with `400 api_key_in_url`.\n- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.\n- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.\n- Operations marked **Stable** are part of the [API promise](https://kartacms.com/docs/reference/api-stability/): from version 1.0.0 on, they change in a way that breaks a script only with a new major version. Those marked **Internal** serve the admin panel and may change without notice.",
+    "version": "0.17.0",
+    "description": "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, teams, API keys and exports.\n\n- **Sign in** with `POST /api/auth/sign-in/email`; the session cookie then authenticates every call. Changes must come from the app's own origin.\n- **Or send an API key**, from a script: `Authorization: Bearer karta_…` (D-172). Each operation says which key it takes: any personal key, one with write access, or none. A key never opens data to others, manages people, teams, permissions or keys, or reads the audit log. A bad key is `401 invalid_api_key`, and too many from one address are `429 rate_limited`. `?api_key=` is refused here with `400 api_key_in_url`.\n- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.\n- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.\n- **A temporary password** (D-259): while `GET /api/me` says `mustChangePassword`, every other operation answers `403 password_change_required`, to the person's API keys too. They choose their own password in the panel, or with `POST /api/auth/change-password` and `{currentPassword, newPassword}`.\n- Operations marked **Stable** are part of the [API promise](https://kartacms.com/docs/reference/api-stability/): from version 1.0.0 on, they change in a way that breaks a script only with a new major version. Those marked **Experimental** are new: try them, but they may change in any version. Those marked **Internal** serve the admin panel and may change without notice.",
     "license": {
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
@@ -30,6 +30,10 @@
     {
       "name": "Layers",
       "description": "Layers: registering PostGIS tables, settings, serving modes, builds and permissions."
+    },
+    {
+      "name": "Recipes",
+      "description": "Layers made from other layers, step by step, and made again when those change. Experimental."
     },
     {
       "name": "Items",
@@ -97,6 +101,79 @@
     }
   ],
   "paths": {
+    "/agents/guide.md": {
+      "get": {
+        "operationId": "getAgentGuide",
+        "tags": [
+          "Service"
+        ],
+        "summary": "The guide for AI agents",
+        "description": "How to make a good map through this API, with examples that run on the sample data (D-244). `/llms.txt` leads to it.\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
+        "responses": {
+          "200": {
+            "description": "Markdown.",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/agents/openapi.json": {
+      "get": {
+        "operationId": "getAgentOpenApi",
+        "tags": [
+          "Service"
+        ],
+        "summary": "The short API description for AI agents",
+        "description": "Only the calls that make a map, on `/api` and `/pub`, small enough to read whole (D-244).\n\n**Stable:** part of the API promise.",
+        "x-stability-level": "stable",
+        "responses": {
+          "200": {
+            "description": "An OpenAPI 3.1 document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/api-keys": {
       "get": {
         "operationId": "listApiKeys",
@@ -3261,7 +3338,7 @@
             "description": "The password is set."
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`password_unchanged`: The user's password is temporary (D-259), and this is the same one. The link can still be used.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3337,7 +3414,7 @@
             "name": "type",
             "in": "query",
             "required": false,
-            "description": "Only jobs of this type: one of `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`, `vector_tile_build`, `cleanup`, `export`, `raster_build`, `layer_fields`, `layer_create`, `attachment_process`, `attachment_import_read`, `attachment_import`, or several separated by commas.",
+            "description": "Only jobs of this type: one of `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`, `vector_tile_build`, `cleanup`, `export`, `raster_build`, `recipe_run`, `layer_fields`, `layer_create`, `attachment_process`, `attachment_import_read`, `attachment_import`, or several separated by commas.",
             "schema": {
               "type": "string"
             }
@@ -3466,6 +3543,7 @@
                               "cleanup",
                               "export",
                               "raster_build",
+                              "recipe_run",
                               "layer_fields",
                               "layer_create",
                               "attachment_process",
@@ -3947,7 +4025,7 @@
             }
           },
           "409": {
-            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.\n\n`import_active`: The job replaces a layer's data while photos from a zip are being added (D-190).\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
+            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.\n\n`import_active`: The job replaces a layer's data while photos from a zip are being added (D-190).\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4827,7 +4905,7 @@
             }
           },
           "409": {
-            "description": "`attachments_not_supported`: `attachments` for a layer that is not from an upload or has no feature id.\n\n`schedule_set`: Attachments are turned on for a layer with a schedule that loads a file: a reload would remove them.\n\n`attachments_exist`: `featureIdColumn` changes while the features have attachments. `count` says how many.\n\n`import_active`: Attachments are turned off, or `featureIdColumn` changes, while photos from a zip are being added (D-190).\n\n`layer_busy`: Attachments are turned on for a published layer that must be built again for it, while its fields are being changed.\n\n`mode_not_supported`: `cached` for a layer that is not a vector layer from a table or an upload.\n\n`raster_always_published`: A mode change of an uploaded raster (D-105).\n\n`fields_changed`: A field that the settings name was renamed or removed while they were being saved (D-178), or `previousFields` are not the layer's: its `fields` were changed since they were read.\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
+            "description": "`layer_has_recipe`: `attachments.enabled` for a layer that is made from other layers.\n\n`attachments_not_supported`: `attachments` for a layer that is not from an upload or has no feature id.\n\n`schedule_set`: Attachments are turned on for a layer with a schedule that loads a file: a reload would remove them.\n\n`attachments_exist`: `featureIdColumn` changes while the features have attachments. `count` says how many.\n\n`import_active`: Attachments are turned off, or `featureIdColumn` changes, while photos from a zip are being added (D-190).\n\n`layer_busy`: Attachments are turned on for a published layer that must be built again for it, while its fields are being changed.\n\n`mode_not_supported`: `cached` for a layer that is not a vector layer from a table or an upload.\n\n`raster_always_published`: A mode change of an uploaded raster (D-105).\n\n`fields_changed`: A field that the settings name was renamed or removed while they were being saved (D-178), or `previousFields` are not the layer's: its `fields` were changed since they were read.\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4872,7 +4950,7 @@
           "Layers"
         ],
         "summary": "Delete a layer",
-        "description": "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156).\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "description": "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156): the panel names it unless the person asks to keep the file. A file that no layer uses can be deleted later with `DELETE /api/uploads/{id}`, and goes by itself after `KARTA_UNUSED_UPLOAD_DAYS` days where that is set (D-258).\n\n**Stable:** part of the API promise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -4888,7 +4966,7 @@
             "name": "deleteUpload",
             "in": "query",
             "required": false,
-            "description": "Also delete this upload, the file the layer's data came from (D-156): the layer's current `uploadId`. The answer is then 200 and says whether the file was deleted.",
+            "description": "Also delete this upload, the file the layer's data came from (D-156): the layer's current `uploadId`. The answer then says whether the file was deleted. Without it the file is kept, for as long as files that no layer uses are kept (D-258).",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -5273,7 +5351,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`replace_active`: The layer's data is being replaced.\n\n`import_active`: Another import of the layer isn't over. `importId` says which.\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`replace_active`: The layer's data is being replaced.\n\n`import_active`: Another import of the layer isn't over. `importId` says which.\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5548,7 +5626,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload ends the import.\n\n`upload_not_pending`: The upload was given up.\n\n`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload ends the import.\n\n`upload_not_pending`: The upload was given up.\n\n`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6094,7 +6172,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`replace_active`: The layer's data is being replaced.\n\n`import_not_ready`: The zip has not been read yet, or the import has started or is over.\n\n`preview_changed`: The result is no longer the one of `fingerprint`: features, photos or fields changed. Ask for the preview again.\n\n`nothing_matched`: No file would be added.\n\n`storage_limit`: The files to add are more than the person who sent the zip may still store. The zip itself doesn't count here. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`data_replaced`: The layer's data was replaced since. Send the zip again.\n\n`replace_active`: The layer's data is being replaced.\n\n`import_not_ready`: The zip has not been read yet, or the import has started or is over.\n\n`preview_changed`: The result is no longer the one of `fingerprint`: features, photos or fields changed. Ask for the preview again.\n\n`nothing_matched`: No file would be added.\n\n`storage_limit`: The files to add are more than the person who sent the zip may still store. The zip itself doesn't count here. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6331,7 +6409,7 @@
             }
           },
           "409": {
-            "description": "`import_active`: The import is not over yet.\n\n`undo_expired`: It ended more than 30 days ago.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`import_active`: The import is not over yet.\n\n`undo_expired`: It ended more than 30 days ago.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6478,7 +6556,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6603,7 +6681,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6712,7 +6790,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`too_many_attachments`: The file came after `expiresAt`, and others took its place. The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.\n\n`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`upload_incomplete`: Storage doesn't have the file yet.\n\n`size_differs`: The file has another size than was said; the attachment was removed.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`too_many_attachments`: The file came after `expiresAt`, and others took its place. The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.\n\n`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.\n\n`upload_incomplete`: Storage doesn't have the file yet.\n\n`size_differs`: The file has another size than was said; the attachment was removed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6940,7 +7018,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`too_many_attachments`: The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`too_many_attachments`: The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8578,7 +8656,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`feature_gone`: The feature isn't in the registered table any more; Karta adds no rows to it (D-193).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`feature_gone`: The feature isn't in the registered table any more; Karta adds no rows to it (D-193).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8813,7 +8891,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`change_refused`: A trigger, a constraint or a missing right in the table refused the change; `reason` says it in PostgreSQL's words.\n\n`row_busy`: Another program holds the feature or the table; try again.\n\n`feature_gone`: The feature isn't in the registered table any more; Karta adds no rows to it (D-193).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`change_refused`: A trigger, a constraint or a missing right in the table refused the change; `reason` says it in PostgreSQL's words.\n\n`row_busy`: Another program holds the feature or the table; try again.\n\n`feature_gone`: The feature isn't in the registered table any more; Karta adds no rows to it (D-193).\n\n`data_replaced`: The layer's data was replaced after the edit (`restoreBlock` says so).\n\n`edit_too_old`: The edit was made before edits could be restored.\n\n`feature_id_changed`: The layer's feature id column was changed after the edit.\n\n`srid_changed`: The layer's coordinate system was changed after the edit.\n\n`nothing_to_restore`: The feature is already as it was before the edit, as far as the layer can take it back: the message names what it can't.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8880,7 +8958,7 @@
           "Exports"
         ],
         "summary": "Export a layer",
-        "description": "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filter, area and attributes asked for.\n\n- Any signed-in user may export a public layer; otherwise a team of theirs needs the export permission, and the file holds the rows those teams read (D-166).\n- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.\n- At most 3 of a user's exports may be unfinished at once.\n- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "description": "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filter, area and attributes asked for.\n\n- Any signed-in user may export a public layer; otherwise a team of theirs needs the export permission, and the file holds the rows those teams read (D-166).\n- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.\n- In a CSV, text that a spreadsheet could run as a formula gets an apostrophe in front, column names too (D-265). Every other format has the text as it is.\n- At most 3 of a user's exports may be unfinished at once.\n- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -8982,7 +9060,7 @@
                           "type": "string"
                         },
                         "additionalProperties": {},
-                        "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                        "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
                       },
                       {
                         "type": "null"
@@ -9247,7 +9325,7 @@
                           "type": "string"
                         },
                         "additionalProperties": {},
-                        "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                        "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
                       },
                       {
                         "type": "null"
@@ -9650,7 +9728,7 @@
             }
           },
           "409": {
-            "description": "`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_busy`: A replace, a build or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
+            "description": "`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`layer_busy`: A replace, a build or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9810,7 +9888,7 @@
             }
           },
           "409": {
-            "description": "`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`layer_published`: The layer is published: its file has the old name. Switch it to live or cached first.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_busy`: A replace, a build, an export or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
+            "description": "`field_name_taken`: Another column has the name (case ignored), or a row rule still uses it.\n\n`layer_published`: The layer is published: its file has the old name. Switch it to live or cached first.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`layer_busy`: A replace, a build, an export or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9934,7 +10012,7 @@
             }
           },
           "409": {
-            "description": "`field_in_use`: A row rule or a map's filter names the field, or it is the feature id. The answer has the `usage`, as `GET …/usage` gives it.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_busy`: A replace, a build, an export or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
+            "description": "`field_in_use`: A row rule or a map's filter names the field, or it is the feature id. The answer has the `usage`, as `GET …/usage` gives it.\n\n`layer_scheduled`: The layer reloads its data from an address.\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`layer_busy`: A replace, a build, an export or another field change of the layer is queued or running, or the name was another field's until a moment ago.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10864,7 +10942,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`change_only`: The layer is a registered table, whose features can be changed, not added or deleted (D-192).",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`change_only`: The layer is a registered table, whose features can be changed, not added or deleted (D-192).",
             "content": {
               "application/json": {
                 "schema": {
@@ -11232,7 +11310,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`change_refused`: A trigger, a constraint or a missing right in the table refused the change; `reason` says it in PostgreSQL's words.\n\n`row_busy`: Another program holds the feature or the table; try again.",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`change_refused`: A trigger, a constraint or a missing right in the table refused the change; `reason` says it in PostgreSQL's words.\n\n`row_busy`: Another program holds the feature or the table; try again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11391,7 +11469,7 @@
             }
           },
           "409": {
-            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`change_only`: The layer is a registered table, whose features can be changed, not added or deleted (D-192).",
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`change_only`: The layer is a registered table, whose features can be changed, not added or deleted (D-192).",
             "content": {
               "application/json": {
                 "schema": {
@@ -11757,7 +11835,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`data_replaced`: `data` is not of the layer's present data: it was replaced since.\n\n`too_many_attachments`: The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`data_replaced`: `data` is not of the layer's present data: it was replaced since.\n\n`too_many_attachments`: The feature has as many as it may have (`KARTA_ATTACHMENTS_PER_FEATURE`, 20 by default). `limit` says how many.\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11931,7 +12009,7 @@
             }
           },
           "409": {
-            "description": "`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`data_replaced`: `data` is not of the layer's present data: it was replaced since.\n\n`attachments_changed`: `ids` doesn't name each of them once: one was added or deleted since.",
+            "description": "`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_off`: Attachments are turned off for the layer.\n\n`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced.\n\n`data_replaced`: `data` is not of the layer's present data: it was replaced since.\n\n`attachments_changed`: `ids` doesn't name each of them once: one was added or deleted since.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12603,6 +12681,99 @@
         ]
       }
     },
+    "/layers/{id}/made-layers": {
+      "get": {
+        "operationId": "listMadeLayers",
+        "tags": [
+          "Recipes"
+        ],
+        "summary": "List the layers made from a layer",
+        "description": "Those made from it directly and those made from them in turn, as far as the caller can open them, by title: all that may hold its features. When the layer is deleted, or gets a row rule, they keep their data, and those made from it directly aren't made again.\n\n**Experimental:** new, for you to try. It may change in any version, so don't build on it yet.\n\n**API key:** any personal key.",
+        "x-stability-level": "experimental",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The layers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "layers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LayerRef"
+                      }
+                    }
+                  },
+                  "required": [
+                    "layers"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`recipes_unavailable`: This replica has no recipes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
     "/layers/{id}/maps": {
       "get": {
         "operationId": "listLayerMaps",
@@ -12978,12 +13149,20 @@
                         ]
                       },
                       "description": "The maps that `publicMaps: \"makePrivate\"` made private with the rule (D-225). Empty otherwise."
+                    },
+                    "madeLayers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LayerRef"
+                      },
+                      "description": "With a row rule: the layers made from this one, and from those in turn (D-253). They still hold every row, with permissions of their own. Those made from it directly are no longer made again. Empty without a rule, and without such layers."
                     }
                   },
                   "required": [
                     "permission",
                     "publicMaps",
-                    "madePrivate"
+                    "madePrivate",
+                    "madeLayers"
                   ]
                 }
               }
@@ -13274,6 +13453,462 @@
           },
           "500": {
             "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/recipe": {
+      "get": {
+        "operationId": "getLayerRecipe",
+        "tags": [
+          "Recipes"
+        ],
+        "summary": "Get a layer's recipe",
+        "description": "**Experimental:** new, for you to try. It may change in any version, so don't build on it yet.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
+        "x-stability-level": "experimental",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The recipe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayerRecipe"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer.\n\n`recipe_not_found`: The layer isn't made from other layers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`recipes_unavailable`: This replica has no recipes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "changeLayerRecipe",
+        "tags": [
+          "Recipes"
+        ],
+        "summary": "Change a layer's recipe",
+        "description": "What is left out stays. With `recipe` or `run`, the caller needs the same rights as to make the layer, becomes its owner, and starts a stopped recipe again. The layer keeps its style, title, permissions and address, so the result must be of the same kind: points, lines or areas.\n\n**Experimental:** new, for you to try. It may change in any version, so don't build on it yet.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "experimental",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "recipe": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {},
+                    "description": "The recipe: `{version: 1, source, steps}`. `source` is a layer's id. `steps` has at most 10, each working on the result of the one before:\n\n- `{tool: \"filter\", where}`: keeps the features that match. `where` is a row rule, as for permissions, here and below.\n- `{tool: \"buffer\", distance}`: the area within so many metres of each feature.\n- `{tool: \"clip\" | \"erase\", layer, where?}`: the part of each feature inside, or outside, the areas of another layer.\n- `{tool: \"select\", layer, where?, relation, distance?, keep: \"matching\" | \"others\"}`: keeps whole features by where they lie.\n- `{tool: \"join\", layer, where?, relation, distance?, take?: [{field, as}], stats?: [{op, field?, as}]}`: adds fields of one matching feature, and numbers over all matching ones.\n- `{tool: \"dissolve\", by: [field], stats?}`: merges the features with the same values.\n- `{tool: \"slope\", unit: \"degree\" | \"percent\"}`: the steepness of a raster of heights.\n- `{tool: \"contours\", interval | levels, as: \"lines\" | \"areas\"}`: lines of equal value of a raster, with the field `level`, or the areas between them, with `level_min` and `level_max`. `levels` has at most 200 rising values.\n- `{tool: \"zonal\", layer, measure: \"value\" | \"slope_degree\" | \"slope_percent\", stats: [{op: \"mean\" | \"min\" | \"max\" | \"sum\", as}]}`: adds numbers over the cells of a raster layer that lie in each area.\n- `{tool: \"custom\", name, inputs, params}`: a tool that the operator installed, from `GET /tools`. `inputs` has a layer for each input but the first, which is the result so far.\n\nThe source may be an uploaded raster of values. Then the first steps are `slope`, if it is needed, and `contours`; everything after them works on features.\n\n`relation` is `intersects`, `within`, `contains` or `near`, which needs `distance` in metres. `op` is `count`, `sum`, `avg`, `min` or `max`. `as` names the new field. A recipe uses at most 10 layers."
+                  },
+                  "follow": {
+                    "type": "boolean",
+                    "description": "Make the layer again when a source changes, at most once every 10 minutes. Changes made to a registered table outside Karta are seen only when that layer is refreshed."
+                  },
+                  "run": {
+                    "description": "Make the layer again now. Left out: only if the recipe is another one.",
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The recipe now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayerRecipe"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer.\n\n`recipe_not_found`: The layer isn't made from other layers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`layer_busy`: The layer is being made again, built, or exported.\n\n`made_too_often`: The layer was made again three times in the last ten minutes. Try again some minutes later.\n\n`storage_limit`: The caller has no room left for the data (D-196).\n\n`installation_storage_limit`: The whole installation has no room left for the data (D-263).\n\n`too_many_loads`: The caller has as many unfinished loads as they may (D-223). With a storage limit, one layer at a time is made for a person.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_recipe`: Something is wrong with the recipe, or the caller may not use one of its layers; `problems` says what, as `POST /recipes/check` does.\n\n`geometry_changes`: The result would be points, lines or areas where the layer has another kind.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`recipes_unavailable`: This replica has no recipes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "deleteLayerRecipe",
+        "tags": [
+          "Recipes"
+        ],
+        "summary": "Keep a made layer as it is",
+        "description": "Removes the recipe and the layer's schedule. The layer keeps its data, and is an ordinary uploaded layer from then on: its features and fields can be edited, and it isn't made again.\n\n**Experimental:** new, for you to try. It may change in any version, so don't build on it yet.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "experimental",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer.\n\n`recipe_not_found`: The layer isn't made from other layers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`layer_busy`: The layer is being made again, built, or exported.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`recipes_unavailable`: This replica has no recipes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/recipe/run": {
+      "post": {
+        "operationId": "runLayerRecipe",
+        "tags": [
+          "Recipes"
+        ],
+        "summary": "Make a layer again now",
+        "description": "Asks for a run now. The answer comes at once; `lastRun.status` is `running` until its job has ended. The caller needs the same rights as to make the layer, becomes its owner, and starts a stopped recipe again.\n\n**Experimental:** new, for you to try. It may change in any version, so don't build on it yet.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
+        "x-stability-level": "experimental",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The recipe, running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayerRecipe"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer.\n\n`recipe_not_found`: The layer isn't made from other layers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`layer_busy`: The layer is being made again, built, or exported.\n\n`made_too_often`: The layer was made again three times in the last ten minutes. Try again some minutes later.\n\n`storage_limit`: The caller has no room left for the data (D-196).\n\n`installation_storage_limit`: The whole installation has no room left for the data (D-263).\n\n`too_many_loads`: The caller has as many unfinished loads as they may (D-223). With a storage limit, one layer at a time is made for a person.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_recipe`: Something is wrong with the recipe, or the caller may not use one of its layers; `problems` says what, as `POST /recipes/check` does.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`recipes_unavailable`: This replica has no recipes.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14418,7 +15053,7 @@
             }
           },
           "409": {
-            "description": "`schedule_running`: A run has begun and not ended.\n\n`attachments_on`: An uploaded layer with attachments turned on, or whose features have some: a reload would remove them (D-186).\n\n`secrets_key_missing`: A header's value is given, and the server has no `KARTA_SECRETS_KEY`.",
+            "description": "`layer_has_recipe`: An address for a layer that is made from other layers: a schedule makes it again from those.\n\n`schedule_running`: A run has begun and not ended.\n\n`attachments_on`: An uploaded layer with attachments turned on, or whose features have some: a reload would remove them (D-186).\n\n`secrets_key_missing`: A header's value is given, and the server has no `KARTA_SECRETS_KEY`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17394,7 +18029,7 @@
                                 "type": "string"
                               },
                               "additionalProperties": {},
-                              "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                              "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
                             },
                             {
                               "type": "null"
@@ -18168,7 +18803,7 @@
                                           "href": {
                                             "type": "string",
                                             "maxLength": 2000,
-                                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                           },
                                           "align": {
                                             "type": "string",
@@ -18312,7 +18947,7 @@
                                                   "href": {
                                                     "type": "string",
                                                     "maxLength": 2000,
-                                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                   },
                                                   "newTab": {
                                                     "type": "boolean"
@@ -20768,7 +21403,7 @@
           "Maps"
         ],
         "summary": "Change a map's title, description, slug or keywords",
-        "description": "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
+        "description": "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL. `visibility` is refused here: send it to `POST /maps/{id}/visibility`.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -21439,7 +22074,7 @@
                           "href": {
                             "type": "string",
                             "maxLength": 2000,
-                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                           },
                           "align": {
                             "type": "string",
@@ -21583,7 +22218,7 @@
                                   "href": {
                                     "type": "string",
                                     "maxLength": 2000,
-                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                   },
                                   "newTab": {
                                     "type": "boolean"
@@ -23484,7 +24119,7 @@
                           "type": "string"
                         },
                         "additionalProperties": {},
-                        "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                        "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
                       },
                       {
                         "type": "null"
@@ -23804,7 +24439,7 @@
                                                   "type": "string"
                                                 },
                                                 "additionalProperties": {},
-                                                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                                                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
                                               },
                                               {
                                                 "type": "null"
@@ -24538,7 +25173,7 @@
                                                             "href": {
                                                               "type": "string",
                                                               "maxLength": 2000,
-                                                              "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                              "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                             },
                                                             "align": {
                                                               "type": "string",
@@ -24679,7 +25314,7 @@
                                                                     "href": {
                                                                       "type": "string",
                                                                       "maxLength": 2000,
-                                                                      "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                                      "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                                     },
                                                                     "newTab": {
                                                                       "type": "boolean"
@@ -27245,7 +27880,7 @@
                                         "type": "string"
                                       },
                                       "additionalProperties": {},
-                                      "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                                      "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
                                     },
                                     {
                                       "type": "null"
@@ -27990,7 +28625,7 @@
                                                   "href": {
                                                     "type": "string",
                                                     "maxLength": 2000,
-                                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                   },
                                                   "align": {
                                                     "type": "string",
@@ -28134,7 +28769,7 @@
                                                           "href": {
                                                             "type": "string",
                                                             "maxLength": 2000,
-                                                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                                           },
                                                           "newTab": {
                                                             "type": "boolean"
@@ -30760,7 +31395,7 @@
           "Maps"
         ],
         "summary": "Send a picture for a map's page",
-        "description": "A picture for the map's `design` (D-203), at most 2 MB. It counts in the caller's storage. A design can name 30; one that no design and no draft names is deleted after a day.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "description": "A picture for the map's `design` (D-203), at most 2 MB. It counts in the caller's storage. A design can name 30; one that no design and no draft names is deleted after a day.\n\n**Stable:** part of the API promise.\n\n**API key:** a key with write access.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -30816,7 +31451,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30826,7 +31461,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`map_not_editable`: The caller may not change the map.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`map_not_editable`: The caller may not change the map.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30846,7 +31481,7 @@
             }
           },
           "409": {
-            "description": "`too_many_images`: Too many pictures were sent to the map; unused ones go after a day.\n\n`storage_limit`: The caller has no room left for it (D-196).",
+            "description": "`too_many_images`: Too many pictures were sent to the map; unused ones go after a day.\n\n`storage_limit`: The caller has no room left for it (D-196).\n\n`installation_storage_limit`: The whole installation has no room left for it (D-263).",
             "content": {
               "application/json": {
                 "schema": {
@@ -30879,6 +31514,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -32649,6 +33287,125 @@
         ]
       }
     },
+    "/mcp": {
+      "post": {
+        "operationId": "mcp",
+        "tags": [
+          "Service"
+        ],
+        "summary": "Tools for AI agents (MCP)",
+        "description": "The Model Context Protocol over Streamable HTTP, without sessions (D-245): an AI agent finds layers, makes styles and private maps, and checks them. It takes an API key only, never a session; the tools do what the key may do on the other routes, and none deletes anything, makes anything public or changes a public map. A client asks the server itself for the tools and their formats.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "x-stability-level": "internal",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jsonrpc": {
+                    "type": "string",
+                    "const": "2.0"
+                  },
+                  "method": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "jsonrpc",
+                  "method"
+                ],
+                "additionalProperties": {},
+                "description": "One JSON-RPC message of the protocol."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The JSON-RPC answer; for clients of older protocol versions as `text/event-stream`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonrpc": {
+                      "type": "string",
+                      "const": "2.0"
+                    }
+                  },
+                  "required": [
+                    "jsonrpc"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "A notification was taken."
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.\n\n`api_key_required`: No API key; a session doesn't count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin. The `Origin` is another site's.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
     "/me": {
       "get": {
         "operationId": "getMe",
@@ -32820,7 +33577,7 @@
           "Account"
         ],
         "summary": "How much you store",
-        "description": "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count.\n\n**Stable:** part of the API promise.\n\n**API key:** none; sign in.",
+        "description": "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count. `installation` is there only where the whole installation has a limit (D-263). A personal API key may read it, and gets the figures of the person it belongs to (D-264).\n\n**Stable:** part of the API promise.\n\n**API key:** any personal key.",
         "x-stability-level": "stable",
         "responses": {
           "200": {
@@ -32836,6 +33593,25 @@
                       "maximum": 9007199254740991,
                       "description": "Bytes."
                     },
+                    "unused": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Bytes of `used` that are uploaded files no layer uses (D-258): `GET /api/uploads?unused=true` lists such files, and deleting them makes room. An earlier file of a layer whose data was replaced is not one of them."
+                    },
+                    "unusedDays": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "After how many days a file that no layer uses is deleted (`KARTA_UNUSED_UPLOAD_DAYS`). `null`: such files are kept."
+                    },
                     "limit": {
                       "anyOf": [
                         {
@@ -32848,10 +33624,34 @@
                         }
                       ],
                       "description": "Bytes. `null`: there is no limit, as for every admin. Set with `KARTA_USER_STORAGE_MAX_BYTES`."
+                    },
+                    "installation": {
+                      "description": "What the whole installation stores and may store (D-263, `KARTA_STORAGE_MAX_BYTES`). It holds for everyone, admins too, beside `limit`: a file must fit in both. **Left out, not `null`, where the installation has no limit:** read a missing `installation` as no limit for the installation. So an installation without the setting answers as it did before the field came.",
+                      "type": "object",
+                      "properties": {
+                        "used": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Bytes that everyone's files take together, counted as `used` above is, with the files of admins and of people who were deleted."
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Bytes."
+                        }
+                      },
+                      "required": [
+                        "used",
+                        "limit"
+                      ]
                     }
                   },
                   "required": [
                     "used",
+                    "unused",
+                    "unusedDays",
                     "limit"
                   ]
                 }
@@ -32859,17 +33659,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`key_not_allowed`: Sent with an API key.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -32892,6 +33682,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -33087,6 +33880,436 @@
           }
         },
         "security": []
+      }
+    },
+    "/recipes": {
+      "post": {
+        "operationId": "createRecipe",
+        "tags": [
+          "Recipes"
+        ],
+        "summary": "Make a layer from other layers",
+        "description": "Queues a `recipe_run` job that makes a private, live layer with the starting style (D-253). The sources are vector layers from an upload or a registered table, and uploaded rasters of values whose original file is still there, and the caller needs to read and export all of each. A layer on which any team has a row rule can't be one. To make the layer again on a schedule, set it once the layer is there (`PUT /layers/{id}/schedule`, without `url`).\n\n**Experimental:** new, for you to try. It may change in any version, so don't build on it yet.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "x-stability-level": "experimental",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "teamId": {
+                    "description": "The team that gets the layer, to read, export and manage. Required unless the caller is an admin, and then one of the caller's own.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recipe": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {},
+                    "description": "The recipe: `{version: 1, source, steps}`. `source` is a layer's id. `steps` has at most 10, each working on the result of the one before:\n\n- `{tool: \"filter\", where}`: keeps the features that match. `where` is a row rule, as for permissions, here and below.\n- `{tool: \"buffer\", distance}`: the area within so many metres of each feature.\n- `{tool: \"clip\" | \"erase\", layer, where?}`: the part of each feature inside, or outside, the areas of another layer.\n- `{tool: \"select\", layer, where?, relation, distance?, keep: \"matching\" | \"others\"}`: keeps whole features by where they lie.\n- `{tool: \"join\", layer, where?, relation, distance?, take?: [{field, as}], stats?: [{op, field?, as}]}`: adds fields of one matching feature, and numbers over all matching ones.\n- `{tool: \"dissolve\", by: [field], stats?}`: merges the features with the same values.\n- `{tool: \"slope\", unit: \"degree\" | \"percent\"}`: the steepness of a raster of heights.\n- `{tool: \"contours\", interval | levels, as: \"lines\" | \"areas\"}`: lines of equal value of a raster, with the field `level`, or the areas between them, with `level_min` and `level_max`. `levels` has at most 200 rising values.\n- `{tool: \"zonal\", layer, measure: \"value\" | \"slope_degree\" | \"slope_percent\", stats: [{op: \"mean\" | \"min\" | \"max\" | \"sum\", as}]}`: adds numbers over the cells of a raster layer that lie in each area.\n- `{tool: \"custom\", name, inputs, params}`: a tool that the operator installed, from `GET /tools`. `inputs` has a layer for each input but the first, which is the result so far.\n\nThe source may be an uploaded raster of values. Then the first steps are `slope`, if it is needed, and `contours`; everything after them works on features.\n\n`relation` is `intersects`, `within`, `contains` or `near`, which needs `distance` in metres. `op` is `count`, `sum`, `avg`, `min` or `max`. `as` names the new field. A recipe uses at most 10 layers."
+                  },
+                  "follow": {
+                    "default": true,
+                    "type": "boolean",
+                    "description": "Make the layer again when a source changes, at most once every 10 minutes. Changes made to a registered table outside Karta are seen only when that layer is refreshed."
+                  }
+                },
+                "required": [
+                  "title",
+                  "recipe"
+                ],
+                "additionalProperties": false
+              },
+              "examples": {
+                "Schools within 2 km of a flood zone": {
+                  "value": {
+                    "title": "Schools near flood zones",
+                    "teamId": "7d1c5f0e-54b6-4a3e-9d53-3a4a4a0a5b7e",
+                    "recipe": {
+                      "version": 1,
+                      "source": "0b8a9c1e-6a35-4c0f-8a51-4d9b8ce5a001",
+                      "steps": [
+                        {
+                          "tool": "select",
+                          "layer": "0b8a9c1e-6a35-4c0f-8a51-4d9b8ce5a002",
+                          "relation": "near",
+                          "distance": 2000,
+                          "keep": "matching"
+                        }
+                      ]
+                    },
+                    "follow": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job": {
+                      "$ref": "#/components/schemas/Job"
+                    }
+                  },
+                  "required": [
+                    "job"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_in_team`: The caller isn't an admin or in the team `teamId`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`storage_limit`: The caller has no room left for the data (D-196).\n\n`installation_storage_limit`: The whole installation has no room left for the data (D-263).\n\n`too_many_loads`: The caller has as many unfinished loads as they may (D-223). With a storage limit, one layer at a time is made for a person. The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_recipe`: Something is wrong with the recipe, or the caller may not use one of its layers; `problems` says what, as `POST /recipes/check` does.\n\n`team_required`: Not an admin, and no `teamId`.\n\n`team_not_found`: An admin's `teamId` is no team.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`recipes_unavailable`: This replica has no recipes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/recipes/check": {
+      "post": {
+        "operationId": "checkRecipe",
+        "tags": [
+          "Recipes"
+        ],
+        "summary": "Check a recipe",
+        "description": "Says what each step of a recipe gives and what is wrong with it. Makes nothing. The answer is 200 with `problems` too.\n\n**Experimental:** new, for you to try. It may change in any version, so don't build on it yet.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "x-stability-level": "experimental",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "recipe": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {},
+                    "description": "The recipe: `{version: 1, source, steps}`. `source` is a layer's id. `steps` has at most 10, each working on the result of the one before:\n\n- `{tool: \"filter\", where}`: keeps the features that match. `where` is a row rule, as for permissions, here and below.\n- `{tool: \"buffer\", distance}`: the area within so many metres of each feature.\n- `{tool: \"clip\" | \"erase\", layer, where?}`: the part of each feature inside, or outside, the areas of another layer.\n- `{tool: \"select\", layer, where?, relation, distance?, keep: \"matching\" | \"others\"}`: keeps whole features by where they lie.\n- `{tool: \"join\", layer, where?, relation, distance?, take?: [{field, as}], stats?: [{op, field?, as}]}`: adds fields of one matching feature, and numbers over all matching ones.\n- `{tool: \"dissolve\", by: [field], stats?}`: merges the features with the same values.\n- `{tool: \"slope\", unit: \"degree\" | \"percent\"}`: the steepness of a raster of heights.\n- `{tool: \"contours\", interval | levels, as: \"lines\" | \"areas\"}`: lines of equal value of a raster, with the field `level`, or the areas between them, with `level_min` and `level_max`. `levels` has at most 200 rising values.\n- `{tool: \"zonal\", layer, measure: \"value\" | \"slope_degree\" | \"slope_percent\", stats: [{op: \"mean\" | \"min\" | \"max\" | \"sum\", as}]}`: adds numbers over the cells of a raster layer that lie in each area.\n- `{tool: \"custom\", name, inputs, params}`: a tool that the operator installed, from `GET /tools`. `inputs` has a layer for each input but the first, which is the result so far.\n\nThe source may be an uploaded raster of values. Then the first steps are `slope`, if it is needed, and `contours`; everything after them works on features.\n\n`relation` is `intersects`, `within`, `contains` or `near`, which needs `distance` in metres. `op` is `count`, `sum`, `avg`, `min` or `max`. `as` names the new field. A recipe uses at most 10 layers."
+                  },
+                  "layerId": {
+                    "description": "The made layer, when its recipe is changed.",
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "recipe"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What it comes to.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "vector",
+                              "raster"
+                            ]
+                          },
+                          "geometryFamily": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "point",
+                                  "line",
+                                  "polygon"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Null: mixed, not known, or a raster."
+                          },
+                          "fields": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "description": "Of PostgreSQL."
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "type"
+                              ]
+                            }
+                          },
+                          "categorical": {
+                            "description": "A raster of class codes, which only a custom tool can use.",
+                            "type": "boolean",
+                            "const": true
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "geometryFamily",
+                          "fields"
+                        ]
+                      },
+                      "description": "What the features are: first those of the source, then after each step. A best guess where something is wrong."
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "step": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The step's number, from 1; 0 for the source, null for the whole recipe."
+                          },
+                          "path": {
+                            "type": "string",
+                            "description": "Where in the step, such as `where.all[0].value` or `stats[1].as`."
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "path",
+                          "message"
+                        ]
+                      },
+                      "description": "Empty: the layer can be made."
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title"
+                        ]
+                      },
+                      "description": "Of the recipe's layers, those the caller can open."
+                    }
+                  },
+                  "required": [
+                    "steps",
+                    "problems",
+                    "sources"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`recipes_unavailable`: This replica has no recipes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
       }
     },
     "/remote/probe": {
@@ -33816,7 +35039,7 @@
             }
           },
           "409": {
-            "description": "`sample_exists`: The caller has sample data already.\n\n`storage_limit`: The file is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
+            "description": "`sample_exists`: The caller has sample data already.\n\n`storage_limit`: The file is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -36670,7 +37893,7 @@
           "Account"
         ],
         "summary": "Dashboard figures",
-        "description": "Counts for the admin panel's dashboard (D-145): what the caller can read, for admins the users, storage and jobs, and for admins and publishers which first steps they have done.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
+        "description": "Counts for the admin panel's dashboard (D-145): what the caller can read, for admins the users and jobs, and for admins and publishers which first steps they have done. What is stored: `GET /api/storage` (D-263).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-stability-level": "internal",
         "responses": {
           "200": {
@@ -36685,6 +37908,190 @@
           },
           "401": {
             "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
+    "/storage": {
+      "get": {
+        "operationId": "getStorageUse",
+        "tags": [
+          "Service"
+        ],
+        "summary": "What the installation stores",
+        "description": "For the admin panel's dashboard (D-263): what counts against the installation's storage limit, the size of its database, and what the records say lies in object storage. `/api/metrics` has the same figures for a monitor.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** any personal key.",
+        "x-stability-level": "internal",
+        "responses": {
+          "200": {
+            "description": "The figures, in bytes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "limit": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "`KARTA_STORAGE_MAX_BYTES`. `null`: the installation has no limit."
+                    },
+                    "used": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Exact. What counts against the limit: the sum of `counted`. It counts everyone's files, admins' too, and those of people who were deleted."
+                    },
+                    "counted": {
+                      "type": "object",
+                      "properties": {
+                        "uploads": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Uploaded files that still exist, those under way by their announced size, and files that schedules fetched."
+                        },
+                        "attachments": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Photos and PDFs on features, as they were sent."
+                        },
+                        "mapPictures": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Pictures on maps' pages."
+                        },
+                        "madeLayers": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "The tables of layers made from other layers (D-253)."
+                        }
+                      },
+                      "required": [
+                        "uploads",
+                        "attachments",
+                        "mapPictures",
+                        "madeLayers"
+                      ],
+                      "description": "`used`, by what it is."
+                    },
+                    "database": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Exact. The size of the database as PostgreSQL gives it, with indexes, the tile cache and the tables of loaded data. It is not part of `used`."
+                    },
+                    "objects": {
+                      "type": "object",
+                      "properties": {
+                        "uploads": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "builds": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Tiles and prepared images in use."
+                        },
+                        "replacedBuilds": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Those that were replaced and wait for the clean-up."
+                        },
+                        "exports": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "attachments": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "attachmentVersions": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "The smaller versions of photos."
+                        },
+                        "mapPictures": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "uploads",
+                        "builds",
+                        "replacedBuilds",
+                        "exports",
+                        "attachments",
+                        "attachmentVersions",
+                        "mapPictures"
+                      ],
+                      "description": "An estimate. What lies in object storage as the records say; the bucket is not listed. Files without a record, parts of uploads that were not completed, thumbnails, sprites and fonts are not in it."
+                    }
+                  },
+                  "required": [
+                    "limit",
+                    "used",
+                    "counted",
+                    "database",
+                    "objects"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -37745,6 +39152,170 @@
         ]
       }
     },
+    "/tools": {
+      "get": {
+        "operationId": "listTools",
+        "tags": [
+          "Recipes"
+        ],
+        "summary": "List the custom tools",
+        "description": "The tools that the operator of this Karta installed, for the `custom` step of a recipe. Titles, descriptions and everything in `manifest` are the tool's own words: plain text, not checked by Karta. Empty on most servers.\n\n**Experimental:** new, for you to try. It may change in any version, so don't build on it yet.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
+        "x-stability-level": "experimental",
+        "responses": {
+          "200": {
+            "description": "The tools, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tools": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "description": "What a recipe's step calls it."
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "version": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "image": {
+                            "description": "The image it runs from, as the operator states it. Karta can't verify it.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "ok",
+                              "unreachable",
+                              "invalid"
+                            ],
+                            "description": "`unreachable`: it didn't answer when Karta last asked. `invalid`: what it says about itself is wrong."
+                          },
+                          "message": {
+                            "description": "Why it can't be used, for people.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "seenAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "When it last answered."
+                          },
+                          "manifest": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Its inputs, parameters and result, as packages/schemas/tools/tool_manifest.schema.json defines them. The last good one; null when there never was one."
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "title",
+                          "description",
+                          "version",
+                          "image",
+                          "state",
+                          "message",
+                          "seenAt",
+                          "manifest"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "tools"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ability_required`: The user's role does not let them publish: only publishers and admins can.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`recipes_unavailable`: This replica has no recipes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
     "/uploads": {
       "get": {
         "operationId": "listUploads",
@@ -37773,6 +39344,19 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            }
+          },
+          {
+            "name": "unused",
+            "in": "query",
+            "required": false,
+            "description": "`true`: only stored files that no layer uses and no job reads (D-258), which can be deleted. Files that a schedule fetched and the sample data are never among them. `false`: the others.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           },
           {
@@ -37836,11 +39420,25 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991,
                       "description": "Rows that match, before paging."
+                    },
+                    "totalSize": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Bytes of the files that match, before paging. An aborted upload has no file and adds nothing."
+                    },
+                    "ownSize": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Of `totalSize`: the bytes that count for the caller's own storage."
                     }
                   },
                   "required": [
                     "uploads",
-                    "total"
+                    "total",
+                    "totalSize",
+                    "ownSize"
                   ]
                 }
               }
@@ -38079,7 +39677,7 @@
             }
           },
           "409": {
-            "description": "`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
+            "description": "`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`storage_limit`: `size` is more than you may still store. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
             "content": {
               "application/json": {
                 "schema": {
@@ -38606,7 +40204,7 @@
             }
           },
           "409": {
-            "description": "`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.\n\n`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`upload_for_photos`: The upload is a zip of photos (D-190), which has a route of its own.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
+            "description": "`storage_limit`: The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room. `limit` says how much a person may store, in bytes, and `used` how much you do; `used` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without `limit`, for admins too): try again in about an hour and a half.\n\n`installation_storage_limit`: The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.\n\n`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`layer_busy`: A change of the `replaceLayerId` layer's fields is queued or running (D-178).\n\n`layer_has_recipe`: The layer is made from other layers, so the change would be lost the next time.\n\n`attachments_lost`: The `replaceLayerId` layer's features have photos or PDFs, and `dropAttachments` is not true (D-186). `count` says how many.\n\n`import_active`: Photos from a zip are being added to the `replaceLayerId` layer (D-190).\n\n`upload_for_photos`: The upload is a zip of photos (D-190), which has a route of its own.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -41925,7 +43523,7 @@
                   "type": "string"
                 },
                 "additionalProperties": {},
-                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
               },
               {
                 "type": "null"
@@ -42173,6 +43771,7 @@
               "cleanup",
               "export",
               "raster_build",
+              "recipe_run",
               "layer_fields",
               "layer_create",
               "attachment_process",
@@ -42732,14 +44331,15 @@
                   "no_feature_id",
                   "replace_active",
                   "locked",
-                  "paused"
+                  "paused",
+                  "has_recipe"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Why the layer cannot be edited now: `not_upload` (a remote or raster layer), `no_feature_id`, `replace_active` (its data is being replaced), or for a registered table `locked` (no admin has allowed it, D-192) and `paused` (the table doesn't allow it any more). Null when it can."
+            "description": "Why the layer cannot be edited now: `not_upload` (a remote or raster layer), `no_feature_id`, `replace_active` (its data is being replaced), or for a registered table `locked` (no admin has allowed it, D-192) and `paused` (the table doesn't allow it any more). `has_recipe`: it is made from other layers (D-253). Null when it can."
           },
           "editing": {
             "anyOf": [
@@ -42846,6 +44446,10 @@
           "hasRowRules": {
             "type": "boolean",
             "description": "A team has a row rule on the layer, which caching or publishing it would remove (D-055). Said only to a caller who manages the layer: false for everyone else."
+          },
+          "hasRecipe": {
+            "type": "boolean",
+            "description": "The layer is made from other layers (D-253), so its features and fields can't be changed here. Part of an experimental feature."
           }
         },
         "required": [
@@ -42898,7 +44502,8 @@
           "managedBy",
           "canDownloadOriginal",
           "dataSize",
-          "hasRowRules"
+          "hasRowRules",
+          "hasRecipe"
         ],
         "description": "A layer, as the caller sees it: with how much of it they read and whether they may export and edit it. Every response holding a layer holds this object."
       },
@@ -43073,7 +44678,7 @@
                   "type": "string"
                 },
                 "additionalProperties": {},
-                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
               },
               {
                 "type": "null"
@@ -43129,6 +44734,273 @@
           "updatedAt"
         ],
         "description": "A team's permission to read a layer, with its row rule and whether the team may also export and edit it."
+      },
+      "LayerRecipe": {
+        "type": "object",
+        "properties": {
+          "recipe": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {},
+            "description": "The recipe, as `POST /recipes` takes it. A layer that the caller can't open has a made-up id here, the same as in `sources`, and what the recipe says of its fields is left out or replaced by the new names; a filter on them has no conditions. Such a recipe can't be saved again."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "title": {
+                  "description": "Null for a layer the caller can't open. A deleted one keeps its last title.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "readable": {
+                  "type": "boolean",
+                  "description": "The caller can open it."
+                },
+                "current": {
+                  "type": "boolean",
+                  "description": "It hasn't changed since the layer was made, as far as Karta knows."
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "readable",
+                "current"
+              ]
+            }
+          },
+          "current": {
+            "type": "boolean",
+            "description": "No source has changed, and none is gone."
+          },
+          "follow": {
+            "type": "boolean",
+            "description": "Make the layer again when a source changes, at most once every 10 minutes. Changes made to a registered table outside Karta are seen only when that layer is refreshed."
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "row_rule",
+                  "source_gone",
+                  "no_access",
+                  "tool_gone",
+                  "tool_changed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is no longer made again by itself: `row_rule` (a team has a row rule on a source), `source_gone` (a source was deleted), `no_access` (the person whose rights it uses can't use a source any more, or was deleted), `tool_gone` (a custom tool is no longer installed), `tool_changed` (a custom tool has changed, and the recipe no longer fits it). Someone with the rights starts it again by saving it or running it."
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose rights the runs use, and whose storage the data counts for: who made it, saved it or ran it last."
+          },
+          "madeAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the present data was made."
+          },
+          "stepCounts": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "description": "How many features there were in the source and after each step. Empty when the caller can't open the source, or a team has a row rule on it and the caller is no admin."
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The size of the data."
+          },
+          "usedTools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "The step's number, from 1."
+                },
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "image": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "manifestHash": {
+                  "type": "string"
+                },
+                "params": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {},
+                  "description": "With the defaults."
+                },
+                "inputs": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "description": "The layer of each input but the first; null: not given."
+                },
+                "used": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {},
+                  "description": "The values it says that it worked with."
+                },
+                "notes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "step",
+                "name",
+                "version",
+                "image",
+                "manifestHash",
+                "params",
+                "inputs",
+                "used",
+                "notes"
+              ]
+            },
+            "description": "The custom tools that made the present data. `used` and `notes` are what the tool reports itself: Karta doesn't check them, and they are plain text. `params`, `used` and `notes` are empty when the caller can't open all layers of the recipe, and, but for admins, when one is gone or a team has a row rule on it."
+          },
+          "lastRun": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "running",
+                      "ok",
+                      "unchanged",
+                      "failed",
+                      "cancelled"
+                    ]
+                  },
+                  "startedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "endedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "error": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "jobId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "status",
+                  "startedAt",
+                  "endedAt",
+                  "error",
+                  "jobId"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last time it was made again; null when it never was. `running` from the request until its job has ended. After one that failed the layer keeps its earlier data."
+          }
+        },
+        "required": [
+          "recipe",
+          "sources",
+          "current",
+          "follow",
+          "stopped",
+          "owner",
+          "madeAt",
+          "stepCounts",
+          "bytes",
+          "usedTools",
+          "lastRun"
+        ],
+        "description": "How a layer is made from other layers (D-253)."
       },
       "LayerRef": {
         "type": "object",
@@ -44102,7 +45974,7 @@
                                   "href": {
                                     "type": "string",
                                     "maxLength": 2000,
-                                    "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                    "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                   },
                                   "align": {
                                     "type": "string",
@@ -44243,7 +46115,7 @@
                                           "href": {
                                             "type": "string",
                                             "maxLength": 2000,
-                                            "description": "`https:`, `http:`, `mailto:`, `tel:` or a path such as `/explore`."
+                                            "description": "`https:`, `http:`, `mailto:`, `tel:`, a path such as `/explore`, or `#filter=…` for the same map with other filters."
                                           },
                                           "newTab": {
                                             "type": "boolean"
@@ -46905,7 +48777,7 @@
                   "type": "string"
                 },
                 "additionalProperties": {},
-                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`, such as `{\"all\": [{\"attr\": \"kind\", \"op\": \"in\", \"values\": [\"park\"]}, {\"attr\": \"area\", \"op\": \"ge\", \"value\": 10}]}`. `op`: `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains` (with `value`), `in`, `not_in` (with `values`), `is_null`, `not_null`, `intersects` (with a `geometry` and no `attr`). Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
               },
               {
                 "type": "null"
@@ -47247,6 +49119,10 @@
             },
             "description": "The user's teams, by name: which layers and maps they work with."
           },
+          "mustChangePassword": {
+            "type": "boolean",
+            "description": "The password they were given is temporary (D-259). Until they choose their own, every other route answers 403 `password_change_required`, to their API keys too. They choose it in the panel, or with `POST /api/auth/change-password` and the body `{currentPassword, newPassword}`; the same password again answers 400 `{code: \"PASSWORD_UNCHANGED\"}`."
+          },
           "key": {
             "anyOf": [
               {
@@ -47299,6 +49175,7 @@
           "abilities",
           "listsAll",
           "teams",
+          "mustChangePassword",
           "key"
         ],
         "description": "The signed-in user, their role and their teams."
@@ -48192,6 +50069,63 @@
               }
             ],
             "description": "What keeps it from being deleted: a layer made from it, or a job that reads it and is queued or running."
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "It counts for the caller's own storage (`GET /api/me/storage`)."
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LayerRef"
+            },
+            "description": "The first two layers that use it, of those the caller reads. `GET /api/uploads/{id}` lists them all."
+          },
+          "layerCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "How many layers use it, whether or not the caller reads them."
+          },
+          "earlierOf": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "layer": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/LayerRef"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The layer. Null: one the caller doesn't read."
+                  },
+                  "deletedAfter": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "When the clean-up deletes the file at the earliest. Null: it is the file before the present one, which is kept while the layer is there."
+                  }
+                },
+                "required": [
+                  "layer",
+                  "deletedAfter"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the file is an earlier file of a layer whose data was replaced since (D-258). The present file and the one before are kept; older ones are deleted after `KARTA_BUILD_GRACE_PERIOD`. Such a file is not counted as one that no layer uses, and it can be deleted by hand."
           }
         },
         "required": [
@@ -48206,7 +50140,11 @@
           "uploadedBy",
           "team",
           "canDownload",
-          "inUse"
+          "inUse",
+          "mine",
+          "layers",
+          "layerCount",
+          "earlierOf"
         ],
         "description": "An upload, with what the caller can do with its file (D-198)."
       },
@@ -48331,19 +50269,6 @@
             ],
             "description": "All users; null for non-admins."
           },
-          "storageBytes": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Uploads, current builds, exports and attachments in storage, in bytes; null for non-admins."
-          },
           "jobs": {
             "anyOf": [
               {
@@ -48413,7 +50338,6 @@
           "maps",
           "styles",
           "users",
-          "storageBytes",
           "jobs",
           "firstSteps"
         ]
@@ -48433,7 +50357,7 @@
             "type": "string"
           },
           "spec": {
-            "description": "The style: MapLibre style layers for this layer's source, checked against the assembled style when saved. `metadata[\"karta:legend\"]` holds its legend settings (`LegendSettings` in the /pub document, D-161)."
+            "description": "The style: MapLibre style layers for this layer's source, checked against the assembled style when saved. `metadata[\"karta:legend\"]` holds its legend settings: `title`, `hidden`, and `labels` by row key: `value:<value>`, `other`, `class:<start>`, `nodata`, `layer:<style layer id>` (D-161)."
           },
           "isDefault": {
             "type": "boolean"
@@ -49411,7 +51335,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "better-auth.session_token",
-        "description": "The session of a signed-in user, set by `POST /api/auth/sign-in/email`. Over HTTPS the cookie is named `__Secure-better-auth.session_token`. In the browser it is sent by itself. Changes from another origin are refused."
+        "description": "The session of a signed-in user, set by `POST /api/auth/sign-in/email`. Over HTTPS the cookie is named `__Host-karta.session_token` and is bound to the exact host (D-257); over plain HTTP it keeps the name given here. A client should keep the cookies it is sent, not build the name. In the browser it is sent by itself. Changes from another origin are refused."
       },
       "apiKeyBearer": {
         "type": "http",

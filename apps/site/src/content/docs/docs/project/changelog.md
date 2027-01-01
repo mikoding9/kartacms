@@ -5,6 +5,79 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.17.0
+
+1 January 2027. Small fixes on the map, newer parts, and less old code.
+
+- **Popups on dark maps** have an arrow in their own colour. It was white.
+- **An area under the pointer is lit evenly,** without darker stripes inside it.
+- **Custom tools** are no longer marked "Experimental" in the panel. How Karta speaks with a tool can still change before 1.0.
+- **Before you upgrade:** if your version is older than 0.13.0, upgrade to 0.16.0 first and start it once. Otherwise there is nothing to do.
+
+## 0.16.0
+
+30 December 2026. An example, a template and a guide for building custom tools of your own.
+
+- **Build a tool with an AI agent.** The guide [Write a custom tool](/docs/guides/write-a-custom-tool/) has a text to give to your agent, sample data, and a small example to copy. Custom tools are experimental, and for a Karta that you run yourself.
+- **Areas stay areas.** A GeoJSON file that mixes areas of one part and of several, such as countries with islands, was taken as a layer of mixed shapes. Upload such a file as a new layer to change it.
+- **See the visitor's page of every map** in the editor, as on a desktop or a phone.
+- **Integrations** is one page for webhooks and tools.
+- **Before you upgrade:** the tool "Available land for wind or solar" now comes from [karta-energy](https://github.com/mikoding9/karta-energy). [If you use it](/docs/operate/custom-tools/#upgrade-or-remove-it), change two lines.
+
+## 0.15.0
+
+30 December 2026. Custom tools speak a published standard, and a map leads back to where you were.
+
+- **Back to your map.** Maps in the menu brings you back to the map you were working on, with the changes you haven't saved.
+- **Upload data from the map editor.** Add layers has Upload data, and when the upload is done, one click puts the new layer on your map.
+- **Custom tools** (experimental) use OGC API - Processes, a published standard, to speak with Karta.
+- **Safer CSV files.** Text that a spreadsheet would run as a formula now gets an apostrophe in front.
+- **Before you upgrade:** if you use custom tools, upgrade them together with Karta. Without them there is nothing to do.
+
+## 0.14.0
+
+30 December 2026. A storage limit for a whole installation.
+
+- **One limit for everyone together.** Whoever runs a Karta can set the most that it may store. When it is full, new files are refused with a clear message, and what is there stays.
+- **See what is used.** Admins get a Storage card on the dashboard, and the numbers are in the metrics too.
+- **Scripts can ask how much room is left** before they send a file, with an API key.
+- **Safer setup scripts.** They no longer show database passwords to other people who have a login on the same machine.
+- **Before you upgrade:** upgrade the app and the worker together, and take the new deploy files and scripts.
+
+## 0.13.0
+
+30 December 2026. Layers from rasters, recipes to share, and custom tools.
+
+- **Which land isn't too steep?** A recipe can now start from a raster of heights. It works out how steep the ground is, and draws areas or lines at the values you choose. [An example](/docs/guides/make-a-layer-from-other-layers/#a-second-example-land-that-isnt-too-steep) goes through it.
+- **Numbers from a raster.** Add the average height, or how steep it is, to each district or field.
+- **Use a recipe again.** Save it as a file, and open it with other layers, also in another Karta.
+- **Custom tools, experimental.** Whoever runs a Karta can add calculations of their own as steps. [Add a custom tool](/docs/operate/custom-tools/) starts with one for wind and solar, and [Write a custom tool](/docs/guides/write-a-custom-tool/) shows how to make one.
+
+- **Files that nothing uses are easy to find.** The Uploads page shows which layers use each file, and what can go. Deleting a layer now deletes its file too, unless you untick the box.
+- **For those who run Karta for others:** several installations can share one Hatchet, an instance can be removed again, and the first password can be temporary.
+- **Before you upgrade:** older files of layers whose data was replaced more than once are deleted a day after the upgrade. The present file and the one before stay. Over HTTPS, everyone signs in once more.
+
+## 0.12.0
+
+29 December 2026. New layers from the ones you have.
+
+- **Make a layer from other layers.** Which schools are within 2 km of a flood zone? How many trees does each park have? Choose the steps, and Karta makes a layer with the answer. [Make a layer from other layers](/docs/guides/make-a-layer-from-other-layers/) goes through an example.
+- **It stays current.** When one of its layers changes, Karta makes it again. Its styles, maps and permissions stay.
+- **You see where it came from.** The layer's page names its sources and says whether it is up to date.
+- **Your AI agent can do it too,** with one new tool.
+- **For scripts,** this part of the API is marked experimental: you can use it, and it may still change.
+
+## 0.11.0
+
+29 December 2026. Maps made with an AI agent of your own.
+
+- **Your AI agent can make maps.** Give it your server's address and an API key, and tell it what the map should show. Every Karta has a guide for agents, and the API keys page has the text to copy. New maps are private until you share them. [Make maps with an AI agent](/docs/guides/make-maps-with-an-agent/) has the guide.
+- **Or connect it over MCP,** so that it has tools for layers, styles and maps. An agent can't delete anything, and it can't change what is public. [Connect an agent](/docs/guides/connect-an-agent/) says how.
+- **Popups fit on a phone,** and numbers in them read as they were written: 5.2, not 5.199999809265137.
+- **Links in a map's texts** can lead to your other maps, or change the filters of the same map.
+- **Safer on a server.** A lost database connection no longer stops Karta, and a job that starts again isn't disturbed by its first run.
+- **Cached tiles take less work and less space.** The cache is emptied once when you upgrade, and fills again by itself.
+
 ## 0.10.3
 
 28 December 2026. Faster maps, and less work for the server.

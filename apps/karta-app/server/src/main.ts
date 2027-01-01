@@ -12,7 +12,6 @@ import { createAuditService } from "./audit/service.js";
 import { createAuth } from "./auth/auth.js";
 import { ensureFirstAdmin } from "./auth/bootstrap.js";
 import { sessionResolver } from "./auth/guard.js";
-import { nameAccountOrigins } from "./auth/sso.js";
 import { startHatchetWorker } from "./background/hatchet.js";
 import { type Background, MAX_RUNS, startBackground, uploadCleanup } from "./background/service.js";
 import { createBackgroundStatusService, recordRound, recordStart } from "./background/status.js";
@@ -54,6 +53,7 @@ import { createDownloader, createProxyFetcher, createSafeFetcher } from "./net/s
 import { createSafePoster } from "./net/safe-post.js";
 import { createPermissionService } from "./permissions/service.js";
 import { errorForLog, reason, reasons } from "./reason.js";
+import { createRecipeService } from "./recipes/service.js";
 import { createFieldChangeService } from "./registry/field-changes.js";
 import { createLayerRegistry } from "./registry/layers.js";
 import { createTableEditingService } from "./registry/table-editing.js";
@@ -65,6 +65,7 @@ import { createScheduleService } from "./schedules/service.js";
 import { createSecretBox } from "./secrets.js";
 import { shutDown } from "./shutdown.js";
 import { createStatsService } from "./stats/service.js";
+import { storageUse } from "./stats/storage.js";
 import { watchStorage } from "./storage/health.js";
 import { createStorage } from "./storage/storage.js";
 import { createBasemapStyleCache } from "./styles/basemap-cache.js";
@@ -133,7 +134,6 @@ async function main(): Promise<void> {
 
   // The audit log (D-145): changes through /api, and sign-ins.
   const audit = createAuditService(db);
-  if (config.sso) await nameAccountOrigins(db, config.sso);
   const auth = createAuth({
     db,
     secret: config.authSecret,
@@ -190,16 +190,21 @@ async function main(): Promise<void> {
   const jobs = createJobService(db, queue, {
     log,
     maxUnfinishedLoads: config.userUnfinishedLoads,
+    userStorageMaxBytes: config.userStorageMaxBytes,
+    storageMaxBytes: config.storageMaxBytes,
   });
   const storage = createStorage(config.storage, config.publicStorageUrl, {
     requestTimeoutMs: 30_000,
   });
   const storageWatch = watchStorage(storage, log);
-  // How much each person may store (D-196).
-  const { userStorageMaxBytes } = config;
+  // How much each person may store (D-196), and the whole installation (D-263).
+  const { userStorageMaxBytes, storageMaxBytes } = config;
   const uploads = createUploadService(db, storage, jobs, {
     maxBytes: config.uploadMaxBytes,
+    unusedUploadDays: config.unusedUploadDays,
+    replacedGraceSeconds: config.buildGraceSeconds,
     userStorageMaxBytes,
+    storageMaxBytes,
     log,
   });
   // Bundled fonts (D-064): read once; a missing dir only means no bundled fonts.
@@ -246,7 +251,10 @@ async function main(): Promise<void> {
   const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage), pubBaseUrl });
   const mapDrafts = createMapDraftService(db, maps);
   const mapVersions = createMapVersionService(db, maps);
-  const mapImages = createMapImageService(db, storage, maps, { userStorageMaxBytes });
+  const mapImages = createMapImageService(db, storage, maps, {
+    userStorageMaxBytes,
+    storageMaxBytes,
+  });
   const teams = createTeamService(db);
   // Remote basemap styles, fetched through the outbound guard (rule 13).
   const basemapStyles = createBasemapStyleCache(outbound("application/json", 5 * 1024 * 1024), {
@@ -273,6 +281,7 @@ async function main(): Promise<void> {
   const registry = createLayerRegistry(db, {
     dataSchema: config.dataSchema,
     jobs,
+    audit,
     endImports: createImportEnder(jobs, uploads, log),
     dropThumbnail: thumbnailDropper(storage),
   });
@@ -290,7 +299,15 @@ async function main(): Promise<void> {
     jobs,
     secrets,
     audit,
+    userStorageMaxBytes,
+    storageMaxBytes,
     log,
+  });
+  const recipes = createRecipeService(db, {
+    jobs,
+    userStorageMaxBytes,
+    storageMaxBytes,
+    wake: () => background?.wake(),
   });
   // "Try it with sample data" (D-219).
   const sample = createSampleService(db, { uploads, jobs, registry, maps, audit, log });
@@ -304,6 +321,7 @@ async function main(): Promise<void> {
         publicDb: publicDb === db ? undefined : publicDb,
         publicQueueMetrics,
         catalog,
+        storageMaxBytes,
         log,
       })
     : undefined;
@@ -320,7 +338,13 @@ async function main(): Promise<void> {
       resolveUser: sessionResolver(auth, db),
       publicAppUrl: config.publicAppUrl,
       registry,
-      schedules: createScheduleService(db, { downloader, secrets, wake: () => background?.wake() }),
+      recipes,
+      schedules: createScheduleService(db, {
+        downloader,
+        secrets,
+        recipes,
+        wake: () => background?.wake(),
+      }),
       background: createBackgroundStatusService(db),
       fields: createFieldChangeService(db, { dataSchema: config.dataSchema, jobs }),
       tableEditing: createTableEditingService(db, { dataSchema: config.dataSchema }),
@@ -355,6 +379,8 @@ async function main(): Promise<void> {
         hashPassword: async (password) => (await auth.$context).password.hash(password),
         mailer,
         userStorageMaxBytes,
+        storageMaxBytes,
+        unusedUploadDays: config.unusedUploadDays,
         audit,
       }),
       // Deleting a person with their data (D-197), through the services above.
@@ -380,6 +406,7 @@ async function main(): Promise<void> {
       webhooks: createWebhookService(db, { secrets, poster: webhookPoster, sender: webhookSender }),
       teams,
       stats: createStatsService(db),
+      storageUse: { use: () => storageUse(db), limit: () => storageMaxBytes },
       people: createNamePeople(db),
       permissions,
       // Exports (D-097 to D-101): rights from the database, files through signed URLs.
@@ -408,6 +435,7 @@ async function main(): Promise<void> {
         storage,
         ...config.attachments,
         userStorageMaxBytes,
+        storageMaxBytes,
         signedUrlTtlSeconds: config.signedUrlTtlSeconds,
         log,
       }),
@@ -417,6 +445,7 @@ async function main(): Promise<void> {
         perFeature: config.attachments.perFeature,
         dataSchema: config.dataSchema,
         userStorageMaxBytes,
+        storageMaxBytes,
         log,
       }),
       // On an api-only replica the catalog is not kept warm: it loads when asked, within its TTL.
@@ -547,6 +576,7 @@ async function main(): Promise<void> {
         lock: advisoryLock(config.listenDatabaseUrl, CLEANUP_LOCK_KEY),
         tasks: {
           ...uploadCleanup(uploads),
+          "old job records": () => jobs.deleteOld(),
           "old map drafts": () => mapDrafts.deleteOld(),
           "old map versions": () => mapVersions.deleteOld(),
           // After them: a draft or a version may be what still names one.

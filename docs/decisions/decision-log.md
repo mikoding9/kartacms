@@ -1059,6 +1059,7 @@ Reason: lists without pictures look empty, and a browser that has just drawn the
 
 <a id="d-124"></a>
 **D-124. Search engines get titles, descriptions and preview tags from the server, plus `robots.txt` and `sitemap.xml` at the root. Extends [D-053](#d-053).**
+*Partly superseded by [D-244](#d-244): `/llms.txt` is a third root file.*
 - **Tags:** when `karta-app` serves the viewer page for `/explore`, `/explore/layers/{slug}` or `/m/{slug}`, it fills in `<title>`, `<meta name="description">`, Open Graph and Twitter card tags (with the thumbnail's absolute URL), and a canonical link, from the item's title and description, escaped. A public map's tags are filled in even when the catalogue is off, for link previews; pages are `noindex` unless the catalogue is on. A private or unknown item gets the generic page, always `noindex`.
 - **Root files:** `/robots.txt` and `/sitemap.xml` are served by the roles that serve the SPA (`api`, `all`), mounted before the SPA fallback. With the catalogue on, robots allows `/explore` and `/m/`, plus what those pages load (`/assets/`, `/pub/catalogue`, `/pub/thumbnails/`), and names the sitemap, which lists `/explore`, each public layer's page and each public map's viewer with its last change; off, robots disallows everything and the sitemap is empty. They are the only routes outside the three prefixes besides the SPA's own pages.
 - The text uses `PRODUCT_NAME` where a search engine reader needs it (D-114).
@@ -1610,7 +1611,7 @@ Reason: with four roles, lists of exceptions kept beside the routes would soon d
 
 <a id="d-172"></a>
 **D-172. A personal API key works on `/api`, to read, or to read and write, within its user's rights. Partly supersedes [D-072](#d-072) and [D-125](#d-125).**
-*Partly superseded by [D-235](#d-235): a key that writes sets a map's thumbnail too.*
+*Partly superseded by [D-235](#d-235): a key that writes sets a map's thumbnail too; by [D-252](#d-252): it sends pictures for a map's page; and by [D-264](#d-264): a key reads how much storage its person has left.*
 - **An access level, chosen when the key is made and fixed after.** `read`, the default and what every earlier key is, reads tiles and features as before, and layers, maps, features, styles, uploads, exports and jobs on `/api`. `write` also changes them. A write key must expire, at most one year after it is made.
 - **Never with a key, an admin's included:** people, teams, permissions, map shares, making things public or private, API keys, the account and passwords, settings and the audit log. A key that leaks then can't make access that outlives it, or open data to others. The same holds where another change would do it on the side: with a key, a save can't put a layer on a public map that the map doesn't already open, unless the layer is public; can't confirm a share's new layers (`grantLayers`); and no change can drop a row rule or grant whole-layer read.
 - **Only `Authorization: Bearer`.** `?api_key=` is refused on `/api`, because addresses end up in logs. A request with a key uses the key alone, whatever cookies it carries. Map keys still work on `/api` only for the token exchange.
@@ -2534,6 +2535,7 @@ Reason: MapLibre has all of this; the form had one text in one place. Common cho
 - **A field's usage has `order`** beside `look`, `label` and `filter` ([D-229](#d-229)), an addition, so that the dialog says what goes when the field is removed.
 
 Reason: a glow, a railway, a border and a road beside a road are the first things people try with a second drawing.
+
 <a id="d-233"></a>
 **D-233. Class edges can be typed, any class's colour changed, a colour can run smoothly, and a chart can have its own colours. Extends [D-062](#d-062), [D-214](#d-214) and [D-229](#d-229).**
 - **"Own" is a third method for classes.** The edges are typed: 1 to 9 numbers that rise, so 2 to 10 classes. They start from the edges that are there, without those that repeat, and rounded to six digits where they were worked out. Edges outside the data are allowed, as the data may grow; equal ones are not. The form checks each while it is typed and says what is wrong at that one. The style gets them when the field is left or Enter is pressed, and only as a whole list in order: `1,23` on the way to `1,234` never counts. Save, of the style and of a map with its own, refuses while one is wrong, and shows it. Another method replaces typed edges, and the form says so. Another field keeps them.
@@ -2578,6 +2580,7 @@ Reason: typed edges, a smooth colour, more than twelve kinds, and colours for a 
 - **Known, and left so:** on a map with terrain a raised shape stands on the ground under it in steps, as MapLibre does it, and the legend says a raised shape's colour, not that its height means something.
 
 Reason: buildings with a height and density of points are among the first things people ask a map for, and the form is where they look.
+
 <a id="d-235"></a>
 **D-235. An API key that writes may set a map's thumbnail. Partly supersedes [D-172](#d-172) and [D-230](#d-230).**
 - **What opens:** `PUT /api/maps/{id}/thumbnail`, with a `write` key, for the maps its user may edit at that moment: their own private ones, and every map with an admin's key. A `read` key is refused.
@@ -2643,6 +2646,8 @@ Reason: a small server should not run out of memory because of work that can wai
 - **The images leave out what nothing uses:** uv, its cache and debug symbols in the worker's (521 MB unpacked instead of 711), and Vue with TypeScript's compiler in the app's (373 instead of 425).
 - **Containers' logs are kept to five files of 10 MB,** with Docker's `local` driver. Docker's default has no limit. An operator who collects logs another way sets `logging` in a Compose file of their own.
 - **Hatchet keeps finished runs for 7 days,** not 30: it makes some 80 tables a day. The setting drops the old tables of an existing installation too (tried). Karta's own record is `jobs`.
+  - Refined after a check at v0.126.7: the server's setting alone decides when the tables go, for every tenant at once. Tables 10 and 20 days old went at Hatchet's next start; with the tenants set to 24 hours, tables 3 days old stayed.
+  - The tenant that Hatchet makes at its first start still says `720h` in Hatchet's database (`Tenant.dataRetentionPeriod`): its seed passes no period, and has no setting for one. Tenants made later through its API take the server's setting. That number does not keep or drop runs. It only bounds how far back Hatchet's API reads, and when workers that left are forgotten, which is off. So nothing sets it, and an existing installation has nothing to run.
 - **When the machine runs out of memory, the worker's programs go first** (`oom_score_adj`). PostgreSQL closes every connection when one of its processes is stopped.
 - **A layer's spatial index is made after its rows.** Before, each row changed it. 600,000 polygons took 2.0 and 2.4 seconds instead of 3.8 and 3.1, with a fifth less written to PostgreSQL's log.
 - **A raster is read in full once less:** its first look takes statistics from a part of the pixels, so the smallest and largest values that the panel shows are close, not exact. A stretch from the smallest to the largest value still reads them all.
@@ -2683,6 +2688,69 @@ Reason: on a slow phone the data waited for MapLibre to load before it was even 
 
 Reason: the owner wants to know if people find the website, and which pages they read.
 
+<a id="d-244"></a>
+**D-244. Every instance tells an AI agent how to make a map. Partly supersedes [D-124](#d-124).**
+
+- **People bring their own agent.** Karta calls no AI service and sends nothing to one.
+- **`/llms.txt` is the third root file** ([llmstxt.org](https://llmstxt.org)), beside `/robots.txt` and `/sitemap.xml`: an agent that has only the address looks there. It is served with the SPA, by the `api` role. It says what Karta is, this instance's version and address, and links to the two below.
+- **The guide:** `GET /api/agents/guide.md`, at most about 3,000 words, with three complete examples on the sample data ([D-219](#d-219)). It is one file, `apps/karta-app/server/guide/agent-guide.md`: the server serves it, and the website shows it through a link. A server test takes the examples out of the page and runs them.
+- **The short API description:** `GET /api/agents/openapi.json`, only the stable operations that make a map ([D-220](#d-220)), under 100 KB. It is built from the same route descriptions as the full one, and a schema that is there twice is named once.
+- **Open, and the same for everyone:** none of the three needs a sign-in, reads the database or says what the instance holds. The version was public already, in `/api/health`.
+- **A person publishes.** A key still makes nothing public ([D-172](#d-172)), and the guide says so.
+
+Reason: in our test of 0.10.1 an agent could make a map with a key, but learned the format of a style and of a page by trial, and the full description of the API is too long for it to read.
+
+<a id="d-245"></a>
+**D-245. AI agents work in Karta through an MCP server inside `karta-app`, with an API key. Extends [D-172](#d-172).**
+
+- **What:** `/api/mcp`, 14 tools: read the guide, layers, a field's values, sample rows, basemaps and maps; save a style; make, save and check a map; upload a file. It serves the MCP specification of 2026-07-28 and clients of the versions before, keeps nothing between two requests, and needs no container.
+- **One set of rules:** a tool calls the routes of `/api` inside the process, with the caller's key. Rights, checks, errors and the audit log are the API's own. The audit log also says `via: "mcp"`.
+- **Never through MCP:** people, teams, permissions, deleting, and making something public.
+- **What is public is not changed either.** The tool refuses, and says to do it in the panel or on a private copy. The same goes for a map with a map key, which other sites may show, and for all styles of a layer that is public or on such a map, because `/ogc` gives them to anyone. New and private maps are saved at once, and a new style of such a layer too: others can read it, but no map shows it until a person chooses it. The owner confirmed this on 29 December 2026.
+- **Sign-in by key only.** A session doesn't count, and other origins are refused, so a web page can't use someone's sign-in. OAuth comes later: ChatGPT's app needs it.
+- **60 changes a minute and key,** per replica, for an agent that repeats itself. Writes to the rest of `/api` still have no limit.
+- **The official SDK, not our own code:** the protocol changed its foundations this year, and the SDK speaks both forms. It adds 13 MB to an image of 373, and about 15 MB of memory, only once an agent has called.
+- **Answers are JSON text, without output schemas,** which would send everything twice. Rows have a note that they are data and no instructions; that lowers the risk of planted text and doesn't remove it. The real limits are the key's rights and the tools that aren't there.
+- **`internal` for now,** though a guide describes it: the first version should be able to change.
+
+Reason: people ask their own AI agent for a map, and Karta should let it make one without giving it more than a person would.
+
+<a id="d-246"></a>
+**D-246. Only a job's latest attempt writes to it. Refines [D-155](#d-155) and [D-100](#d-100).**
+
+- **What went wrong:** Hatchet gives a run to another worker after 30 seconds without a sign of life. Both runs have the same id, so the first one, when it woke up, still passed for the job's owner. It could fail or complete the job, mark the upload failed, drop the new table and delete the new export file.
+- **The attempt's number decides.** `attempts` is counted at each start, and each update of the job names it. The photo import did this already.
+- **An attempt deletes only what it made itself.** A loaded table's name and an export's key now hold the attempt's number, so a retried load gets a table with another name. The export's row gets the key when the export completes. No migration is needed.
+- **A table that an old attempt still holds** is left to the cleanup, as a replaced one is. The new attempt doesn't wait for it.
+- **One life-cycle in the worker** (`job_run.py`) instead of seven copies.
+- **Not covered:** the scheduled tasks. A second start of a cleanup makes a job of its own, and deleting twice does no harm.
+
+Reason: a job that a slow machine takes back could lose data that was already loaded.
+
+<a id="d-247"></a>
+**D-247. The cleanup also purges the tile cache, and old housekeeping records go. Changes [D-076](#d-076); refines [D-081](#d-081).**
+
+- **One scheduled task instead of two.** The hourly cleanup also deletes the tiles that a sweep deleted every 15 minutes. It does so last: a slow or failing purge must not keep files from being deleted. A purge of one layer after a change stays a job of its own. 120 scheduled runs a day become 24.
+- **`KARTA_TILE_CACHE_SWEEP_CRON` is gone.** Hatchet keeps the cron of a task that no longer exists, so the worker removes it at its start, as for a schedule that is switched off ([D-112](#d-112)).
+- **The price is disk space for up to 45 minutes more.** A tile is served by its age and revision (rule 4), never by whether a purge came. With the default maximum age of an hour, the table can hold what was stored in two hours instead of an hour and a quarter. As an example, worked out and not measured: 100,000 new tiles of 20 KB an hour take 1.5 GB more. An expired tile that is asked for again replaces itself. Whoever has a small disk can run the cleanup more often (`KARTA_CLEANUP_CRON`).
+- **`karta-app` deletes the records** of cleanups and tile purges that succeeded over 30 days ago, with its other clean-ups. The worker may not delete jobs. Failed ones stay.
+- **One function deletes the files that nothing points at,** instead of five loops. A storage error on a build's or an export's file is now counted like the others, and the run goes on.
+
+Reason: on the development stack none of 544 sweeps in a week found anything, and each left a run in Hatchet and a record that nobody reads.
+
+<a id="d-249"></a>
+**D-249. Cached tiles are kept gzipped. Refines [D-074](#d-074) and [D-218](#d-218).**
+
+- **What:** `karta-app` gzips a tile once, when it stores it, and sends it as it is to every client that accepts gzip. The others, which are few, get it unpacked. Tiles of any size are stored so; an empty one stays zero bytes.
+- **The ETag is still the hash of the plain bytes,** strong for a plain answer and weak for a gzipped one, so a tile keeps its ETag between live and cached, and either form ends in 304.
+- **A miss takes one statement more,** on the connection it already has, since PostgreSQL can't gzip. The tile is stored only while the layer is at the revision it was drawn at, and its age counts from when it was drawn. A hit is one statement, as before.
+- **PostgreSQL no longer compresses the column** (`STORAGE EXTERNAL`). The column has a new name, so a replica of the version before can't store a plain tile during an upgrade; it draws tiles live until it stops. The migration empties the cache.
+- **Measured on a laptop,** 200,704 polygons, 20 requests at once, for a hit. A tile of 17 KB gzipped: `karta-app` 0.13 ms of processor time instead of 0.58, PostgreSQL 0.25 instead of 0.40. One of 180 KB: 0.88 instead of 6.9, and 0.75 instead of 1.9; 2,186 tiles a second instead of 753. Such tiles take 21% to 27% less space. A miss takes as long as before.
+- **The price:** a client without gzip costs more than before, 4.8 ms instead of 2.7 for the tile of 180 KB.
+- **Not done:** a cache of gzipped tiles in memory. It would have left the space and PostgreSQL's work as they were, and needs memory in every replica.
+
+Reason: the same tile was compressed again for each visitor, which was most of `karta-app`'s work for a busy map.
+
 <a id="d-250"></a>
 **D-250. A live tile that nobody waits for any more is stopped in PostgreSQL. Refines [D-223](#d-223).**
 
@@ -2695,3 +2763,335 @@ Reason: the owner wants to know if people find the website, and which pages they
 - **Measured on a laptop,** 200,704 polygons, live. Ten visitors ask for six tiles at zoom 5 to 8 and move on after 250 ms; four others wait for theirs. The four got 210 tiles in 12 seconds instead of 55 to 61, half of them within 0.2 seconds instead of 0.8 to 0.9, and 95% within 0.3 instead of 1.2 to 2.0. As many connections as before, and none of the four failed.
 
 Reason: a few people who zoom through a heavy layer took all connections with tiles that nobody saw.
+
+<a id="d-252"></a>
+**D-252. An API key that writes may send pictures for a map's page. Partly supersedes [D-172](#d-172).**
+
+- **What opens:** `POST /api/maps/{id}/images`, with a `write` key, for the maps its user may work on at that moment. A `read` key is refused. Such a key could already save the page's design ([D-203](#d-203)), but not send a picture for it.
+- **What a leaked key gains:** it can put a picture of its choice on a map that its user may edit, also one that is public already, and use up its user's storage. It opens no data, makes nothing public and makes no access that outlives it, which is what D-172 guards.
+- **What limits it:** PNG, JPEG and WebP only, at most 2 MB each; 60 waiting or in use for one map; the user's storage limit, where one is set. A picture that nothing names is deleted after a day. The key ends within a year, and revoking it counts at once.
+- **Not in the audit log:** sending a picture leaves no entry, with a session either.
+
+Reason: without it, no script or agent can finish a designed page that has a picture.
+
+<a id="d-253"></a>
+**D-253. A layer can be made from other layers, by a recipe that is kept and run again. Extends [D-117](#d-117) and [D-176](#d-176); refines [D-196](#d-196), [D-223](#d-223) and [D-245](#d-245).**
+
+This is the first part of what the roadmap calls "derive".
+
+- **What a recipe is:** a source layer and up to 10 steps, as one JSON document (`packages/schemas/recipes`). The steps are filter, select by place, join, buffer, clip, erase and dissolve. They run in PostGIS, one after the other. Conditions are written as row rules are ([D-084](#d-084)). A recipe reads at most 10 layers, and at most 10 recipes can stand one on the other, never in a circle.
+- **Vector layers only,** from a file, a registered table or another recipe. Remote layers have no data here, and rasters need other tools.
+- **Whose data it may read:** the person must be a publisher or an admin, and may read and export all of each layer. The result is a copy that goes on to other people, so it asks for what an export asks for. A layer that the person can't open gets the same answer as one that isn't there.
+- **A row rule on any team stops it, for admins too.** The copy has permissions of its own and no rule. So rows that one team must not see would reach whoever gets the copy. Carrying the rule over is no answer: after a join or a dissolve there may be no field left to judge by.
+- **A row rule that comes later** stops the recipes that read the layer directly, in the same transaction. **The copy keeps its rows.** Karta doesn't delete a layer that maps may show. The admin is told before saving, with the names of the layers made from it, and from those in turn. The answer of the API has them in `madeLayers`. Those further down go on following the layer they are made from.
+- **The rights are asked for again at each run,** those of the person who last saved or ran the recipe. The worker asks once more under a lock on the sources, in the transaction that stores the result. Without them the recipe stops with a reason (`no_access`, `row_rule`, `source_gone`), and the layer keeps the data it has. Someone who has the rights starts it again by running it.
+- **The result is an uploaded layer without a file.** It is private and live, with a starting style, and the team it is made for reads, exports and manages it. Styles, maps, publishing, row rules and exports work as for any other. What a run would overwrite is refused (`layer_has_recipe`): editing features, changing fields, replacing the data, photos, and an address to load from. **Keep as it is** takes the recipe off, and all of that opens.
+- **A run replaces the whole table,** as a new file does ([D-117](#d-117)), and bumps the revision as a re-ingest. A run that fails changes nothing. A recipe that would give another kind of shape is refused, since the styles would no longer fit.
+- **Following compares revisions.** The round that looks for due schedules also compares each source's revision with the one the last run read, and starts a run through the same runner. No write path has a hook, and nothing is added to the tile path. A layer is made again by itself at most once in 10 minutes, so that a row of edits gives one run. Changes made outside Karta are seen after a refresh of the source. Ten failures in a row stop it, as they stop a schedule.
+- **Limits:** 1,000,000 features in each layer read and after each step (`KARTA_RECIPE_MAX_FEATURES`), 15 minutes for a run (`KARTA_RECIPE_TIMEOUT_SECONDS`), 10 GiB for a result (`KARTA_RECIPE_MAX_BYTES`), and a place among the heavy tasks ([D-239](#d-239)). A run counts among a person's loads. The bundled PostgreSQL limits the memory of each of its processes, so that one union of very complex shapes fails alone and doesn't restart the database.
+- **Old data goes sooner:** the replaced table of a made layer is deleted after about 10 minutes, not after a day. When a layer was made three times within 10 minutes, the next run waits (`made_too_often`). Otherwise a pressed button could fill the disk.
+- **Storage:** what a made layer's table takes counts for the recipe's owner where a person has a limit. It goes on counting after **Keep as it is**, or a person could turn the limit off one layer at a time. Such a person has one layer made at a time. A run may take the room that was left when it began. What they send meanwhile isn't held against it, so they can pass the limit once, by at most one result.
+- **Agents** make such layers too: `make_layer` is the fifteenth tool of the MCP server. It goes through the same routes, with the rights of the key.
+
+**Left out for now, and why:**
+- **A preview of the result.** It would need the same work as a run. The editor shows the fields and the kind of shape after each step, and a run changes nothing else.
+- **Rasters** (slope, contours, statistics for areas). They need GDAL and files between the steps.
+- **Tools of one's own.** They need a manifest and an answer to what a container may reach.
+- **Naming the result's fields after renamed ones.** A field that is renamed in a source fails the next run, with the step that names it. Guessing which field was meant could give wrong numbers without a word.
+
+Reason: "schools within 2 km of a flood zone" is a layer that people make in a desktop program, upload, and forget to make again. Kept as a recipe, it says where it came from and stays current.
+
+<a id="d-254"></a>
+**D-254. An operation of the API can be `experimental`. Extends [D-220](#d-220).**
+
+- **What it means:** the operation is there for everyone to use, is in the reference, and is marked. It can change or go in any version. Only the changelog says so.
+- **The check lets it change:** a break in an experimental operation needs no line in `openapi/breaking.md`. A stable operation can't become experimental without one, since that takes its promise back.
+- **A guide may name one only on a page that says "experimental".** CI checks it. Internal operations stay out of guides.
+- **It isn't in the short description for agents** ([D-244](#d-244)), which has stable operations only. The agents' guide says where to find it.
+- **The operations of recipes are the first ones** ([D-253](#d-253)). They become stable once people have used them.
+
+Reason: a new part of the API is better after somebody has used it. With only `stable` and `internal`, we had to promise it before that, or hide it from the people who could tell us.
+
+<a id="d-255"></a>
+**D-255. An instance is removed with the script that made it. Extends [D-209](#d-209).**
+
+- **`scripts/db-setup.sh --remove-instance NAME`** drops the database `NAME` and the logins `NAME_owner`, `NAME_app` and `NAME_worker`. It needs the admin address only, not the instance's `.env`, which may be gone by then.
+- **An instance is known by what `--instance` leaves,** since nothing marks one: the three logins, `NAME_app` in the group `karta_app` and `NAME_worker` in `karta_worker`, and their CONNECT on the database. Anything else of that name is refused, and so are the names that `--instance` refuses.
+- **The name is given twice.** A person types it when asked. A program passes `--confirm NAME`. There is no `--yes`: a flag without the name would confirm whatever name a script got wrong.
+- **Never by force.** It refuses while anyone is connected, and lists the sessions by login and application. Cutting them off could stop a job half way, and on a managed server the admin role may not end another login's sessions anyway. Stopping the containers is the operator's step.
+- **It can run again.** With nothing left it says so and succeeds. The database goes first and the logins after, in one statement. If the logins still own something in another database, PostgreSQL refuses, the script says what is left, and a second run finishes.
+- **Whoever made the instance removes it:** that role, or a superuser. PostgreSQL lets nobody else drop the database or the logins, and the script asks before it drops anything.
+- **It never touches the groups,** connects to no other instance's database, and runs no `DROP OWNED`. After the last instance the groups are still there, and are dropped by hand before a single install uses the server.
+- **Left for the operator:** the instance's files in object storage, its Hatchet tenant, its backups and its `.env`. The script says so when it ends.
+
+Reason: removing an instance by hand means typing `DROP DATABASE` and `DROP ROLE` beside other people's instances, where one wrong name loses a database. The script that knows how an instance is made can check that a name is one.
+<a id="d-256"></a>
+**D-256. Several instances can share one Hatchet Lite: a tenant and a token each. Extends [D-209](#d-209).**
+
+- **A tenant for each instance.** Hatchet keeps the runs, schedules and workers of a tenant apart from those of another. kartaCMS stays single-tenant and knows nothing of it: an instance gets a token, as before.
+- **`deploy/hatchet/create-token.sh --tenant NAME`** finds the tenant or makes it, and makes a token for it with the same command as before. The token is printed alone, or written into the instance's `.env` with `--env-file PATH`. The shared server's own `.env` is never written. The name follows the rule of `db-setup.sh --instance`, and can't be `default` or `internal`, which are Hatchet's own.
+- **No second script, and no change for a single install:** without the new options, the script makes a token of the default tenant and writes it to `.env`.
+- **The script signs in as Hatchet's admin** to make a tenant, over the REST API, inside Hatchet's container. `hatchet-admin` makes tokens but no tenants, and a token can't make one. The email and password come from the container, which has them from `.env`.
+- **Apart by token only.** A token reaches its own tenant and is refused everywhere else. The admin's sign-in sees every tenant. Hatchet Lite speaks no TLS, so an instance on another machine needs a private network. A tenant has no limits of its own unless Hatchet's `SERVER_ENFORCE_LIMITS` is set.
+- **Hatchet has no removal of a tenant at this version** (v0.126.7): no command, and no route in its API. `--remove-tenant NAME` does the two things that end one. It revokes every token of the tenant, over the API. Then it runs Hatchet's own statement, `DeleteTenant` in `pkg/repository/sqlcv1/tenants.sql`, in Hatchet's database: it sets `deletedAt` and changes the slug, so the name is free again. Hatchet then takes the tenant for deleted everywhere. Its rows stay until the retention drops them.
+- **It asks for the name** before it removes anything, or takes `--confirm NAME` without a terminal. There is no `--yes`. A second run finds nothing and ends without an error.
+- **The statement is checked at each new version of the Hatchet image:** against Hatchet's source, and with `scripts/smoke/two-tenants.sh`. That test runs two whole instances on one Hatchet Lite. It is too heavy for every run of CI.
+
+**Left out, and why:**
+- **Deleting a tenant's rows.** Hatchet has no statement for it, and its tables change between versions. The retention does it.
+- **Limits for each tenant.** They are Hatchet's settings, for the operator of the shared server.
+- **Hatchet Cloud and other Hatchet servers.** They make tenants and tokens in their own dashboard.
+
+Reason: one Hatchet Lite for each instance costs memory and a database each. Inside one tenant, instances would see and start each other's jobs.
+
+<a id="d-257"></a>
+**D-257. Sign-in cookies are bound to the exact host. Refines [D-045](#d-045).**
+
+- **Over HTTPS the three sign-in cookies carry the `__Host-` prefix:** `__Host-karta.session_token`, `__Host-karta.state` (a sign-in through the provider, [D-137](#d-137)) and `__Host-karta.dont_remember`. A browser takes such a cookie only with `Secure`, `Path=/` and no `Domain`. So only the installation's own host can set it, and no other host can put a cookie of that name before it.
+- **Over plain HTTP nothing changes:** `better-auth.session_token` and the others, without `Secure`. Browsers refuse both prefixes there.
+- **No setting.** It follows the scheme of `KARTA_PUBLIC_APP_URL`, as `Secure` did.
+- **How:** better-auth's own switch gives `__Secure-`. It is off, and the prefix is part of the cookie's name (`cookieSettings` in `src/auth/auth.ts`). A test reads the `Set-Cookie` headers.
+- **What it does not solve:** a host under the same parent domain can still fill the browser's cookie jar for that domain until the installation's cookies fall out, which signs people out. No name stops that. Only a parent domain on the Public Suffix List does, or no shared parent domain.
+- **The cost:** after the upgrade everyone signs in once more, since the old cookie is no longer read. Scripts that keep the cookies they are sent go on working; one that builds the name itself must follow. API keys are not affected.
+
+Reason: an installation that shares a parent domain with other sites must not have its session replaced or shadowed by a cookie set from a sibling host. `__Secure-` allows a `Domain`, so any HTTPS host under the parent domain could set a cookie of the same name for all of them: with a wrong value it signs people out for good, and with the value of the attacker's own session it puts them into the attacker's account. `__Host-` does not allow a `Domain`.
+
+<a id="d-258"></a>
+**D-258. Files that no layer uses do not stay for ever. Changes [D-156](#d-156); refines [D-155](#d-155), [D-176](#d-176) and [D-196](#d-196).**
+
+- **What such a file is:** a stored upload that no layer names and no queued or running job reads, and that is no earlier file of a layer that is still there. The file of a deleted layer is one, and so is a file whose load failed or never began. The zip of an import of photos, a file that a schedule fetched and the sample data are never among them: they go by their own rules.
+- **An earlier file of a living layer is its own state.** It was loaded into the layer, and the layer's data was replaced since. It is not a file that no layer uses: the one before is kept on purpose, and older ones are deleted by the rule below. So it is in no sum and no list of unused files, and the setting below never deletes it. It becomes a file that no layer uses when its layer is deleted. A person can still delete it by hand (`DELETE /api/uploads/{id}` accepts it as before), and the panel says what it is first.
+- **In the panel, deleting a layer deletes its file too.** The box in the dialog is ticked, and unticking it keeps the file. It is as before when another layer came from the same file: the box is off, and the file stays. Deleting several layers at once does the same, with one box for all, which names each file once and what they hold together. Layers that came from one file are deleted one after the other, and the last takes the file. A file that something else still needs is kept, and its layer goes all the same; the panel then says which file stayed and why. A kept file goes on counting towards the storage of the person who uploaded it, and the dialogs say so.
+- **The API is unchanged.** `DELETE /api/layers/{id}` keeps the file unless `deleteUpload` names it. A script that deletes layers today must not begin to delete files after an upgrade, and the default of a stable operation is part of its promise ([D-220](#d-220)). So only the panel changed, which sends the parameter. A script that wants the file gone sends it too.
+- **After a replace, the present file and the one before stay.** Of the files that were loaded into a living layer and are still there, karta-app's clean-up deletes the older ones, as it does for a schedule's files. Which layers a file was loaded into is read from its jobs that went well. A file that is the one before for any layer stays, and so does one that another layer uses. The file of a load that failed is not an earlier file. Nor is anything of a layer that is gone: those wait for the setting below.
+  - **Only after the grace period of replaced builds** (rule 7, `KARTA_BUILD_GRACE_PERIOD`, 24 hours by default), counted from when the load that pushed the file out of those two went well. The file must also have been written down as an earlier file for that long (`uploads.earlier_since`), which the clean-up first does after the upgrade to this version. So someone who replaces data twice by mistake has a day to fetch the first file, and an upgrade deletes nothing for a day. karta-app reads the worker's setting for this.
+  - **One statement finds them all,** and reads the loads once. A round deletes 50 at most.
+- **`KARTA_UNUSED_UPLOAD_DAYS`,** unset or 0 by default: files that no layer uses are kept for ever, as before. With a number, the clean-up deletes a file once nothing has used it for so many days.
+  - **Counted from when it was last used,** not from when it was uploaded: the clean-up writes that down on its first round after (`uploads.unused_since`), also without the setting. So a file kept on purpose with its layer deleted has its days from then. Turning the setting on counts from when each file was last used, or from the upgrade to this version for files that were unused before it.
+  - **A failed load can be retried for as long:** a job of the file that ended within those days starts the count again.
+- **Every delete goes the way a person's does,** through `delete`, under the file's lock: a file that a layer or a job needs by then is kept, and a storage failure brings the record back. Each one is a line in karta-app's log, as for an abandoned upload. There is no audit entry, since nobody did it.
+- **People see what they hold.** Files › Uploads names the layers that use each file, or says that it is an earlier file of a layer and when it goes, or that nothing uses it. It says who uploaded each file, as far as the person may know ([D-220](#d-220)), has a filter for the files that no layer uses, and says how much they hold and how much of that counts for the person: deleting a colleague's file makes room for the colleague. Where the setting is on, the page and the delete dialogs say after how many days such a file is deleted.
+  - **The API, additions only:** `GET /api/uploads` takes `unused` and answers `totalSize` and `ownSize`. Each upload it lists says `mine`, `layers` (the first two), `layerCount` and `earlierOf`. `GET /api/me/storage` answers `unused`, the part of a person's storage that is such files, and `unusedDays`, the setting.
+- **`scripts/prod-smoke.sh` deletes the files it uploads,** and checks at its end that none of that run is left.
+- **Not here:** a sweep of `uploads/` for objects that have no record. A crash between two steps can leave one, and nothing finds it.
+
+Reason: an original was kept so that the data could be loaded again or downloaded. Once its layer is gone or has newer data twice over, it only takes room, counts against the person's storage limit, and shows nowhere as part of anything. On one installation two thirds of the uploaded bytes were such files. Keeping stays possible, by asking for it.
+<a id="d-259"></a>
+**D-259. A first password can be temporary: the person must choose their own at first sign-in. Refines [D-045](#d-045).**
+
+- **The setting:** `KARTA_ADMIN_PASSWORD_TEMPORARY=true` puts a mark on the first admin when the seed creates them (`users.must_change_password`). The default is false, which changes nothing. Like the password, it counts only while there are no users.
+- **While the mark is set, the person can do three things:** see who they are (`GET /api/me`, which has `mustChangePassword`), change the password, and sign out. Every other route of `/api` answers `403 password_change_required`, to admins too.
+- **The server enforces it, in the one place that every route passes** (`guardApi`). The mark comes with the row that the session resolver reads anyway, so no request costs a query more. Nothing is added to the tile path ([D-044](#d-044)).
+- **Their API keys are refused the same way** (`keyGate`), and so the MCP server ([D-245](#d-245)), which takes keys only. The mark comes with the join that looks the key up. `/ogc` and `/pub` don't look at it: the mark is set only when the account is made, and making a key is one of the things it stops. So a marked person has no key.
+- **The mark goes when they choose a password:** with `POST /api/auth/change-password`, or through a reset or invite link. Both refuse the temporary password as the new one (`password_unchanged`). The mark is lifted in the transaction that stores the password.
+- **Sign-in with a provider doesn't lift it** ([D-137](#d-137), [D-194](#d-194)). The mark is about the password, and the temporary one would go on working beside the provider. Someone who came in through the provider and wasn't told the password asks for a reset link ("Forgot password?" when email is on).
+- **The panel** shows one page in place of all others, at the address the person asked for: the password they were given, the new one twice, and **Sign out**. Once the password is theirs, the page they asked for takes its place.
+- **A session that ended elsewhere:** changing the password signs every other browser out. One that still shows the page, or the Account form, is sent to sign in when it tries, and told to use the new password.
+- **What is public stays open to a marked person,** as to anyone: a public map's page and the public catalogue. The viewer of a private map gets `403` for its tile token until the password is chosen. Seen in the browser check, and meant so.
+- **Only the first admin can get the mark for now.** Admins have no button to put it on someone else: an invitation already lets a person set their own password ([D-082](#d-082)).
+
+**What it doesn't solve:**
+- **Whoever set the installation up knew a working password until then,** and for good if the person never signs in. An account that is made without any password, with an emailed link, would close that. It needs email and isn't built.
+- **The value stays in `.env`** and in the container's environment. It opens nothing once the password is changed. Remove it together with `KARTA_ADMIN_EMAIL`, as [`operations.md`](../operations.md#replace-a-secret) says.
+
+Reason: the person who installs Karta is often not the person who will run it. Without the mark, nothing made the admin replace a password that someone else knew, and that sits in a file.
+
+<a id="d-260"></a>
+**D-260. An operator can add custom tools: small HTTP services beside the worker, each a step of a recipe. Experimental. Extends [D-253](#d-253).**
+
+- **What a tool is:** a container that says in a manifest which layers and settings it takes and which fields it adds, and answers a few requests ([`packages/schemas/tools`](../../packages/schemas/tools/README.md)). The panel makes the step's form from the manifest. `tools/karta_tool.py` does the protocol for a tool in Python.
+- **A step, and nothing beside recipes.** So rights, sources, following, times and the swap of the table are those of D-253. The first input is the features so far. Each other layer that it gets is a source like any other, with the same questions asked of it.
+- **Only the operator installs one,** with `KARTA_TOOLS` on the worker and a container of their own. No role in the panel can, admins neither. Everyone who may make layers may use what is installed.
+- **What it reaches:** the worker sends it the files and fetches the result. It gets no password, and no address of PostgreSQL, the storage or Hatchet. The Compose file puts it in a network with the worker alone, without a way out, and runs it with the fewest rights.
+- **What it says isn't trusted.** Its answers are counted and timed, redirects are refused, and its texts are shown as plain text. The result must be a GeoPackage with one layer and the fields that the manifest names. What it adds beyond them is dropped, a missing one or a wrong type fails the run, and the limits of a step hold. **Whether its numbers are right, Karta can't tell.**
+- **Provenance:** `recipes.last_run` keeps the tool's version, its image as the operator states it, a hash of the manifest, the settings, the layers, and which values the tool says it used. "Made from" shows them as reported by the tool.
+- **A tool's own words can give away something of a layer.** So they stand in an error after `It says:` only, and `karta-app` cuts them off for whoever can't open every layer of that run. The settings and the report are left out for them too.
+- **`karta-app` never calls a tool.** The worker asks for the manifests at its start, every five minutes and before a run, and writes them to `karta.tools`. The API gives out no addresses.
+- **A tool that is gone** from the setting stops the recipes that use it (`tool_gone`). One whose manifest no longer fits stops them too (`tool_changed`). One that doesn't answer fails the run, as any error does. The layer keeps its data each time.
+- **Every worker needs the same `KARTA_TOOLS`.** Each writes down what it has. One without the setting would empty the list, and stop a recipe that it runs.
+- **The first tool** is `tools/available-land`: how much land in each region could hold wind or solar parks. A release publishes its image, and nothing starts it unless the operator adds it. It and `karta_tool.py` are under MIT, not AGPL-3.0, so that anyone can start a tool of their own from them.
+
+**Not done, and why:**
+- **A tool as a Hatchet worker.** Hatchet's token opens every job.
+- **A container started for each run.** That needs Docker's socket, which is as good as root on the machine.
+- **A command inside the worker.** It would run beside the keys of the database and the storage.
+- **Addresses of the storage for the tool.** It would need a way to the storage. A folder shared with the worker would let one tool read another's files.
+- **Several results, or a raster as the result.** One recipe makes one vector layer.
+- **OGC API Processes** for other software to run the tools of a Karta. It needs an answer to who may start what from outside. It is on the roadmap for later. Between the worker and a tool it is spoken since [D-266](#d-266).
+
+Reason: each field of work has calculations of its own, and Karta can't have them all. One service for each tool costs a little memory all the time, and keeps other people's code away from Karta's keys.
+
+<a id="d-261"></a>
+**D-261. A recipe can start from a raster, and take numbers from one. Extends [D-253](#d-253).**
+
+- **Three steps:** `slope`, `contours` (lines, or areas between values) and `zonal` (average, lowest, highest or sum of the cells in each area). A recipe still ends in points, lines or areas: a raster becomes a layer only through `contours`.
+- **The original file is read,** with the band and the nodata value of the layer's settings, never the tiles made from it. Those are in Web Mercator, where a metre at 60 degrees north is two on the map, so a slope would come out about half as steep. A raster whose file is gone is refused.
+- **Slope** is worked out in the file's own grid where that is made for its place. Longitude and latitude, Mercator and a few like them are first brought to an equal-area system around the raster's centre. A raster of more than 20 degrees is refused, since directions are stretched too much there. Heights without a unit count as metres, and the job's result says so.
+- **Only measurements.** The numbers of a raster of classes, such as land cover, have no slope and no average, so it is refused for all three steps. A custom tool may get one. Pictures and rasters of several bands are refused everywhere.
+- **A cell belongs to an area when its centre does.** An area too small to hold a centre gets no number, not 0, and the job's result says how many there were (`small_areas`).
+- **Areas are made by sorting the cells into classes and drawing around them** (`gdal raster reclassify` and `polygonize`). Their edges follow the cells, like steps. A value on a limit belongs to the area above it, and each area that hangs together is one feature. `gdal_contour -p` would give smooth edges, but its time grows with the square of the number of areas: minutes for a slope of 2,000 by 2,000 cells. Lines come from `gdal_contour` and are smooth.
+- **Limits:** 250 million cells (`KARTA_RECIPE_MAX_PIXELS`), 200 levels, and those of every step.
+
+**Left out for now:** a raster as the result, such as the slope as a layer of its own. It needs the building of raster layers apart from uploads.
+
+Reason: where the ground is flat enough is among the first questions of siting, and the answer is in a raster.
+
+<a id="d-262"></a>
+**D-262. A recipe can be saved as a file and opened in another Karta. Extends [D-253](#d-253).**
+
+- **What is in it:** the recipe with names in place of the layers' ids, and for each layer its title, its kind and the fields that the recipe names; also the names and versions of its custom tools ([`recipe_file.schema.json`](../../packages/schemas/recipes/recipe_file.schema.json)). No data. But titles, field names and the values of conditions are in it, and the dialog says so.
+- **Who can save one:** whoever manages the made layer and may export every layer it is made from.
+- **Opening one** asks for a layer in place of each. What doesn't fit is named, and nothing is guessed. After that it is a recipe like one made by hand: the same check, and the rights of whoever opened it. A file installs no tool.
+- **Only the panel reads and writes files,** at most 1 MB. The server never sees one, so there is no route for it.
+
+Reason: a good recipe is useful to others with the same kind of data. A folder of such files is all that a toolbox for a field of work needs.
+
+<a id="d-263"></a>
+**D-263. An operator can limit how much a whole installation stores, and read what it uses. Extends [D-196](#d-196).**
+
+- **`KARTA_STORAGE_MAX_BYTES`,** unset by default: no limit, and nothing changes. It is apart from the limit per person (`KARTA_USER_STORAGE_MAX_BYTES`). Where both are set, both hold: a file must fit in the person's room and in the installation's.
+- **What counts is what counts for a person ([D-196](#d-196)), of everyone together.** The original files that people sent and that still exist: uploads, files that a schedule fetched, photos and PDFs, pictures on maps' pages, and a zip of photos as it is counted there. Uploads under way count by their announced size. So do the tables of layers made from other layers ([D-253](#d-253)), since they count for a person too. Files that no layer uses and earlier files of replaced data count until they are deleted ([D-258](#d-258)).
+- **Admins count, and so do files that count for nobody.** An admin has no limit of their own, but their files are stored like any others. A deleted person's files stay, so the installation still holds them.
+- **What it leaves out:** the tables that files are loaded into, tiles, prepared rasters, exports, the smaller versions of photos, and thumbnails. They come on top: roughly 3 to 5 times the files.
+  - **Why:** a person can know in advance what they send. What Karta makes from it is known only afterwards and differs by format: a table takes 1 to 2 times its file, a raster about 5 times. A limit that people can't predict refuses uploads for reasons they can't see.
+  - So it is a limit on what people put in, not on the disk. Whoever needs a limit on the disk sets this one lower, and watches the figures below.
+- **Over the limit, every way to add a file is refused:** an upload from the panel or the API, a photo, a PDF, a zip of photos, a picture on a map's page, the sample data, a schedule's fetch and a layer made from others. An admin is refused like anyone else. The answer is `409 installation_storage_limit`, apart from the person's `storage_limit`, with `limit` and `used` and a message that says what is true: how much the installation has left when something is left, so that a smaller file may still fit, and that it is full only when nothing is. Where a layer is made from others, no file is sent, and the message speaks of the new data. It also says that deleting files makes room. Unlike a person's use, the installation's is said to everyone who is refused: it is one number for all, and names nobody.
+  - **The person's limit is asked first.** Where both refuse, the person hears of their own, which they can do something about by themselves. The panel's check before sending asks in the same order, so both name the same limit.
+  - **One wording for sizes:** the server and the worker write them as the panel does (`512 B`, `1.5 KB`, in powers of 1024).
+  - **A schedule's run fails with that reason,** as for the person's limit, and the download stops as soon as it is too much.
+  - **Everything that is there stays,** can be read, and can be deleted. Lowering the setting deletes nothing: nobody can add until enough is deleted.
+- **Checked where the person's limit is checked:** when an upload starts, and again when it completes.
+  - **One lock for the whole installation,** an advisory lock in PostgreSQL, so that two people who send at the same moment can't both take the last room. It is taken only where the setting is on, after the person's lock, and held for the sum and the commit that follows. So starts and completions of uploads wait for each other for that long. Reading, tiles and everything else never touch it.
+  - **What it costs, measured** on a laptop, on a throwaway database with generated rows, as the median of 15 checks. With 200 uploads and 500 photos: 1.5 ms for a start and 0.8 ms for a completion. With 5,000 uploads and 50,000 photos: 10 ms and 3 ms. With 50,000 uploads and 500,000 photos: 27 ms and 19 ms, and 66 ms for a start while 20,000 addresses are still open, which is what 20,000 uploads begun within the last hour and a half leave. The limit per person alone took 14 ms and 30 ms on that largest one.
+  - **The sum reads whole tables,** one column of each. It runs only where a file is added, never per request, and never on the tile path (rule 2). Each table is added up by itself, so that PostgreSQL reads the large ones with several workers: that made it three times as quick as one sum over all rows. What is left is the reading itself. An index that holds the sizes would shorten it and cost a migration and a write on every photo; a counter kept beside the tables would be quicker still and could go wrong. The sum can't, and at these sizes it is not worth either.
+- **Files that come late** ([D-196](#d-196)): what is used and what may still come to old addresses, of everyone together, may be 3 times the limit at most. Past that, new files are refused for about an hour and a half. So for that time the bucket can hold up to 3 times the limit. A file that was let in can always be completed. The factor is the person's: people who delete and upload again are honest, and a smaller factor would refuse them. Such files are never loaded, so they take room in the bucket and none in the database.
+- **Layers made from other layers** get the smaller of what the person and the installation have left as the most they may write. The job says whose limit that was (`max_bytes_of`), so a result that is too large names the installation when that was in the way, with how much the result takes, where the worker measured it, and how much was left. A made layer counts as its table with its indexes ([D-253](#d-253)), which is about 40 KB before it has a row. When less than that is left, the message says that no layer fits now and what helps, without the result's size or a word of making it smaller. The page where such a layer is made says what it counts for. A run takes its room when it ends, so runs for several people at the same time can each take what was left when they began. A person without a limit of their own, such as an admin, can have several runs at once. The limit can be passed that way, by at most what was left for each run beyond the first.
+- **The figures, in `/api/metrics`** (behind `KARTA_METRICS_TOKEN`), from replicas with the role `api` or `background`:
+  - `karta_storage_counted_bytes{kind}`: what counts, by `uploads`, `attachments`, `map_pictures` and `made_layers`. **Exact:** it is the sum that the limit is judged by.
+  - `karta_storage_limit_bytes`: the setting. No sample without one.
+  - `karta_database_size_bytes`: `pg_database_size` of the installation's database. **Exact,** with indexes, the tile cache and the tables of loaded data. Any role that may connect may ask for it.
+  - `karta_storage_objects_bytes{kind}`: what lies in object storage as the records say, by `uploads`, `builds`, `replaced_builds`, `exports`, `attachments`, `attachment_versions` and `map_pictures`. **An estimate.** The bucket is never listed: listing is slow, and rule 6 keeps Karta to a small set of what a store can do. So a file without a record is not in it, nor the parts of an upload that was not completed, nor late files, nor thumbnails, sprites and fonts, whose sizes are not written down.
+  - **Read once a minute for each replica,** and kept between scrapes: two statements that scan the same tables as the check. Measured as above: 1 ms on the small installation, 11 ms on the middle one, and 55 to 85 ms on the largest. The other database figures are still read at each scrape.
+- **The same figures in the panel.** An admin's dashboard has a Storage card, in place of the "Storage used" figure that was there, which added up some of the same records in another way: used of the limit with a bar, the kinds, the database, and the estimate for object storage, each with a line on what kind of number it is, and a link to the files that no layer uses. One number is the headline: what counts against the limit. The database and object storage stand below it as smaller lines, and the estimate says why it is another sum: it has what Karta makes too, and leaves out thumbnails, sprites and fonts. From nine tenths of the limit, where the alert in `docs/operations.md` fires, the card says "Nearly full" and the bar takes the warning colour; at the limit it says "The installation is full" in the colour of errors. The words carry it, never the colour alone. It reads `GET /api/storage`, an internal route. Where people add files, everyone sees "The installation uses X of Y" beside their own use, when the limit is set: for uploads, replaced data, photos and PDFs, zips of photos, pictures on maps' pages and layers made from others.
+  - **A refusal says who can make room.** Someone who is not an admin is told to ask one, and to delete files of their own when they have any. An admin is told to delete files, and gets the link to those that no layer uses beside the line, from nine tenths.
+  - **The check never runs on an old number.** The figures are asked again when a file is chosen, before the check, and when the window gets the focus back. A page left open neither refuses a file that fits by now, nor contradicts the line above it.
+  - **A script** learns `limit` and `used` from the refusal's body, and an admin's key reads `GET /api/storage`. A key reads `GET /api/me/storage` since [D-264](#d-264). `GET /api/me/storage` answers `installation` with `used` and `limit` for that, and leaves it out without the setting: a client must read a missing `installation` as no limit for the installation. So an installation without the setting answers exactly as before. Nobody but an admin sees what another person uses.
+- **No migration.**
+
+Reason: where several installations share a database server or a disk, one of them can fill it for all, through an admin as well as anyone, and nothing outside could read how much each one holds. The limit per person does not help there: it is one number for each, without the admins, and people can be added.
+
+<a id="d-264"></a>
+**D-264. A personal API key can read how much storage is left. Amends [D-172](#d-172), extends [D-263](#d-263).**
+
+- **`GET /api/me/storage` is open to a key that may read,** a write key included. It was closed with the rest of the account.
+- **What a key sees is its own person's:** `used`, `unused` and `limit` of the person the key belongs to, as that person sees them signed in, and `installation` with `used` and `limit` where the installation has a limit. Never another person's figures: the route takes no person, and the installation's use is one number for all, which every person there sees already.
+- **Nothing else of the account opens.** The name, the password, keys, and every change stay closed to keys, as D-172 says. The route only reads, and gives numbers.
+- **The other gates hold.** A key whose person must still choose their own password ([D-259](#d-259)) is refused here as everywhere. A key of a disabled person, or a revoked or expired one, gets `401 invalid_api_key`.
+- **In the API:** the answer `403 key_not_allowed` is gone from this operation, and a key gets `200` in its place. That is the one named break of this change; a script that relied on the refusal had no use for it.
+- **Not in the MCP server.** Its upload tool passes the refusal on, with its message, `limit` and `used`. A tool of its own for the room left can follow when an agent needs it.
+
+Reason: a script that uploads should be able to learn the room left before it sends, for the person's limit and the installation's. Until now it could learn it only by provoking a refusal, which costs a request that fails and, for a large file, the time to prepare it.
+
+<a id="d-265"></a>
+**D-265. A CSV export carries no formulas. Extends [D-097](#d-097).**
+
+- **The hole:** a spreadsheet runs a cell that starts like a formula, also from a CSV. Any signed-in user may export a public layer ([D-099](#d-099)), so a value such as `=HYPERLINK(…)` in someone's layer reached the spreadsheet of a person who trusts Karta. An early tester found it. Nothing ran on the server, and nothing by looking at a map.
+- **The rule:** in a CSV, text that starts with `=`, `+`, `-` or `@`, also behind spaces, or with a control character such as a tab, gets an apostrophe in front. Column names too, because whoever uploads a file chooses them.
+- **What stays:** numbers, also those that are kept as text, such as `-12.50`, and a lone `-`. A phone number such as `+62 812` gets the apostrophe: it can't be told from a formula safely.
+- **Only in a CSV,** which the panel offers for spreadsheets. The other formats keep the text as it is, and GIS programs don't run it. A CSV that is loaded into Karta again keeps the apostrophes.
+- **Always, without a setting.** The person at risk is the one who opens the file, and they can't know what is in it.
+- **In the statement that reads the table,** so that a million rows need no second pass.
+- **Not covered:** a spreadsheet that splits the file at semicolons, as some languages of Excel do, can cut `a;=1+1` into two cells. Guarding that would mean changing text in the middle of values.
+
+Reason: people open a CSV without a second thought, and changing a few values visibly is better than running a stranger's formula.
+
+<a id="d-266"></a>
+**D-266. The worker and a custom tool speak OGC API - Processes 1.0. Changes the protocol of [D-260](#d-260). Experimental.**
+
+- **Instead of requests of our own.** A tool offers one process. The worker asks for a job, asks for its status, takes the results and deletes it. Karta needs no words for that any more which nobody else knows.
+- **The manifest stays,** and with it the panel, the API, the database and the recipes. It travels as a process description: `tools/karta_tool.py` writes it, and `tool_process.py` in the worker reads the manifest out of it. What the standard has no word for, such as the fields of the result, stands in `additionalParameters`, which the standard has for this, under names that begin with `karta-`. A tool in Python needs the new `karta_tool.py` and no change of its own. The hash of its manifest stays too, as that of `available-land` does, unless the manifest says something twice or in an order of its own.
+- **One new rule for a manifest:** a parameter can't have the name of an input, because both are inputs in the standard.
+- **Files go by link.** The standard has no upload. For each run the worker listens at a free port, on the address that it calls the tool from. Each file has a random address of 256 bits, and can be fetched three times. The listener takes four connections at once, cuts one that is silent for 10 seconds, and is gone when the run ends.
+- **A tool fetches only from the one who asks:** the address in a link must be the one the request came from. So a tool can't be sent elsewhere.
+- **What a tool can reach grows by that one port,** and nothing else of the worker. Another tool has no route to it. What a tool says is trusted as little as before.
+- **Results:** a small JSON document with a link to the GeoPackage, and in it what the tool reports. The link must lead to the tool itself.
+- **One switch, without support for both.** It is experimental, and says so everywhere. A tool with the old `karta_tool.py` is shown as **Can't be used**, and recipes with it fail with a message that says why. They go on when the tool is updated.
+
+**What it doesn't give:**
+- **Any process of any server.** A process must fetch links, take and give the right files, and have Karta's additions. The standard makes it easier to write one with known software, no more.
+- **A tool that can't reach the worker,** behind a firewall or an address translation. The upload before needed only the other direction.
+- **A proof that it conforms.** `karta_tool.py` answers all that the core of the standard asks for, and was compared with its published schemas. The official test suite was not run.
+
+**Not done, and why:**
+- **Its names with our upload.** Then it would not be the standard, and nobody's software would fit.
+- **Version 2.0.** It is a draft, and differs in how a request asks for its outputs.
+- **A setting for the address in a link.** Nobody needs it yet, and it would open a port to more than the tool's own network.
+
+Reason: a protocol of our own has to be explained, kept and changed by us alone. This one is published, has software in several languages, and is what Karta will speak when other software runs its tools.
+<a id="d-267"></a>
+**D-267. The panel leads back to the map someone works on. Extends [D-207](#d-207).**
+
+- **Maps in the sidebar** leads to the map that was open last, and to the list when the person is on a page of Maps already. Going to the list ends it: from then on Maps is the list again.
+- **For one browser tab, until sign-out,** in the session storage. Two tabs can hold two maps, and the next person at the same browser sees nothing of it. A remembered map that is gone leads to the list.
+- **As it was left:** the canvas looks at the same place, and the draft goes on without the question of D-207, when this tab kept it and nobody saved the map since. Otherwise it asks as before. Undo still leads to the saved map.
+- **Upload data in "Add layers"** opens the usual upload with `?map=`. The job's page then has "Back to your map", which opens the editor with `?add=` and the new layers. The editor puts those on top that the person can read, as one step to undo, and takes `add` out of the address. Nothing is saved by itself.
+- **Maps only.** A map is worked on for a long time and left for a moment. In Layers people look for another one each time, so the list is the better start.
+
+Reason: an early tester lost their map each time they needed new data for it, and had to find it again in the list.
+
+<a id="d-268"></a>
+**D-268. Karta has an example of a custom tool and a template, and real tools live elsewhere. Extends [D-260](#d-260). Experimental.**
+
+- **`available-land` moves to [karta-energy](https://github.com/mikoding9/karta-energy),** with releases of its own. It keeps its name, inputs and settings, so recipes with it go on working. Before the copy here was removed, the demo ran the published image of karta-energy, and the public map of France had the same numbers in all 96 departments.
+- **Karta keeps `tools/nearest-place`:** small, with two layers, a setting that picks a field, and sample data. It is made to be copied, and nobody publishes an image of it.
+- **`deploy/compose.tool-example.yaml` is a template,** not a tool's file. The word `example` in it becomes the tool's name.
+- **A release has two images again.** The tool's image of 0.15 stays where it is, and gets no fixes.
+- **The guide has a part for people who build with an AI agent:** what to give it, what it must show, and what stays with the person. Custom tools are for those who run their own Karta.
+- **One container for each publisher,** later: when karta-energy has a second tool, both share an image and a container. `karta_tool.py` must learn to offer several. It isn't built yet, because nobody needs it yet.
+
+Reason: a tool for energy planning has other people, other releases and other tests than a CMS. An example has to be short enough to read whole, and that one was not.
+
+<a id="d-269"></a>
+**D-269. Webhooks and Tools share one page, Integrations. Changes the sidebar of [D-177](#d-177) and [D-260](#d-260).**
+
+- **One sidebar item with two tabs,** as People has for users and teams. Both connect Karta with something outside it, only admins see them, and most open them rarely. Many servers have no tools at all.
+- **Two tabs, not one list:** webhooks are added and changed in the panel, tools are installed on the server and only shown.
+- **The addresses stay,** `/settings/webhooks` and `/settings/tools`, so links in notifications, the audit log and bookmarks go on working. The command palette finds both by their names.
+
+Reason: the owner asked for it, and the sidebar is shorter by an item that is empty for most.
+
+<a id="d-270"></a>
+**D-270. Upgrades start from 0.13.0, and the panel expects a server of its own version. Custom tools are no longer called experimental in the panel. Changes [D-194](#d-194), [D-254](#d-254) and [D-260](#d-260).**
+
+- **0.13.0 is the oldest version that can be upgraded** to the versions after 0.16.0. An older one goes to 0.16.0 first. The upgrade test begins with a database of 0.13.0.
+- **Gone with it:** the start's rename of single sign-on accounts from before 0.6.0, and the refusal of the old setting names `KARTA_OIDC_*`.
+- **The panel no longer allows for answers of an older server.** The two come in one image. What the server always sends is no longer optional in the panel's types.
+- **The app image leaves out the snapshots of the migrations,** 7.5 MB that only drizzle-kit reads. **The migrations themselves stay as they are:** one file for all of them would save next to nothing, and every database that exists would need a repair by hand.
+- **Custom tools lose the mark "Experimental" in the panel and in the guides.** They work, and the mark only made people doubt them. The pages for operators and authors of tools say that the protocol can still change before 1.0.
+- **The API of recipes and tools stays `experimental`** (D-254) until 1.0: that mark is about the promise not to change it.
+
+Reason: Karta had no users before the launch, so nothing needs these paths. Every one of them is code to read and to test. From the launch on, others upgrade, so the upgrade test stays.
+
+<a id="d-271"></a>
+**D-271. A preset for one machine with a provider's S3, and the bucket stays out of the public storage URL.**
+
+Found by installing 0.17.0 on a small AWS server with S3, with the public guide.
+
+- **`deploy/compose.external-s3.yaml`** is `deploy/compose.yaml` without RustFS: PostgreSQL, Hatchet Lite, karta-app, the worker and Caddy, with the same start-up order. Before, no combination of presets gave this, and Hatchet Lite started without its database.
+- **`KARTA_PUBLIC_STORAGE_URL` has no bucket in it.** karta-app and the worker sign path-style addresses (`host/bucket/key`), so for AWS it is `https://s3.<region>.amazonaws.com`. `.env.example` and the deployment document named `https://<bucket>.s3.<region>.amazonaws.com`, with which AWS refused every upload. karta-app now refuses to start with such an address, and says what to write.
+- **Not chosen: signing addresses with the bucket in the host.** It needs a second way to build every address, for no gain: path-style works with every store that Karta was tried with.
+- **The policies in `deploy/storage/`** work on AWS as they are, as managed policies. As an inline policy, karta-app's nearly fills the limit of 2,048 characters.
+
+Reason: a small server with S3 is the first thing that people on AWS will try.
+
+<a id="d-272"></a>
+**D-272. `sslmode=require` means the same in karta-app as elsewhere, and Hatchet's connections can be limited.**
+
+Found by running 0.17.0 against Amazon RDS (`db.t4g.micro`, PostgreSQL 18).
+
+- **karta-app reads `sslmode=require` as PostgreSQL's own tools and the worker do:** encrypted, without a check of who signed the certificate. node-postgres takes it for `verify-full`. RDS signs its certificates with an authority of its own, so karta-app didn't start with the address that the guides name, while the worker and `db-setup.sh` connected.
+- **`verify-full` still checks the certificate,** and is what to use where a public authority signed it. An installation that relied on `require` for that check has to change the word.
+- **`HATCHET_DB_MAX_CONNECTIONS`** (50, Hatchet's own default). A `db.t4g.micro` allows some 80 connections, Hatchet Lite took 65 of them, and the server took many seconds to answer. With 15, which counts for each of Hatchet's pools, it opened some 44 and karta-app started. That size stays too small for both: the smoke test took five times as long as with PostgreSQL on the same machine, one tile answered 503, and Hatchet logged timeouts. The guides say so.
+- **Not chosen: Amazon's authorities in the image.** They would be one provider's, and would need updates.
+
+Reason: PostgreSQL from AWS is a common choice, and the guides said that it works.

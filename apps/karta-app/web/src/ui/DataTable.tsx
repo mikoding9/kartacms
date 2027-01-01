@@ -277,6 +277,8 @@ export interface DataTableProps<T extends RowData> {
   searchText?: ((row: T) => string) | undefined;
   /** Shown when there is nothing at all, before any search or filter. */
   empty: ReactNode;
+  /** Words for "nothing matches", when the page can say more than that. */
+  noMatchesText?: { title: string; body: string } | undefined;
   /** More controls beside the filters (a checkbox, a toggle). */
   toolbar?: ReactNode;
   /** Columns hidden until the user shows them from the column menu (D-145). */
@@ -307,6 +309,7 @@ export function DataTable<T extends RowData>({
   searchPlaceholder,
   searchText,
   empty,
+  noMatchesText,
   toolbar,
   skeletonColumns,
   defaultHidden,
@@ -393,7 +396,6 @@ export function DataTable<T extends RowData>({
     rowCount: client ? (narrowedRows?.length ?? 0) : (total ?? rows?.length ?? 0),
   });
 
-  // A server answer without `total` (an older server) counts what it sent.
   const matches = client ? (narrowedRows?.length ?? 0) : (total ?? rows?.length ?? 0);
   const pageCount = Math.max(1, Math.ceil(matches / view.size));
 
@@ -483,14 +485,14 @@ export function DataTable<T extends RowData>({
         empty
       ) : noMatches ? (
         <EmptyState
-          title="No matches"
+          title={noMatchesText?.title ?? "No matches"}
           action={
             <Button onClick={clear}>
               Clear {view.q && Object.values(view.filters).every((v) => !v) ? "search" : "filters"}
             </Button>
           }
         >
-          Nothing matches the search or filters.
+          {noMatchesText?.body ?? "Nothing matches the search or filters."}
         </EmptyState>
       ) : (
         <>

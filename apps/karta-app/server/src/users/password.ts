@@ -4,6 +4,12 @@ import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 
+/** When the new password is the temporary one that had to be replaced (D-259). */
+export const SAME_PASSWORD = {
+  code: "password_unchanged",
+  message: "This is the password you were given. Choose another that only you know.",
+} as const;
+
 type Tx = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**

@@ -1,0 +1,363 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "recipe.schema.json",
+  "title": "Recipe",
+  "description": "How a layer is made from other layers (D-253, D-260): a source and steps, each on the result of the one before. The source may be a raster if the steps turn it into features. Names of layers are ids, names of fields are checked against the layers; nothing in it is SQL.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "source": {
+      "$ref": "#/$defs/layer_id"
+    },
+    "steps": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "oneOf": [
+          {
+            "title": "FilterStep",
+            "description": "Keeps the features that match.",
+            "type": "object",
+            "properties": {
+              "tool": {
+                "const": "filter"
+              },
+              "where": {
+                "$ref": "#/$defs/rule"
+              }
+            },
+            "required": ["tool", "where"],
+            "additionalProperties": false
+          },
+          {
+            "title": "BufferStep",
+            "description": "The area within a distance of each feature.",
+            "type": "object",
+            "properties": {
+              "tool": {
+                "const": "buffer"
+              },
+              "distance": {
+                "$ref": "#/$defs/distance"
+              }
+            },
+            "required": ["tool", "distance"],
+            "additionalProperties": false
+          },
+          {
+            "title": "ClipStep",
+            "description": "The part of each feature inside the other layer's shapes.",
+            "type": "object",
+            "properties": {
+              "tool": {
+                "const": "clip"
+              },
+              "layer": {
+                "$ref": "#/$defs/layer_id"
+              },
+              "where": {
+                "$ref": "#/$defs/rule"
+              }
+            },
+            "required": ["tool", "layer"],
+            "additionalProperties": false
+          },
+          {
+            "title": "EraseStep",
+            "description": "The part of each feature outside the other layer's shapes.",
+            "type": "object",
+            "properties": {
+              "tool": {
+                "const": "erase"
+              },
+              "layer": {
+                "$ref": "#/$defs/layer_id"
+              },
+              "where": {
+                "$ref": "#/$defs/rule"
+              }
+            },
+            "required": ["tool", "layer"],
+            "additionalProperties": false
+          },
+          {
+            "title": "SelectStep",
+            "description": "Keeps whole features by where they lie.",
+            "type": "object",
+            "properties": {
+              "tool": {
+                "const": "select"
+              },
+              "layer": {
+                "$ref": "#/$defs/layer_id"
+              },
+              "where": {
+                "$ref": "#/$defs/rule"
+              },
+              "relation": {
+                "$ref": "#/$defs/relation"
+              },
+              "distance": {
+                "$ref": "#/$defs/distance"
+              },
+              "keep": {
+                "enum": ["matching", "others"]
+              }
+            },
+            "required": ["tool", "layer", "relation", "keep"],
+            "additionalProperties": false
+          },
+          {
+            "title": "JoinStep",
+            "description": "Adds fields of one matching feature, and numbers over all matching ones. Every feature stays, once.",
+            "type": "object",
+            "properties": {
+              "tool": {
+                "const": "join"
+              },
+              "layer": {
+                "$ref": "#/$defs/layer_id"
+              },
+              "where": {
+                "$ref": "#/$defs/rule"
+              },
+              "relation": {
+                "$ref": "#/$defs/relation"
+              },
+              "distance": {
+                "$ref": "#/$defs/distance"
+              },
+              "take": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "$ref": "#/$defs/take"
+                }
+              },
+              "stats": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "$ref": "#/$defs/stat"
+                }
+              }
+            },
+            "required": ["tool", "layer", "relation"],
+            "additionalProperties": false
+          },
+          {
+            "title": "DissolveStep",
+            "description": "Merges the features with the same values.",
+            "type": "object",
+            "properties": {
+              "tool": {
+                "const": "dissolve"
+              },
+              "by": {
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63
+                }
+              },
+              "stats": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "$ref": "#/$defs/stat"
+                }
+              }
+            },
+            "required": ["tool", "by"],
+            "additionalProperties": false
+          },
+          {
+            "title": "SlopeStep",
+            "description": "The steepness of a raster of heights. From a raster to a raster, so never the last step.",
+            "type": "object",
+            "properties": {
+              "tool": {
+                "const": "slope"
+              },
+              "unit": {
+                "enum": ["degree", "percent"]
+              }
+            },
+            "required": ["tool", "unit"],
+            "additionalProperties": false
+          },
+          {
+            "title": "ContoursStep",
+            "description": "Lines of equal value, or the areas between them, from a raster. Exactly one of interval and levels. Lines get the field level; areas get level_min and level_max, null where there is no limit.",
+            "type": "object",
+            "properties": {
+              "tool": {
+                "const": "contours"
+              },
+              "interval": {
+                "description": "In the raster's unit.",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "levels": {
+                "description": "Each larger than the one before.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "type": "number"
+                }
+              },
+              "as": {
+                "enum": ["lines", "areas"]
+              }
+            },
+            "required": ["tool", "as"],
+            "additionalProperties": false
+          },
+          {
+            "title": "ZonalStep",
+            "description": "Adds numbers over the cells of a raster layer that lie in each area. Every feature stays, once; without cells the numbers are null.",
+            "type": "object",
+            "properties": {
+              "tool": {
+                "const": "zonal"
+              },
+              "layer": {
+                "$ref": "#/$defs/layer_id"
+              },
+              "measure": {
+                "description": "What is counted: the raster's own values, or the steepness worked out from its heights.",
+                "enum": ["value", "slope_degree", "slope_percent"]
+              },
+              "stats": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "items": {
+                  "$ref": "#/$defs/raster_stat"
+                }
+              }
+            },
+            "required": ["tool", "layer", "measure", "stats"],
+            "additionalProperties": false
+          },
+          {
+            "title": "CustomStep",
+            "description": "EXPERIMENTAL. A tool that the operator installed (tools/tool_manifest.schema.json). Its first input is the result so far, and isn't named here.",
+            "type": "object",
+            "properties": {
+              "tool": {
+                "const": "custom"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$"
+              },
+              "inputs": {
+                "description": "A layer for each further input, by the input's name. An optional one may be left out.",
+                "type": "object",
+                "maxProperties": 9,
+                "propertyNames": {
+                  "pattern": "^[a-z][a-z0-9_]{0,62}$"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/layer_id"
+                }
+              },
+              "params": {
+                "description": "Checked against the tool's manifest.",
+                "type": "object",
+                "maxProperties": 50
+              }
+            },
+            "required": ["tool", "name", "inputs", "params"],
+            "additionalProperties": false
+          }
+        ]
+      }
+    }
+  },
+  "required": ["version", "source", "steps"],
+  "additionalProperties": false,
+  "$defs": {
+    "layer_id": {
+      "description": "A layer's id.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "rule": {
+      "description": "A row rule, as rules/row_rule.schema.json defines it (D-084).",
+      "type": "object"
+    },
+    "distance": {
+      "description": "Metres.",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1000000
+    },
+    "relation": {
+      "description": "How a feature must lie to one of the other layer. near needs distance.",
+      "enum": ["intersects", "within", "contains", "near"]
+    },
+    "take": {
+      "description": "A field of the matching feature and its name in the result.",
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63
+        },
+        "as": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63
+        }
+      },
+      "required": ["field", "as"],
+      "additionalProperties": false
+    },
+    "stat": {
+      "description": "A number over several features. count takes no field; the others need one.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "enum": ["count", "sum", "avg", "min", "max"]
+        },
+        "field": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63
+        },
+        "as": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63
+        }
+      },
+      "required": ["op", "as"],
+      "additionalProperties": false
+    },
+    "raster_stat": {
+      "description": "A number over the cells in an area. A sum adds the values, not the values times the area.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "enum": ["mean", "min", "max", "sum"]
+        },
+        "as": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63
+        }
+      },
+      "required": ["op", "as"],
+      "additionalProperties": false
+    }
+  }
+}

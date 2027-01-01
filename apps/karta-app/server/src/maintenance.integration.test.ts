@@ -25,6 +25,7 @@ import { expectDocumented } from "./testing/openapi.js";
 import { addPerson } from "./testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "./testing/pg.js";
 import { createUploadService, type UploadService } from "./uploads/service.js";
+import { unusedBytes } from "./uploads/unused.js";
 
 const env = process.env;
 const MiB = 1024 * 1024;
@@ -125,6 +126,31 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
     jobs = createJobService(db, queue, { log });
     uploads = createUploadService(db, storage, jobs, { maxBytes: 2048 * MiB, log });
     registry = createLayerRegistry(db, { dataSchema: "karta_data", jobs });
+  });
+
+  it("deletes what cleanups and purges that went well recorded over 30 days ago (D-247)", async () => {
+    const layer = await newLayer(await newUpload(), "Rivers");
+    const job = async (type: string, status: string, days: number, layerId: string | null = null) =>
+      (
+        await one(
+          `insert into karta.jobs (type, status, payload, layer_id, finished_at)
+           values ($1, $2, '{}', $3, now() - make_interval(days => $4)) returning id`,
+          [type, status, layerId, days],
+        )
+      ).id;
+    await job("cleanup", "succeeded", 31);
+    await job("tile_cache_purge", "succeeded", 31);
+    await job("tile_cache_purge", "succeeded", 400, layer);
+    const kept = [
+      await job("cleanup", "succeeded", 29),
+      await job("cleanup", "failed", 31),
+      await job("vector_ingest", "succeeded", 400, layer),
+      await job("export", "succeeded", 400),
+    ];
+    expect(await jobs.deleteOld()).toBe(3);
+    expect(await jobs.deleteOld()).toBe(0);
+    const { rows } = await testDb.query("superuser", "select id from karta.jobs");
+    expect(rows.map((r) => r.id).sort()).toEqual(kept.sort());
   });
 
   describe("the lock", () => {
@@ -828,6 +854,433 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       storage.objects.set((await uploadRow(upload.id)).storage_key, 5);
       await uploads.complete(upload.id.toUpperCase(), undefined, admin);
       expect(queue.enqueued[0]?.input.upload_id).toBe(upload.id);
+    });
+  });
+
+  describe("files that no layer uses (D-258)", () => {
+    /** A load of `uploadId` into the layer that went well, so many days ago. */
+    const loaded = (
+      uploadId: string,
+      layerId: string | null,
+      daysAgo: number,
+      { type = "vector_ingest", status = "succeeded", layerIds = [] as string[] } = {},
+    ) =>
+      one(
+        `insert into karta.jobs (type, status, payload, result, layer_id, upload_id, finished_at)
+         values ($1, $2, '{}', $3::jsonb, $4, $5, now() - make_interval(secs => $6 * 86400.0))`,
+        [type, status, JSON.stringify({ layer_ids: layerIds }), layerId, uploadId, daysAgo],
+      );
+    /** As the worker ends a replace: the layer's data now comes from this file. */
+    async function replace(layerId: string, uploadId: string, daysAgo: number): Promise<void> {
+      await one("update karta.layers set upload_id = $2 where id = $1", [layerId, uploadId]);
+      await loaded(uploadId, layerId, daysAgo);
+    }
+    /** The pass, for files that the clean-up has known as earlier ones for long, as after some days. */
+    async function deleteReplaced(service: UploadService = uploads): Promise<number> {
+      await one("update karta.uploads set earlier_since = now() - interval '30 days'");
+      return service.deleteReplaced();
+    }
+    const left = async () =>
+      (await testDb.query("superuser", "select id from karta.uploads")).rows.map((r) => r.id);
+    const withDays = (unusedUploadDays: number | undefined) =>
+      createUploadService(db, storage, jobs, {
+        maxBytes: 2048 * MiB,
+        unusedUploadDays,
+        log: (m) => logged.push(m),
+      });
+    /** Says that the clean-up found the file to be an earlier one so many days ago. */
+    const earlierFor = (id: string, days: number) =>
+      one(
+        "update karta.uploads set earlier_since = now() - make_interval(secs => $2 * 86400.0) where id = $1",
+        [id, days],
+      );
+    /** Says that the clean-up found the file unused so many days ago. */
+    const unusedFor = (id: string, days: number) =>
+      one(
+        "update karta.uploads set unused_since = now() - make_interval(secs => $2 * 86400.0) where id = $1",
+        [id, days],
+      );
+
+    it("keeps the present file and the one before of a layer whose data was replaced", async () => {
+      const [first, second, third] = [
+        await newUpload("done", "a.gpkg"),
+        await newUpload("done", "b.gpkg"),
+        await newUpload("done", "c.gpkg"),
+      ] as [string, string, string];
+      const layer = await newLayer(first, "Roads");
+      await loaded(first, layer, 40);
+      // One replace: nothing is older than the one before.
+      await replace(layer, second, 30);
+      expect(await deleteReplaced()).toBe(0);
+      await replace(layer, third, 20);
+      expect(await deleteReplaced()).toBe(1);
+      expect((await left()).sort()).toEqual([second, third].sort());
+      expect(storage.objects.has(`uploads/${first}/a.gpkg`)).toBe(false);
+      expect(logged.join("\n")).toContain(`Deleted upload ${first}`);
+      const fourth = await newUpload("done", "d.gpkg");
+      await replace(layer, fourth, 10);
+      expect(await deleteReplaced()).toBe(1);
+      expect((await left()).sort()).toEqual([third, fourth].sort());
+      expect(await deleteReplaced()).toBe(0);
+    });
+
+    it("waits for the grace period of replaced builds before an earlier file goes", async () => {
+      const HOUR = 1 / 24;
+      const [first, second, third] = [
+        await newUpload("done", "a.gpkg"),
+        await newUpload("done", "b.gpkg"),
+        await newUpload("done", "c.gpkg"),
+      ] as [string, string, string];
+      const layer = await newLayer(first, "Roads");
+      await loaded(first, layer, 400);
+      await replace(layer, second, 300);
+      // The second replace, which pushed the first file out, went well 23 hours ago.
+      await replace(layer, third, 23 * HOUR);
+      expect(await deleteReplaced()).toBe(0);
+      expect(await left()).toHaveLength(3);
+      // A shorter period, as KARTA_BUILD_GRACE_PERIOD=22h: it is past.
+      const withGrace = (replacedGraceSeconds: number) =>
+        createUploadService(db, storage, jobs, { maxBytes: 2048 * MiB, replacedGraceSeconds });
+      expect(await deleteReplaced(withGrace(24 * 3600 + 60))).toBe(0);
+      // 25 hours ago: past the day.
+      await one(
+        "update karta.jobs set finished_at = now() - interval '25 hours' where upload_id = $1",
+        [third],
+      );
+      expect(await deleteReplaced(withGrace(26 * 3600))).toBe(0);
+      expect(await deleteReplaced()).toBe(1);
+      expect((await left()).sort()).toEqual([second, third].sort());
+    });
+
+    it("counts the period from the load that pushed the file out, for each layer", async () => {
+      const files: string[] = [];
+      for (const name of ["a", "b", "c", "d"]) files.push(await newUpload("done", `${name}.gpkg`));
+      const [first, second, third, fourth] = files as [string, string, string, string];
+      const layer = await newLayer(first, "Roads");
+      await loaded(first, layer, 400);
+      await replace(layer, second, 300);
+      await replace(layer, third, 200);
+      // Replaced again an hour ago: the first file left long ago, the second only now.
+      await replace(layer, fourth, 1 / 24);
+      expect(await deleteReplaced()).toBe(1);
+      expect((await left()).sort()).toEqual([second, third, fourth].sort());
+      // The present file was processed again a moment ago: that changes nothing.
+      await one(
+        "update karta.jobs set finished_at = now() - interval '2 days' where upload_id = $1",
+        [fourth],
+      );
+      await loaded(fourth, layer, 0);
+      expect(await deleteReplaced()).toBe(1);
+      expect((await left()).sort()).toEqual([third, fourth].sort());
+    });
+
+    it("knows the first file of every layer made from one file, and keeps what another layer uses", async () => {
+      const [first, second, third] = [
+        await newUpload("done", "a.gpkg"),
+        await newUpload("done", "b.gpkg"),
+        await newUpload("done", "c.gpkg"),
+      ] as [string, string, string];
+      const roads = await newLayer(first, "Roads");
+      const rivers = await newLayer(first, "Rivers");
+      // The job names the first layer; its result names both.
+      await loaded(first, roads, 40, { layerIds: [roads, rivers] });
+      await replace(rivers, second, 30);
+      await replace(rivers, third, 20);
+      // Roads still uses the first file.
+      expect(await deleteReplaced()).toBe(0);
+      const other = await newUpload("done", "d.gpkg");
+      await replace(roads, other, 10);
+      // For Roads it is the one before.
+      expect(await deleteReplaced()).toBe(0);
+      const last = await newUpload("done", "e.gpkg");
+      await replace(roads, last, 5);
+      expect(await deleteReplaced()).toBe(1);
+      expect(await uploadRow(first)).toBeUndefined();
+      expect((await left()).sort()).toEqual([second, third, other, last].sort());
+    });
+
+    it("leaves files that failed, that a job reads, that a schedule fetched, and those of layers that are gone", async () => {
+      const [first, second, third] = [
+        await newUpload("done", "a.gpkg"),
+        await newUpload("done", "b.gpkg"),
+        await newUpload("done", "c.gpkg"),
+      ] as [string, string, string];
+      const layer = await newLayer(first, "Roads");
+      await loaded(first, layer, 40);
+      await replace(layer, second, 30);
+      await replace(layer, third, 20);
+      // A load of a file that failed is no earlier file of the layer.
+      const failed = await newUpload("failed", "bad.gpkg");
+      await loaded(failed, layer, 35, { status: "failed" });
+      // A job reads the oldest again.
+      const { id: reading } = await one(
+        `insert into karta.jobs (type, status, payload, upload_id)
+         values ('vector_ingest', 'running', '{}', $1) returning id`,
+        [first],
+      );
+      expect(await deleteReplaced()).toBe(0);
+      await one("update karta.jobs set status = 'failed' where id = $1", [reading]);
+      // A schedule's file goes by the schedule's rule.
+      await one("update karta.uploads set schedule_layer_id = $2 where id = $1", [first, layer]);
+      expect(await deleteReplaced()).toBe(0);
+      await one("update karta.uploads set schedule_layer_id = null where id = $1", [first]);
+      // The layer is gone: its files are files that no layer uses, and wait for the setting.
+      await one("delete from karta.layers where id = $1", [layer]);
+      expect(await deleteReplaced()).toBe(0);
+      expect((await left()).sort()).toEqual([first, second, third, failed].sort());
+    });
+
+    it("deletes nothing for the grace period after the upgrade that brought it", async () => {
+      const [first, second, third] = [
+        await newUpload("done", "a.gpkg"),
+        await newUpload("done", "b.gpkg"),
+        await newUpload("done", "c.gpkg"),
+      ] as [string, string, string];
+      const layer = await newLayer(first, "Roads");
+      await loaded(first, layer, 400);
+      await replace(layer, second, 300);
+      await replace(layer, third, 200);
+      // The first round: the files were never looked at, and are written down only now.
+      expect(await uploads.deleteReplaced()).toBe(0);
+      expect(await uploads.deleteUnused()).toBe(0);
+      expect(await uploads.deleteReplaced()).toBe(0);
+      // Earlier files, not unused ones.
+      expect(await uploadRow(first)).toMatchObject({ unused_since: null });
+      expect((await uploadRow(first)).earlier_since).not.toBeNull();
+      expect((await uploadRow(third)).earlier_since).toBeNull();
+      await earlierFor(first, 23 / 24);
+      expect(await uploads.deleteReplaced()).toBe(0);
+      await earlierFor(first, 25 / 24);
+      expect(await uploads.deleteReplaced()).toBe(1);
+      expect((await left()).sort()).toEqual([second, third].sort());
+    });
+
+    it("does not take an earlier file of a living layer for a file that no layer uses", async () => {
+      const service = withDays(30);
+      const [first, second, third] = [
+        await newUpload("done", "a.gpkg"),
+        await newUpload("done", "b.gpkg"),
+        await newUpload("done", "c.gpkg"),
+      ] as [string, string, string];
+      await one("update karta.uploads set counts_for = $1", [admin.id]);
+      const layer = await newLayer(first, "Roads");
+      await loaded(first, layer, 400);
+      await replace(layer, second, 300);
+      await replace(layer, third, 1 / 24);
+      // Not in the list of unused files, nor in what the person is told they could free.
+      expect((await uploads.list({ unused: true }, admin)).total).toBe(0);
+      expect(await unusedBytes(db, admin.id)).toBe(0);
+      const { uploads: listed, ownSize } = await uploads.list(
+        { sort: { field: "filename", descending: false } },
+        admin,
+      );
+      expect(ownSize).toBe(30);
+      expect(listed.map((u) => [u.filename, u.inUse, u.mine, u.layerCount])).toEqual([
+        ["a.gpkg", null, true, 0],
+        ["b.gpkg", null, true, 0],
+        ["c.gpkg", "layer", true, 1],
+      ]);
+      const roads = { id: layer, slug: "roads", title: "Roads" };
+      expect(listed[2]).toMatchObject({ layers: [roads], earlierOf: null });
+      // The one before stays; the older one goes a day after the load that pushed it out.
+      expect(listed[1]?.earlierOf).toEqual({ layer: roads, deletedAfter: null });
+      expect(listed[0]?.earlierOf).toMatchObject({ layer: roads });
+      const after = listed[0]?.earlierOf?.deletedAfter?.getTime() ?? 0;
+      expect(Math.abs(after - (Date.now() + 24 * 60 * MINUTE))).toBeLessThan(2 * MINUTE);
+      expect((await uploads.get(second, admin)).upload.earlierOf).toEqual({
+        layer: roads,
+        deletedAfter: null,
+      });
+      // The setting for unused files leaves them, however long ago they were replaced.
+      expect(await service.deleteUnused()).toBe(0);
+      for (const id of [first, second]) {
+        await unusedFor(id, 400);
+        await earlierFor(id, 400);
+      }
+      expect(await service.deleteUnused()).toBe(0);
+      expect(await uploadRow(second)).toMatchObject({ unused_since: null });
+      expect(await left()).toHaveLength(3);
+      // The layer goes, and its file is kept: now all three are unused, counted from now.
+      await registry.remove(layer, null);
+      expect(await service.deleteUnused()).toBe(0);
+      expect(await uploadRow(second)).toMatchObject({ earlier_since: null });
+      expect((await uploadRow(second)).unused_since).not.toBeNull();
+      expect(await uploads.list({ unused: true }, admin)).toMatchObject({ total: 3, ownSize: 30 });
+      expect(await unusedBytes(db, admin.id)).toBe(30);
+      expect((await uploads.get(second, admin)).upload.earlierOf).toBeNull();
+      for (const id of [first, second, third]) await unusedFor(id, 31);
+      // Their loads ended long ago.
+      await one("update karta.jobs set updated_at = now() - interval '40 days'");
+      expect(await service.deleteUnused()).toBe(3);
+      expect(logged.join("\n")).not.toContain("1 days");
+    });
+
+    it('says "1 day" in its log line', async () => {
+      const id = await newUpload("done", "a.gpkg");
+      const service = withDays(1);
+      await service.deleteUnused();
+      await unusedFor(id, 2);
+      expect(await service.deleteUnused()).toBe(1);
+      expect(logged.join("\n")).toContain(`Deleted upload ${id}: no layer had used it for 1 day.`);
+    });
+
+    it("deletes nothing without the setting, and writes down since when a file is unused", async () => {
+      const used = await newUpload("done", "used.gpkg");
+      await newLayer(used, "Roads");
+      const unused = await newUpload("done", "unused.gpkg");
+      await one("update karta.uploads set created_at = now() - interval '900 days'");
+      for (const service of [uploads, withDays(0)]) {
+        expect(await service.deleteUnused()).toBe(0);
+      }
+      expect((await uploadRow(used)).unused_since).toBeNull();
+      const { unused_since: since, updated_at: updated } = await uploadRow(unused);
+      expect(Date.now() - since.getTime()).toBeLessThan(MINUTE);
+      await unusedFor(unused, 900);
+      expect(await uploads.deleteUnused()).toBe(0);
+      expect((await left()).sort()).toEqual([used, unused].sort());
+      // The record's last change is not this.
+      expect((await uploadRow(unused)).updated_at).toEqual(updated);
+    });
+
+    it("with the setting, deletes done, failed and never-loaded files that nothing has used for so long", async () => {
+      const service = withDays(30);
+      const old: Record<string, string> = {};
+      const fresh: Record<string, string> = {};
+      for (const status of ["uploaded", "processing", "done", "failed"]) {
+        old[status] = await newUpload(status, `old-${status}.gpkg`);
+        fresh[status] = await newUpload(status, `fresh-${status}.gpkg`);
+      }
+      const pending = await newUpload("pending", "pending.gpkg");
+      const aborted = await newUpload("aborted", "aborted.gpkg");
+      // The first look only writes down what it found.
+      expect(await service.deleteUnused()).toBe(0);
+      for (const id of Object.values(old)) await unusedFor(id, 31);
+      for (const id of Object.values(fresh)) await unusedFor(id, 29);
+      // Those never had a file to keep.
+      await unusedFor(pending, 31);
+      await unusedFor(aborted, 31);
+      expect(await service.deleteUnused()).toBe(4);
+      expect((await left()).sort()).toEqual([...Object.values(fresh), pending, aborted].sort());
+      for (const status of Object.keys(old)) {
+        expect(storage.objects.has(`uploads/${old[status]}/old-${status}.gpkg`)).toBe(false);
+        expect(logged.join("\n")).toContain(
+          `Deleted upload ${old[status]}: no layer had used it for 30 days.`,
+        );
+      }
+      expect((await uploadRow(pending)).unused_since).toBeNull();
+      expect((await uploadRow(aborted)).unused_since).toBeNull();
+    });
+
+    it("never deletes a file that a layer, a job, a schedule, an import of photos or the sample data needs", async () => {
+      const service = withDays(30);
+      const ofLayer = await newUpload("done", "layer.gpkg");
+      const layer = await newLayer(ofLayer, "Roads");
+      const ofJob = await newUpload("uploaded", "job.gpkg");
+      await one(
+        `insert into karta.jobs (type, status, payload, upload_id)
+         values ('vector_ingest', 'queued', '{}', $1)`,
+        [ofJob],
+      );
+      const ofSchedule = await newUpload("done", "schedule.gpkg");
+      await one("update karta.uploads set schedule_layer_id = $2 where id = $1", [
+        ofSchedule,
+        layer,
+      ]);
+      const zip = await newUpload("done", "photos.zip");
+      await one("update karta.uploads set for_attachments = true where id = $1", [zip]);
+      const sample = await newUpload("done", "sample.gpkg");
+      await one("update karta.uploads set sample = 'ready', uploaded_by = $2 where id = $1", [
+        sample,
+        admin.id,
+      ]);
+      const all = [ofLayer, ofJob, ofSchedule, zip, sample];
+      // Even if the record said they were unused for long.
+      for (const id of all) await unusedFor(id, 400);
+      expect(await service.deleteUnused()).toBe(0);
+      expect((await left()).sort()).toEqual([...all].sort());
+      for (const id of all) expect((await uploadRow(id)).unused_since).toBeNull();
+      expect(storage.objects.size).toBe(5);
+    });
+
+    it("counts from when the layer went or the last job of the file ended, not from the upload", async () => {
+      const service = withDays(30);
+      const id = await newUpload("done", "old.gpkg");
+      const layer = await newLayer(id, "Roads");
+      await one("update karta.uploads set created_at = now() - interval '900 days'");
+      expect(await service.deleteUnused()).toBe(0);
+      await registry.remove(layer, null);
+      // Kept on purpose a moment ago: it has its days from now.
+      expect(await service.deleteUnused()).toBe(0);
+      expect((await uploadRow(id)).unused_since).not.toBeNull();
+      await unusedFor(id, 31);
+      // A load of it that failed again 3 days ago can still be retried.
+      const failed = await newUpload("failed", "bad.gpkg");
+      await unusedFor(failed, 31);
+      const { id: job } = await one(
+        `insert into karta.jobs (type, status, payload, upload_id)
+         values ('vector_ingest', 'failed', '{}', $1) returning id`,
+        [failed],
+      );
+      await age("jobs", job, 3 * 24 * 60);
+      expect(await service.deleteUnused()).toBe(1);
+      expect(await left()).toEqual([failed]);
+      await age("jobs", job, 31 * 24 * 60);
+      expect(await service.deleteUnused()).toBe(1);
+      expect(await left()).toEqual([]);
+    });
+
+    it("spares a file that is needed again after the pass listed it, and one that storage refused", async () => {
+      const service = withDays(30);
+      const [first, retried, counted, refused] = [
+        await newUpload("done", "first.gpkg"),
+        await newUpload("failed", "retried.gpkg"),
+        await newUpload("done", "counted.gpkg"),
+        await newUpload("done", "refused.gpkg"),
+      ] as [string, string, string, string];
+      // The longest unused goes first.
+      await unusedFor(first, 40);
+      for (const id of [retried, counted, refused]) await unusedFor(id, 35);
+      storage.beforeDelete = async (key) => {
+        if (key.includes("refused")) throw new Error("storage is down");
+        if (!key.includes("first")) return;
+        // While the first file goes: someone retries a load, and another file's count begins anew.
+        await one(
+          `insert into karta.jobs (type, status, payload, upload_id)
+           values ('vector_ingest', 'queued', '{}', $1)`,
+          [retried],
+        );
+        await unusedFor(counted, 0);
+      };
+      expect(await service.deleteUnused()).toBe(1);
+      expect((await left()).sort()).toEqual([retried, counted, refused].sort());
+      expect(storage.objects.size).toBe(3);
+      // Only a failure is worth a line.
+      expect(logged.filter((line) => line.startsWith("Could not delete"))).toEqual([
+        expect.stringContaining(`upload ${refused}`),
+      ]);
+      storage.beforeDelete = undefined;
+      expect(await service.deleteUnused()).toBe(1);
+      expect((await left()).sort()).toEqual([retried, counted].sort());
+    });
+
+    it("lists such files, with what they hold, and tells a person how much of theirs they are", async () => {
+      const used = await newUpload("done", "used.gpkg");
+      await newLayer(used, "Roads");
+      const done = await newUpload("done", "left.gpkg");
+      const failed = await newUpload("failed", "bad.gpkg");
+      const aborted = await newUpload("aborted", "aborted.gpkg");
+      await newUpload("pending", "pending.gpkg");
+      await one("update karta.uploads set counts_for = $1", [admin.id]);
+      const page = await uploads.list({ unused: true }, admin);
+      expect(page.uploads.map((u) => u.id).sort()).toEqual([done, failed].sort());
+      expect(page).toMatchObject({ total: 2, totalSize: 20 });
+      expect(page.uploads.every((u) => u.inUse === null)).toBe(true);
+      const others = await uploads.list({ unused: false }, admin);
+      expect(others.total).toBe(3);
+      // An aborted upload has no file.
+      expect(others.totalSize).toBe(20);
+      expect(others.uploads.map((u) => u.id)).toContain(aborted);
+      expect((await uploads.list({}, admin)).totalSize).toBe(40);
     });
   });
 

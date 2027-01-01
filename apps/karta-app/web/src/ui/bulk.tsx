@@ -43,6 +43,7 @@ const messageOf = (error: unknown) =>
  * "Deleted 5 uploads", "Deleted 3 of 5 uploads; 2 failed." with the first
  * error, or an error when none worked. `after` runs at the end, e.g. to revalidate.
  * `explain` words the failures itself, e.g. with links, instead of the first error.
+ * `remark` adds what else the person should know when all worked, e.g. what was kept.
  */
 export async function runBulk<T>(
   items: readonly T[],
@@ -50,6 +51,7 @@ export async function runBulk<T>(
   words: BulkWords,
   after?: (() => unknown) | undefined,
   explain?: ((failures: BulkFailure<T>[]) => ReactNode) | undefined,
+  remark?: (() => ReactNode) | undefined,
 ): Promise<BulkResult> {
   let done = 0;
   const failures: BulkFailure<T>[] = [];
@@ -71,7 +73,10 @@ export async function runBulk<T>(
   const failed = failures.length;
   const reason = () => (explain ? explain(failures) : messageOf(failures[0]?.error));
   const total = items.length;
-  if (failed === 0) {
+  const said = failed === 0 ? remark?.() : null;
+  if (said) {
+    toast.warning(said, `${words.past} ${plural(done, words.noun)}`);
+  } else if (failed === 0) {
     toast.success(`${words.past} ${plural(done, words.noun)}.`);
   } else if (done === 0) {
     toast.error(reason(), `Could not ${words.verb} ${plural(total, words.noun)}`);
@@ -106,6 +111,8 @@ export function BulkAction({
         confirmLabel: string;
         /** Off until the body can say what the action does. */
         disabled?: boolean | undefined;
+        /** Start on Cancel, also when the body has a control of its own. */
+        focusCancel?: boolean | undefined;
       }
     | undefined;
   run: () => Promise<unknown>;
@@ -143,6 +150,7 @@ export function BulkAction({
           tone={tone === "danger" ? "danger" : "primary"}
           busy={busy}
           confirmDisabled={confirm.disabled ?? false}
+          focusCancel={confirm.focusCancel}
           onConfirm={() => void go()}
         >
           {confirm.body}

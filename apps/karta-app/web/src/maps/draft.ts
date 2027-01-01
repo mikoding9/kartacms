@@ -33,7 +33,7 @@ export function draftFromMap(map: KartaMap): MapDraft {
     title: map.title,
     slug: map.slug,
     description: map.description ?? "",
-    keywords: map.keywords ?? [],
+    keywords: map.keywords,
     basemapId: map.basemapId,
     noBasemap: map.noBasemap,
     view: map.view,
@@ -108,7 +108,7 @@ export function validateDraft(draft: MapDraft): DraftErrors {
         const address = blockAddress(block);
         return address === undefined || safeAddress(address)
           ? []
-          : [[block.id, "Use an address such as https://example.org, or /explore."]];
+          : [[block.id, "Use an address such as https://example.org, /explore or #filter=…."]];
       }),
     ),
   );

@@ -62,7 +62,7 @@ export const SECURITY_SCHEMES = {
     in: "cookie",
     name: "better-auth.session_token",
     description:
-      "The session of a signed-in user, set by `POST /api/auth/sign-in/email`. Over HTTPS the cookie is named `__Secure-better-auth.session_token`. In the browser it is sent by itself. Changes from another origin are refused.",
+      "The session of a signed-in user, set by `POST /api/auth/sign-in/email`. Over HTTPS the cookie is named `__Host-karta.session_token` and is bound to the exact host (D-257); over plain HTTP it keeps the name given here. A client should keep the cookies it is sent, not build the name. In the browser it is sent by itself. Changes from another origin are refused.",
   },
   tileToken: {
     type: "http",

@@ -1,0 +1,475 @@
+{
+  "$comment": "Cases for every check of a tool's manifest. Each is `manifest` with the members of `set` replaced or added and those of `remove` taken out; a path has a slash between its steps, and a number is a place in a list. `rule` is `schema` where tool_manifest.schema.json refuses it, else the number of the rule in ../README.md.",
+  "manifest": {
+    "contract": 1,
+    "name": "echo",
+    "version": "1.0.0",
+    "title": "Echo",
+    "description": "Gives the areas back. For tests.",
+    "inputs": [
+      {
+        "name": "areas",
+        "kind": "vector",
+        "geometry": "polygon",
+        "title": "Areas"
+      },
+      {
+        "name": "grid",
+        "kind": "raster",
+        "required": false,
+        "whenAbsent": "The result has no heights."
+      }
+    ],
+    "params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "title": "Label"
+        },
+        "field": {
+          "type": "string",
+          "x-karta-field": {
+            "input": "areas",
+            "types": ["text", "integer"]
+          }
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 2
+        },
+        "share": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "exclusiveMaximum": 1
+        },
+        "size": {
+          "type": "string",
+          "enum": ["small", "large"],
+          "default": "small"
+        },
+        "exact": {
+          "type": "boolean"
+        },
+        "codes": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true
+        }
+      }
+    },
+    "output": {
+      "geometry": "polygon",
+      "keepsFieldsOf": "areas",
+      "fields": [
+        {
+          "name": "label",
+          "type": "text"
+        },
+        {
+          "name": "doubled",
+          "type": "number"
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "as it is",
+      "valid": true
+    },
+    {
+      "name": "no optional members",
+      "valid": true,
+      "remove": ["description", "inputs/1", "output/keepsFieldsOf"]
+    },
+    {
+      "name": "an image",
+      "valid": true,
+      "set": {
+        "image": "example.org/echo@sha256:0"
+      }
+    },
+    {
+      "name": "no parameters",
+      "valid": true,
+      "set": {
+        "params": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        }
+      }
+    },
+    {
+      "name": "no fields added",
+      "valid": true,
+      "set": {
+        "output/fields": []
+      }
+    },
+    {
+      "name": "a required field of a required input",
+      "valid": true,
+      "set": {
+        "params/required": ["label", "field"]
+      }
+    },
+    {
+      "name": "a list of fields",
+      "valid": true,
+      "set": {
+        "params/properties/codes": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "x-karta-field": {
+              "input": "areas"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "another contract",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "contract": 2
+      }
+    },
+    {
+      "name": "the contract as a text",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "contract": "1"
+      }
+    },
+    {
+      "name": "the contract as true",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "contract": true
+      }
+    },
+    {
+      "name": "no title",
+      "valid": false,
+      "rule": "schema",
+      "remove": ["title"]
+    },
+    {
+      "name": "an unknown member",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "homepage": "x"
+      }
+    },
+    {
+      "name": "a name with capitals",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "name": "Echo"
+      }
+    },
+    {
+      "name": "a name with a path",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "name": "../echo"
+      }
+    },
+    {
+      "name": "no inputs",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "inputs": []
+      }
+    },
+    {
+      "name": "an unknown kind",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "inputs/1/kind": "table"
+      }
+    },
+    {
+      "name": "required as a text",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "inputs/1/required": "no"
+      }
+    },
+    {
+      "name": "a pattern",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "params/properties/label/pattern": "(a+)+$"
+      }
+    },
+    {
+      "name": "a reference",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "params/properties/label": {
+          "$ref": "#/x"
+        }
+      }
+    },
+    {
+      "name": "an object as a parameter",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "params/properties/label": {
+          "type": "object"
+        }
+      }
+    },
+    {
+      "name": "a list of lists",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "params/properties/codes/items": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 2
+        }
+      }
+    },
+    {
+      "name": "a list without maxItems",
+      "valid": false,
+      "rule": "schema",
+      "remove": ["params/properties/codes/maxItems"]
+    },
+    {
+      "name": "a list that may have 1001 values",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "params/properties/codes/maxItems": 1001
+      }
+    },
+    {
+      "name": "several types",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "params/properties/count/type": ["integer", "null"]
+      }
+    },
+    {
+      "name": "a minimum for a text",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "params/properties/label/minimum": 1
+      }
+    },
+    {
+      "name": "other parameters allowed",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "params/additionalProperties": true
+      }
+    },
+    {
+      "name": "an unknown field type",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "params/properties/field/x-karta-field/types": ["geometry"]
+      }
+    },
+    {
+      "name": "an output field with capitals",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "output/fields/0/name": "Label"
+      }
+    },
+    {
+      "name": "two outputs",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "output": []
+      }
+    },
+    {
+      "name": "an unknown geometry",
+      "valid": false,
+      "rule": "schema",
+      "set": {
+        "output/geometry": "curve"
+      }
+    },
+    {
+      "name": "two inputs with one name",
+      "valid": false,
+      "rule": 2,
+      "set": {
+        "inputs/1/name": "areas"
+      }
+    },
+    {
+      "name": "two output fields with one name",
+      "valid": false,
+      "rule": 2,
+      "set": {
+        "output/fields/1/name": "label"
+      }
+    },
+    {
+      "name": "the first input is optional",
+      "valid": false,
+      "rule": 3,
+      "set": {
+        "inputs/0/required": false
+      }
+    },
+    {
+      "name": "the first input is a raster",
+      "valid": false,
+      "rule": 3,
+      "set": {
+        "inputs/0": {
+          "name": "areas",
+          "kind": "raster"
+        }
+      }
+    },
+    {
+      "name": "a raster with a geometry",
+      "valid": false,
+      "rule": 4,
+      "set": {
+        "inputs/1/geometry": "polygon"
+      }
+    },
+    {
+      "name": "whenAbsent for a required input",
+      "valid": false,
+      "rule": 4,
+      "set": {
+        "inputs/1/required": true
+      }
+    },
+    {
+      "name": "a required parameter that doesn't exist",
+      "valid": false,
+      "rule": 5,
+      "set": {
+        "params/required": ["label", "colour"]
+      }
+    },
+    {
+      "name": "a field of an unknown input",
+      "valid": false,
+      "rule": 6,
+      "set": {
+        "params/properties/field/x-karta-field/input": "roads"
+      }
+    },
+    {
+      "name": "a field of a raster",
+      "valid": false,
+      "rule": 6,
+      "set": {
+        "params/properties/field/x-karta-field/input": "grid"
+      }
+    },
+    {
+      "name": "the fields of a raster kept",
+      "valid": false,
+      "rule": 6,
+      "set": {
+        "output/keepsFieldsOf": "grid"
+      }
+    },
+    {
+      "name": "a required field of an optional input",
+      "valid": false,
+      "rule": 6,
+      "set": {
+        "inputs/1": {
+          "name": "roads",
+          "kind": "vector",
+          "required": false
+        },
+        "params/required": ["label", "field"],
+        "params/properties/field/x-karta-field/input": "roads"
+      }
+    },
+    {
+      "name": "a default outside the limits",
+      "valid": false,
+      "rule": 7,
+      "set": {
+        "params/properties/count/default": 11
+      }
+    },
+    {
+      "name": "a default outside the choices",
+      "valid": false,
+      "rule": 7,
+      "set": {
+        "params/properties/size/default": "medium"
+      }
+    },
+    {
+      "name": "a choice outside the limits",
+      "valid": false,
+      "rule": 7,
+      "set": {
+        "params/properties/count/enum": [1, 20]
+      }
+    },
+    {
+      "name": "a default list that is too long",
+      "valid": false,
+      "rule": 7,
+      "set": {
+        "params/properties/codes/default": [1, 2, 3, 4]
+      }
+    },
+    {
+      "name": "a parameter with the name of an input",
+      "valid": false,
+      "rule": 8,
+      "set": {
+        "params/properties/grid": {
+          "type": "boolean"
+        }
+      }
+    }
+  ]
+}

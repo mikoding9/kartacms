@@ -346,6 +346,14 @@ export function validateRowRule(
   return errors.length ? { ok: false, errors } : { ok: true, rule: value as RowRule };
 }
 
+/** The fields that a rule reads, some more than once. */
+export function ruleFields(where: RowRule): string[] {
+  if ("all" in where) return where.all.flatMap(ruleFields);
+  if ("any" in where) return where.any.flatMap(ruleFields);
+  if ("not" in where) return ruleFields(where.not);
+  return "attr" in where ? [where.attr] : [];
+}
+
 const SYMBOLS: Record<RowRuleCompare["op"], string> = {
   eq: "is",
   ne: "is not",

@@ -64,6 +64,8 @@ If you do not need your own code, [embed the map](/docs/guides/share-a-map/#put-
 curl "https://maps.example.org/ogc/collections/cafes/items?limit=10&filter=seats>20"
 ```
 
+A layer that is private, but is on a public map, needs no key when you name the map: add `&map=` and the map's slug, for example `&map=city-trees`. Without it, the answer is `404`.
+
 The answer is GeoJSON. The [OGC API page](/docs/reference/ogc-api/) lists what you can ask for.
 
 ## Programs that read PMTiles

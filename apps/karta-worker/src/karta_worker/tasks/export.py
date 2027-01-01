@@ -16,9 +16,10 @@ Flow (M11 contract, section 1):
    whose geometry type is generic is written once per geometry family present,
    then zipped.
 6. The size is checked against ``KARTA_EXPORT_MAX_BYTES``, then the file goes to
-   the export's own storage key, ``exports/<export id>/<filename>`` (rule 7).
-7. One transaction (D-049): the export row gets its size and feature count, and
-   the job completes.
+   the export's own storage key, ``exports/<export id>/<filename>`` (rule 7);
+   a second attempt's to ``exports/<export id>/2-<filename>`` (D-246).
+7. One transaction (D-049): the export row gets its key, size and feature count,
+   and the job completes.
 
 A failed or cancelled export uploads nothing or deletes what it uploaded.
 Messages are plain words, never SQL or connection settings.
@@ -30,8 +31,6 @@ import logging
 import os
 import re
 import shutil
-import tempfile
-import time
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -47,7 +46,8 @@ from psycopg import sql
 from karta_job_types import ExportJob
 from karta_worker import gdal, layer_sql, messages
 from karta_worker.db import Database
-from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
+from karta_worker.job_run import JobRun
+from karta_worker.jobs import safe_error
 from karta_worker.rules import RuleError, RuleLayer, compile_rules
 from karta_worker.storage import Storage
 from karta_worker.tasks.vector_tile_build import unreadable_message
@@ -57,9 +57,6 @@ log = logging.getLogger(__name__)
 
 TASK_NAME = "export"
 EXPORTABLE_SOURCES = ("postgis_table", "upload")
-# Hatchet's timeout is the export timeout; the tools stop a little earlier, so
-# the task can still clean up and record the failure itself.
-CLEANUP_MARGIN_SECONDS = 60
 
 TIMEOUT_ENV = "KARTA_EXPORT_TIMEOUT_SECONDS"
 CONCURRENCY_ENV = "KARTA_EXPORT_CONCURRENCY"
@@ -115,10 +112,6 @@ TOO_SLOW = (
 
 class ExportError(Exception):
     """A failure with a message for people (stored in jobs.error)."""
-
-
-class Stopped(Exception):
-    """The job was cancelled in the app, or the task runner stopped the task."""
 
 
 # --- Settings ------------------------------------------------------------------------
@@ -347,18 +340,6 @@ def check_shapefile_sizes(folder: Path) -> None:
             )
 
 
-def _size(n: int) -> str:
-    """Bytes in plain words: ``512 bytes``, ``3.4 MB``."""
-    if n < 1024:
-        return f"{n} bytes"
-    value = float(n)
-    for unit in ("KB", "MB", "GB"):
-        value /= 1024
-        if value < 1024 or unit == "GB":
-            break
-    return f"{value:.1f} {unit}"
-
-
 # --- The task ------------------------------------------------------------------------
 
 
@@ -392,6 +373,14 @@ FROM karta.layers WHERE id = %s
 SRS_SQL = "SELECT 1 FROM spatial_ref_sys WHERE srid = %s AND upper(auth_name) = 'EPSG'"
 
 
+def export_key(export: Mapping[str, Any], attempt: int) -> str:
+    """Where this attempt's file goes: under the row's own key, or beside it for a later
+    attempt, because an earlier one may still be writing there (D-246)."""
+    key = str(export["storage_key"])
+    folder, _, filename = key.rpartition("/")
+    return key if attempt <= 1 else f"{folder}/{attempt}-{filename}"
+
+
 @dataclass(slots=True)
 class _Part:
     name: str
@@ -399,7 +388,13 @@ class _Part:
     nlt: str | None = None
 
 
-class _Export:
+class _Export(JobRun):
+    name = TASK_NAME
+    error = ExportError
+    fault = NOT_MADE
+    too_slow = TOO_SLOW
+    was_stopped = messages.stopped(messages.NEW_EXPORT)
+
     def __init__(
         self,
         payload: ExportJob,
@@ -407,56 +402,21 @@ class _Export:
         stop: Callable[[], bool],
         run_id: str | None = None,
     ) -> None:
+        super().__init__(
+            payload.job_id,
+            db=deps.db,
+            storage=deps.storage,
+            run_id=run_id,
+            stop=stop,
+            timeout=deps.settings.timeout_seconds,
+            tmp_root=deps.tmp_root,
+        )
         self.payload = payload
         self.deps = deps
-        self.db = deps.db
-        self.job_id = str(payload.job_id)
         self.export_id = str(payload.export_id)
-        self.job = JobRecord(payload.job_id, lambda: deps.db.connect())
-        self.hatchet_stop = stop
-        self.run_id = run_id
-        self.deadline = time.monotonic() + max(
-            30.0, deps.settings.timeout_seconds - CLEANUP_MARGIN_SECONDS
-        )
-        self.key: str | None = None
-        self.uploaded = False
         self.layer_id: str | None = None
 
-    def should_stop(self) -> bool:
-        return self.hatchet_stop() or self.job.cancelled
-
-    def check_stop(self) -> None:
-        if self.should_stop() or not self.job.heartbeat():
-            raise Stopped
-
-    def remaining(self) -> float:
-        left = self.deadline - time.monotonic()
-        if left <= 0:
-            raise ExportError(TOO_SLOW)
-        return left
-
-    def run(self) -> dict[str, Any]:
-        if self.job.start(self.run_id) is None:
-            log.info("job %s is not queued or running; nothing to do", self.job_id)
-            return {"status": "skipped"}
-        tmp = Path(tempfile.mkdtemp(prefix="karta-export-", dir=self.deps.tmp_root))
-        try:
-            return self._run(tmp)
-        except Stopped, JobNotRunning:
-            return self._stopped()
-        except ExportError as e:
-            self._discard()
-            self.job.fail(str(e))
-            raise
-        except Exception as e:
-            log.exception("export %s failed", self.job_id)
-            self._discard()
-            self.job.fail(NOT_MADE)
-            raise ExportError("internal error") from e
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
-
-    def _run(self, tmp: Path) -> dict[str, Any]:
+    def work(self, tmp: Path) -> dict[str, Any]:
         export, layer = self._load()
         fmt = str(export["format"])
         if fmt not in FORMATS:
@@ -484,6 +444,7 @@ class _Export:
                 extra_columns=extra,
                 geometry_alias=geometry_alias,
                 where=conditions,
+                for_spreadsheet=fmt == "csv",
             )
         except layer_sql.LayerSqlError as e:
             raise ExportError(str(e)) from e
@@ -538,15 +499,16 @@ class _Export:
         size = out.stat().st_size
         if size > self.deps.settings.max_bytes:
             raise ExportError(
-                f"The export file is {_size(size)}; the limit is "
-                f"{_size(self.deps.settings.max_bytes)}. Narrow it with an area or filters."
+                f"The export file is {messages.size_text(size)}; the limit is "
+                f"{messages.size_text(self.deps.settings.max_bytes)}. "
+                "Narrow it with an area or filters."
             )
         self.job.progress(WRITTEN, force=True)
         self.check_stop()
 
-        self.key = str(export["storage_key"])
-        self.uploaded = True  # before the call: a partial multipart upload is discarded too
-        self.deps.storage.put_file(self.key, out, FORMATS[fmt].content_type)
+        key = export_key(export, self.job.attempt)
+        self.uploaded.append(key)
+        self.storage.put_file(key, out, FORMATS[fmt].content_type)
         self.check_stop()
 
         result = {
@@ -556,10 +518,8 @@ class _Export:
             "format": fmt,
             "crs": f"EPSG:{srid}",
         }
-        self._complete(size, features, result)
-        log.info(
-            "job %s: exported %s (%d features, %d bytes)", self.job_id, self.key, features, size
-        )
+        self._complete(key, size, features, result)
+        log.info("job %s: exported %s (%d features, %d bytes)", self.job_id, key, features, size)
         return result
 
     # --- Steps ---
@@ -711,7 +671,7 @@ class _Export:
                 env=env,
                 timeout=self.remaining(),
                 on_progress=on_progress,
-                should_stop=lambda: self.should_stop() or not self.job.heartbeat(),
+                should_stop=self.should_stop,
             )
         except gdal.ToolFailed as e:
             stderr = e.result.stderr.lower()
@@ -725,12 +685,8 @@ class _Export:
                 "job %s: ogr2ogr: %s", self.job_id, safe_error(e.result.stderr[-2000:], 2000)
             )
             raise ExportError(NOT_MADE) from e
-        except gdal.ToolTimeout as e:
-            raise ExportError(TOO_SLOW) from e
-        except gdal.ToolCancelled as e:
-            raise Stopped from e
 
-    def _complete(self, size: int, features: int, result: dict[str, Any]) -> None:
+    def _complete(self, key: str, size: int, features: int, result: dict[str, Any]) -> None:
         with self.db.transaction() as conn:
             row = conn.execute(
                 "SELECT id FROM karta.exports WHERE id = %s FOR UPDATE", (self.export_id,)
@@ -738,34 +694,12 @@ class _Export:
             if row is None:
                 raise ExportError("The export was deleted while it was being made.")
             conn.execute(
-                "UPDATE karta.exports SET size_bytes = %s, feature_count = %s WHERE id = %s",
-                (size, features, self.export_id),
+                "UPDATE karta.exports SET storage_key = %s, size_bytes = %s, feature_count = %s "
+                "WHERE id = %s",
+                (key, size, features, self.export_id),
             )
             self.job.complete(conn, result, self.layer_id)
-        self.uploaded = False  # it belongs to the export now
-
-    # --- Endings ---
-
-    def _discard(self) -> None:
-        """Delete the uploaded file of an export that did not complete (best effort)."""
-        if not self.uploaded or self.key is None:
-            return
-        self.uploaded = False
-        try:
-            self.deps.storage.delete(self.key)
-        except Exception:
-            log.exception("job %s: could not delete %s; cleanup removes it", self.job_id, self.key)
-
-    def _stopped(self) -> dict[str, Any]:
-        self._discard()
-        if self.job.cancelled or not self.job.is_running():
-            self.job.cancelled = True
-            log.info("job %s was cancelled; cleaned up", self.job_id)
-            return {"status": "cancelled"}
-        # Hatchet stopped the run (its timeout, or a cancel there) while the row
-        # is still running: record it, so the job does not stay "running".
-        self.job.fail(messages.stopped(messages.NEW_EXPORT))
-        return {"status": "stopped"}
+        self.uploaded.clear()  # it belongs to the export now
 
 
 def run(

@@ -384,6 +384,35 @@ describe("JSON styles", () => {
     ).toEqual([["Size", "class:: Less than 1,500 m", "class:1500: 1,500 m or more"]]);
   });
 
+  it("writes limits that were worked out as the style form does, and keeps their classes", () => {
+    const steps = (...edges: number[]) =>
+      circle(["step", ["to-number", get("n")], "red", ...edges.flatMap((edge) => [edge, "blue"])]);
+    // As the earthquakes' depths have them.
+    expect(summary(derive([steps(8.6099996566772, 10, 35.2560005187988)]))).toEqual([
+      [
+        "n",
+        "class:: Less than 8.61",
+        "class:8.6099996566772: 8.61 to 10",
+        "class:10: 10 to 35.256",
+        "class:35.2560005187988: 35.256 or more",
+      ],
+    ]);
+    // Never two limits that read the same, nor fewer digits than the whole part has.
+    const close = summary(derive([steps(1.00000012345, 1.00000098765, 12345678.901234)]));
+    expect(close?.[0]).toContain("class:1.00000012345: 1 to 1.000001");
+    expect(close?.[0]).toContain("class:12345678.901234: 12345679 or more");
+    // What a person typed stays, and a field with its own decimals decides itself.
+    expect(summary(derive([steps(52.370216, 1234567.5)]))?.[0]).toContain(
+      "class:52.370216: 52.370216 to 1234567.5",
+    );
+    const fields: FieldView[] = [{ name: "n", kind: "number", format: { decimals: 1 } }];
+    expect(summary(derive([steps(8.6499996566772)], { fields }))?.[0]).toContain(
+      "class:: Less than 8.6",
+    );
+    const ramp = ["interpolate", ["linear"], get("n"), 0.1000000014901, "red", 9.6999998, "blue"];
+    expect(summary(derive([circle(ramp)]))).toEqual([["n", "0.1-9.6999998"]]);
+  });
+
   it("reads a gradient, near-vertical classes and wrappers", () => {
     const ramp = (...stops: unknown[]) =>
       circle(["interpolate", ["linear"], ["coalesce", get("n"), 0], ...stops]);

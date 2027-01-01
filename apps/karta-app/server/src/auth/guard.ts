@@ -26,6 +26,11 @@ export interface CurrentUser {
   teams: UserTeam[];
   /** The API key they act through (D-172); undefined for a session. */
   key?: RequestKey | undefined;
+  /**
+   * The password they were given is temporary (D-259): until they choose their
+   * own, `guardApi` and `keyGate` refuse all but what that takes.
+   */
+  mustChangePassword?: boolean | undefined;
 }
 
 /** Turns request headers into the signed-in user, or null. */
@@ -62,6 +67,8 @@ export function sessionResolver(auth: Auth, db: Db): ResolveUser {
         name: schema.users.name,
         role: schema.users.role,
         teams: teamsOfUser,
+        // With the row that is read anyway: no query of its own (D-259).
+        mustChangePassword: schema.users.mustChangePassword,
       })
       .from(schema.users)
       .where(and(eq(schema.users.id, session.user.id), eq(schema.users.status, "active")));
@@ -70,6 +77,20 @@ export function sessionResolver(auth: Auth, db: Db): ResolveUser {
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * The answer to someone whose password is still the temporary one (D-259). They
+ * change it at `POST /api/auth/change-password`, which comes before the guard.
+ */
+export const passwordChangeRequired = () =>
+  errorJson("password_change_required", "Choose your own password before you go on.");
+
+/**
+ * All that a session may ask behind the guard while its password is temporary
+ * (D-259): who they are, which the panel needs to show the page.
+ */
+const beforeOwnPassword = (method: string, path: string) =>
+  (method === "GET" || method === "HEAD") && path === "/api/me";
 
 /** What someone may do with one layer, as the guard asks it (D-171). */
 export type LayerRight = "manages" | "reads" | "none";
@@ -136,6 +157,9 @@ export const keyGate = (
       // One message for unknown, revoked, expired and disabled.
       return c.json(errorJson("invalid_api_key", "The API key is not valid."), 401);
     }
+    // A key of theirs does no more than their session (D-259); here, so the MCP
+    // server is covered too.
+    if (user?.mustChangePassword) return c.json(passwordChangeRequired(), 403);
     const match = requirementFor(c.req.method, c.req.path);
     // As with a session: a path that doesn't exist isn't one that keys may not use (D-220).
     if (user && !match && !isBeforeTheGuard(c.req.path)) return c.json(noSuchRoute("/api"), 404);
@@ -181,7 +205,9 @@ export const requireUser = (resolveUser: ResolveUser) =>
  * `layerRight` says what a non-admin may do with a layer; without it they
  * manage and read none (fail closed). Cross-site requests that change anything
  * are refused: the session cookie is SameSite=Lax, and an Origin other than
- * the app's is rejected here as well.
+ * the app's is rejected here as well. Someone whose password is still the
+ * temporary one gets `password_change_required` for all but `GET /api/me`,
+ * admins too (D-259).
  */
 export const guardApi = (
   publicAppUrl: string,
@@ -202,6 +228,10 @@ export const guardApi = (
       }
     }
     const user = c.var.user;
+    // Before the role is looked at: the first admin is who this is for (D-259).
+    if (user.mustChangePassword && !beforeOwnPassword(c.req.method, c.req.path)) {
+      return c.json(passwordChangeRequired(), 403);
+    }
     if (user.isAdmin) return next();
     const match = requirementFor(c.req.method, c.req.path);
     // What the table doesn't name is closed, and looks to everyone like no route.

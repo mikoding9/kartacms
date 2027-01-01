@@ -23,8 +23,6 @@ from __future__ import annotations
 
 import json
 import logging
-import tempfile
-import time
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -39,7 +37,8 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from karta_job_types import GlyphBuildJob
 from karta_worker import fonts, gdal, messages
 from karta_worker.db import Database
-from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
+from karta_worker.job_run import JobRun
+from karta_worker.jobs import safe_error
 from karta_worker.storage import Storage
 from karta_worker.waiting import WAIT_LIMIT
 
@@ -47,7 +46,6 @@ log = logging.getLogger(__name__)
 
 TASK_NAME = "glyph_build"
 TIMEOUT_SECONDS = 900
-CLEANUP_MARGIN_SECONDS = 30
 UPLOAD_THREADS = 8
 FONT_EXTENSIONS = (".ttf", ".otf")
 PBF_CONTENT_TYPE = "application/x-protobuf"
@@ -108,56 +106,38 @@ def tool_message(stderr: str) -> str:
     return UNUSABLE
 
 
-class GlyphBuild:
+class GlyphBuild(JobRun):
+    name = TASK_NAME
+    error = GlyphError
+    fault = messages.internal_error("The font could not be prepared.")
+    too_slow = (
+        "Preparing the font took too long. Retry the job, or upload a font with fewer characters."
+    )
+    was_cancelled = "Building the glyphs was cancelled."
+    margin_seconds = 30
+
     def __init__(
-        self,
-        payload: GlyphBuildJob,
-        *,
-        db: Database,
-        storage: Storage,
-        bundled: frozenset[str] | None,
-        run_id: str | None,
-        stop: Callable[[], bool] | None,
-        timeout: float,
+        self, payload: GlyphBuildJob, *, bundled: frozenset[str] | None, **run: Any
     ) -> None:
+        super().__init__(payload.job_id, **run)
         self.font_id = str(payload.font_id)
-        self.job_id = str(payload.job_id)
-        self.db = db
-        self.storage = storage
         self.bundled = bundled
-        self.run_id = run_id
-        self.stop = stop or (lambda: False)
-        self.job = JobRecord(payload.job_id, lambda: db.connect())
-        self.deadline = time.monotonic() + timeout
-        self.uploaded: list[str] = []
 
-    def should_stop(self) -> bool:
-        return self.stop() or not self.job.heartbeat()
+    def release(self, conn: psycopg.Connection, message: str) -> None:
+        # A font that is already ready keeps its earlier build.
+        conn.execute(
+            "UPDATE karta.fonts SET status = 'failed', error = %s, updated_at = now() "
+            "WHERE id = %s AND status <> 'ready'",
+            (safe_error(message), self.font_id),
+        )
 
-    def run(self) -> dict[str, Any]:
-        if self.job.start(self.run_id) is None:
-            log.info("job %s is not queued or running; nothing to do", self.job_id)
-            return {"status": "skipped"}
+    def work(self, tmp: Path) -> dict[str, Any]:
         try:
-            with tempfile.TemporaryDirectory(prefix="karta-glyphs-") as tmp:
-                return self._run(Path(tmp))
-        except JobNotRunning, gdal.ToolCancelled:
-            return self._stopped()
-        except (GlyphError, fonts.FontError) as e:
-            self._failed(str(e))
+            return self._build_font(tmp)
+        except fonts.FontError as e:
             raise GlyphError(str(e)) from e
-        except gdal.ToolTimeout as e:
-            self._failed(
-                "Preparing the font took too long. Retry the job, or upload a font with fewer "
-                "characters."
-            )
-            raise GlyphError("timeout") from e
-        except Exception as e:
-            log.exception("glyph_build %s failed", self.job_id)
-            self._failed(messages.internal_error("The font could not be prepared."))
-            raise GlyphError("internal error") from e
 
-    def _run(self, tmp: Path) -> dict[str, Any]:
+    def _build_font(self, tmp: Path) -> dict[str, Any]:
         font_dir, out_dir = tmp / "font", tmp / "out"
         font_dir.mkdir()
         out_dir.mkdir()
@@ -189,8 +169,7 @@ class GlyphBuild:
 
         prefix = build_prefix(self.font_id)
         self._upload(prefix, files)
-        if self.should_stop():
-            raise gdal.ToolCancelled("upload")
+        self.check_stop()
 
         result = {"name": name, "ranges": len(files)}
         try:
@@ -215,12 +194,12 @@ class GlyphBuild:
         return result
 
     def _build(self, args: list[str]) -> None:
-        remaining = self.deadline - time.monotonic() - CLEANUP_MARGIN_SECONDS
-        if remaining <= 0:
-            raise gdal.ToolTimeout("build_pbf_glyphs", 0)
         try:
             gdal.run_tool(
-                args, env=gdal.tool_environment(), timeout=remaining, should_stop=self.should_stop
+                args,
+                env=gdal.tool_environment(),
+                timeout=self.remaining(),
+                should_stop=self.should_stop,
             )
         except gdal.ToolFailed as e:
             log.warning("job %s: build_pbf_glyphs: %s", self.job_id, e.result.stderr[-2000:])
@@ -238,42 +217,6 @@ class GlyphBuild:
                 if done % 32 == 0:
                     self.job.progress(0.5 + 0.45 * done / len(files))
 
-    def _delete_uploaded(self) -> None:
-        keys, self.uploaded = self.uploaded, []
-        for key in keys:
-            try:
-                self.storage.delete(key)
-            except Exception:
-                log.exception("job %s: could not delete %s", self.job_id, key)
-
-    def _mark_font_failed(self, message: str) -> None:
-        # A font that is already ready keeps its earlier build.
-        try:
-            with self.db.connect() as conn:
-                conn.execute(
-                    "UPDATE karta.fonts SET status = 'failed', error = %s, updated_at = now() "
-                    "WHERE id = %s AND status <> 'ready'",
-                    (safe_error(message), self.font_id),
-                )
-        except Exception:
-            log.exception("job %s: could not mark font %s failed", self.job_id, self.font_id)
-
-    def _failed(self, message: str) -> None:
-        self._delete_uploaded()
-        self.job.fail(message)
-        self._mark_font_failed(message)
-
-    def _stopped(self) -> dict[str, Any]:
-        self._delete_uploaded()
-        if self.job.cancelled or not self.job.is_running():
-            self._mark_font_failed("Building the glyphs was cancelled.")
-            log.info("job %s was cancelled", self.job_id)
-            return {"status": "cancelled"}
-        message = messages.stopped()
-        self.job.fail(message)
-        self._mark_font_failed(message)
-        return {"status": "stopped"}
-
 
 def run(
     payload: GlyphBuildJob,
@@ -282,7 +225,7 @@ def run(
     storage: Storage | None = None,
     bundled: frozenset[str] | None = None,
     run_id: str | None = None,
-    stop: Callable[[], bool] | None = None,
+    stop: Callable[[], bool] = lambda: False,
     timeout: float = TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
     return GlyphBuild(

@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { CurrentUser } from "../auth/guard.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
-import { createStatsService } from "../stats/service.js";
+import { storageUse } from "../stats/storage.js";
 import { addUploadLayer, givePermission, TEST_APP_URL, testApi } from "../testing/api.js";
 import { expectDocumented } from "../testing/openapi.js";
 import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
@@ -802,9 +802,13 @@ describe.skipIf(!adminUrl)("attachments (integration)", () => {
       const sum = await send(`/layers/${layer.id}/attachments/summary`);
       expectDocumented("getAttachmentSummary", 200, sum.body);
       expect(sum.body).toEqual({ count: 1, bytes: 120 });
-      const before = (await createStatsService(db).admin()).storageBytes;
+      const stored = async () => {
+        const { objects } = await storageUse(db);
+        return objects.attachments + objects.attachment_versions;
+      };
+      const before = await stored();
       await add("2");
-      expect((await createStatsService(db).admin()).storageBytes - before).toBe(120);
+      expect((await stored()) - before).toBe(120);
     });
   });
 

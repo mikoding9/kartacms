@@ -28,7 +28,7 @@ import {
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useReorder } from "../ui/useReorder.ts";
-import { roomLeft, roomProblem, StorageLine, useStorage } from "../uploads/storage.tsx";
+import { hasLimit, roomProblem, StorageLine, useStorage } from "../uploads/storage.tsx";
 import {
   ACCEPT,
   type AttachmentSettings,
@@ -88,7 +88,7 @@ export function FilesEditor({
   const sending = useSending(queue, target);
   const known = new Set(sending.map((item) => item.attachmentId));
   const { data, error, key, mutate: reload } = useAttachments(layerId, target, true, known);
-  const { storage, reload: reloadStorage } = useStorage();
+  const { storage, admin, reload: reloadStorage, fresh: freshStorage } = useStorage();
   const { openPhoto } = useOpenAttachment(key, data);
   const [changed, setChanged] = useState<DataChange | null>(null);
   const [over, setOver] = useState(false);
@@ -152,12 +152,14 @@ export function FilesEditor({
     if (target) changeLists(mutate, layerId, target, how, revalidate);
   };
 
-  function add(files: readonly File[]) {
+  async function add(files: readonly File[]) {
+    // Asked again first: a page left open must not judge by an old number.
+    const now = await freshStorage();
     let places = settings ? settings.perFeature - taken : Infinity;
     // Those of all features that wait for their turn, and don't count yet.
-    let bytes = roomLeft(storage);
+    let pending = 0;
     for (const item of queue.items()) {
-      if (item.attachmentId === null && item.status !== "failed") bytes -= item.file.size;
+      if (item.attachmentId === null && item.status !== "failed") pending += item.file.size;
     }
     queue.add(
       target,
@@ -165,14 +167,10 @@ export function FilesEditor({
         const problem = attachmentProblem(file, settings);
         if (problem !== null) return { file, problem };
         if (settings && places <= 0) return { file, problem: tooManyText(settings.perFeature) };
-        const tooMuch = roomProblem(file, Math.max(bytes, 0));
-        if (tooMuch !== null) {
-          // Perhaps they made room elsewhere: adding it again then works.
-          reloadStorage();
-          return { file, problem: tooMuch };
-        }
+        const tooMuch = roomProblem(file, now, { pending, admin });
+        if (tooMuch !== null) return { file, problem: tooMuch };
         places -= 1;
-        bytes -= file.size;
+        pending += file.size;
         return { file, problem: null };
       }),
     );
@@ -321,7 +319,7 @@ export function FilesEditor({
         if (!hasFiles(event)) return;
         event.preventDefault();
         setOver(false);
-        add([...event.dataTransfer.files]);
+        void add([...event.dataTransfer.files]);
       }}
       className="mt-4 space-y-3 border-t border-neutral-200 pt-4"
     >
@@ -510,7 +508,7 @@ export function FilesEditor({
             const files = [...(event.target.files ?? [])];
             // So that the same file can be chosen again.
             event.target.value = "";
-            if (files.length > 0) add(files);
+            if (files.length > 0) void add(files);
           }}
         />
         <div className="flex flex-wrap items-center gap-2">
@@ -548,8 +546,7 @@ export function FilesEditor({
         <Collapsible summary={`Deleted (${deleted.length})`} triggerClassName="text-sm">
           <p className="mb-2 text-xs text-neutral-600">
             Kept for 30 days after they were deleted.
-            {roomLeft(storage) !== Infinity &&
-              " Those you added count for your storage until then."}
+            {hasLimit(storage) && " Those you added count for your storage until then."}
           </p>
           <ul
             aria-label="Deleted photos and files"

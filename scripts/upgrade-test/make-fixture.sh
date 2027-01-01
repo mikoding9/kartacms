@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Makes the upgrade test's fixture again: a database as kartaCMS 0.6.0 leaves it, the
-# first version the demo opened to visitors with (M46).
+# Makes the upgrade test's fixture again: a database as kartaCMS 0.13.0 leaves it, the
+# oldest version that can be upgraded to this one (D-270).
 #
 #   scripts/upgrade-test/make-fixture.sh            everything: up, fill, dump, down
 #   scripts/upgrade-test/make-fixture.sh up|fill|dump|down   one step, to look around
 #
-# Nothing in the fixture is written by hand. The script checks out the tag v0.6.0 beside
+# Nothing in the fixture is written by hand. The script checks out the tag v0.13.0 beside
 # this checkout, and runs that code: its Compose files for PostgreSQL, RustFS, Hatchet
 # Lite and its worker (the dev image, built from the tag), its migrations and seed, and
-# its karta-app from source on this machine. fill-0.6.0.py then makes content of every
-# kind through 0.6.0's API, and pg_dump writes fixture/0.6.0.sql.gz, with the roles (no
-# passwords) in fixture/0.6.0-roles.sql and what the test must know in fixture/0.6.0.json.
+# its karta-app from source on this machine. fill.py then makes content of every
+# kind through 0.13.0's API, and pg_dump writes fixture/0.13.0.sql.gz, with the roles (no
+# passwords) in fixture/0.13.0-roles.sql and what the test must know in fixture/0.13.0.json.
 #
-# The secrets in fixture/0.6.0.env are throwaway ones for this stack, and public: the
-# upgraded server needs the same ones to read what 0.6.0 encrypted or hashed with them.
+# The secrets in fixture/0.13.0.env are throwaway ones for this stack, and public: the
+# upgraded server needs the same ones to read what 0.13.0 encrypted or hashed with them.
 #
 # Needs docker, git, pnpm and Node as .node-version says, and python3. The stack has its
 # own Compose project (karta-upgrade-fixture) and ports from 55430, so it runs beside a
@@ -24,7 +24,8 @@ cd "$(dirname "$0")/../.."
 
 ROOT="$PWD"
 HERE="$ROOT/scripts/upgrade-test"
-TAG=v0.6.0
+TAG=v0.13.0
+FROM="${TAG#v}"
 PROJECT=karta-upgrade-fixture
 SRC="${UPGRADE_FIXTURE_DIR:-${TMPDIR:-/tmp}/karta-upgrade-fixture}"
 APP_PORT=55430
@@ -35,7 +36,7 @@ STORAGE_PORT=55490
 APP_URL="http://localhost:$APP_PORT"
 # The tag's dev worker image is built under a name of its own, so that it replaces
 # nobody's. UPGRADE_FIXTURE_WORKER_IMAGE names one that exists instead, where a build is
-# not possible; it must be a dev image with 0.6.0's dependencies (its source is mounted).
+# not possible; it must be a dev image with 0.13.0's dependencies (its source is mounted).
 BUILT_IMAGE="kartacms/karta-worker:upgrade-fixture-${TAG#v}"
 WORKER_IMAGE="${UPGRADE_FIXTURE_WORKER_IMAGE:-$BUILT_IMAGE}"
 
@@ -55,7 +56,7 @@ up() {
   printf 'services:\n  karta-worker-dev:\n    image: %s\n' "$WORKER_IMAGE" > .upgrade-fixture/compose.yaml
   set -a
   # shellcheck disable=SC1091
-  . "$HERE/fixture/0.6.0.env"
+  . "$HERE/fixture/$FROM.env"
   set +a
   python3 -I scripts/ci-env.py \
     COMPOSE_PROJECT_NAME="$PROJECT" \
@@ -123,12 +124,12 @@ fill() {
   (
     set -a
     # shellcheck disable=SC1091
-    . "$HERE/fixture/0.6.0.env"
+    . "$HERE/fixture/$FROM.env"
     set +a
-    python3 -I "$HERE/fill-0.6.0.py" main "$APP_URL" "$SRC" "$SRC/.upgrade-fixture/manifest.json"
+    python3 -I "$HERE/fill.py" main "$APP_URL" "$SRC" "$SRC/.upgrade-fixture/manifest.json"
     # Without a worker, a job stays queued: one is cancelled, one still waits in the dump.
     compose stop karta-worker-dev
-    python3 -I "$HERE/fill-0.6.0.py" last "$APP_URL" "$SRC" "$SRC/.upgrade-fixture/manifest.json"
+    python3 -I "$HERE/fill.py" last "$APP_URL" "$SRC" "$SRC/.upgrade-fixture/manifest.json"
   )
 }
 
@@ -143,15 +144,15 @@ dump() {
   # Nothing writes while the dump is taken.
   stop_app
   compose stop karta-worker-dev
-  # The roles as 0.6.0's setup made them, without passwords and without the superuser.
+  # The roles as 0.13.0's setup made them, without passwords and without the superuser.
   pg pg_dumpall -U postgres --roles-only --no-role-passwords |
-    grep -Ev '^(CREATE|ALTER) ROLE (postgres|hatchet)\b|^--|^\\(un)?restrict |^$' > "$HERE/fixture/0.6.0-roles.sql"
+    grep -Ev '^(CREATE|ALTER) ROLE (postgres|hatchet)\b|^--|^\\(un)?restrict |^$' > "$HERE/fixture/$FROM-roles.sql"
   # --create: the database's own grants and settings come along.
   pg pg_dump -U postgres --create --quote-all-identifiers karta |
-    grep -Ev '^\\(un)?restrict ' | gzip -9 -n > "$HERE/fixture/0.6.0.sql.gz"
-  # What the test compares with: the rows of every table, as 0.6.0 left them.
+    grep -Ev '^\\(un)?restrict ' | gzip -9 -n > "$HERE/fixture/$FROM.sql.gz"
+  # What the test compares with: the rows of every table, as 0.13.0 left them.
   pg psql -X -At -v ON_ERROR_STOP=1 -U postgres -d karta < "$HERE/facts.sql" > "$SRC/.upgrade-fixture/facts.json"
-  python3 -I - "$SRC/.upgrade-fixture/manifest.json" "$SRC/.upgrade-fixture/facts.json" "$HERE/fixture/0.6.0.json" <<'PY'
+  python3 -I - "$SRC/.upgrade-fixture/manifest.json" "$SRC/.upgrade-fixture/facts.json" "$HERE/fixture/$FROM.json" <<'PY'
 import json, sys
 manifest = json.load(open(sys.argv[1], encoding="utf-8"))
 manifest["rows"] = json.load(open(sys.argv[2], encoding="utf-8"))["rows"]

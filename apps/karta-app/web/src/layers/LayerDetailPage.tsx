@@ -47,6 +47,8 @@ import { PermissionsTab } from "../permissions/PermissionsTab.tsx";
 import { useRowRulesConfirm } from "../permissions/RowRulesDialog.tsx";
 import { RasterFileSection, RasterProcessingSection } from "../raster/RasterSections.tsx";
 import { isDataRaster, isUploadedRaster, KIND_LABEL, rasterKind } from "../raster/raster.ts";
+import { MadeFromSection } from "../recipes/MadeFromSection.tsx";
+import { MadeLayersNotice, MadeLayersSection } from "../recipes/MadeLayersSection.tsx";
 import { StylesTab } from "../styles/StylesTab.tsx";
 import { DataSourceSection, isReplaceable } from "./DataSourceSection.tsx";
 import { DataTab } from "./DataTab.tsx";
@@ -91,6 +93,7 @@ import {
 import { KeywordsField, sameKeywords } from "../ui/KeywordsField.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
+import { keptFor, useStorage } from "../uploads/storage.tsx";
 import { UploadDeleteError } from "../uploads/uploadInUse.tsx";
 import { inUseText, KEY_REPEATS, type KeyCheck, layerMessage, layerRefusal } from "./messages.ts";
 import {
@@ -249,7 +252,7 @@ function readOnlyText(layer: Layer, user: CurrentUser): string {
       ? "You're not in a team yet, so you can't change this layer."
       : "None of your teams manages this layer, so you can't change it."
     : "Only admins and the publishers of a team that manages this layer can change it.";
-  return layer.canEdit === true ? `${why} You can edit its features under Data.` : why;
+  return layer.canEdit ? `${why} You can edit its features under Data.` : why;
 }
 
 const TAB_LABEL: Record<LayerTab, string> = {
@@ -369,12 +372,14 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
           <VisibilitySection layer={layer} />
         </div>
         <div className="space-y-6">
+          {layer.hasRecipe && <MadeFromSection key={`made-from-${layer.id}`} layer={layer} />}
           {canManage && isReplaceable(layer) && (
             <DataSourceSection key={`data-source-${layer.id}`} layer={layer} />
           )}
-          {canManage && isSchedulable(layer) && (
+          {canManage && isSchedulable(layer) && !layer.hasRecipe && (
             <ScheduleSection key={`schedule-${layer.id}`} layer={layer} />
           )}
+          {hasFeatures(layer) && <MadeLayersSection key={`made-${layer.id}`} layer={layer} />}
           {remote ? (
             <>
               <RemoteSourceSection layer={layer} canAdminister={canAdminister} />
@@ -427,16 +432,17 @@ function LayerHeader({
   const kind = rasterKind(layer);
   // Maps take vector, remote and raster layers (D-095, D-105).
   const mappable = layer.kind === "vector" || remote || raster;
-  const exportable = layerExportable(layer, canManage);
+  const exportable = layerExportable(layer);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<unknown>(null);
-  // An upload layer's file can go with it (D-156), unless another layer uses it.
-  // The ticked file's id, not a yes or no: when the layer's data is replaced
-  // meanwhile, the tick doesn't carry over to a file the user never agreed to delete.
-  const [tickedUpload, setTickedUpload] = useState<string | null>(null);
+  // An upload layer's file goes with it (D-258), unless another layer uses it or the
+  // person keeps it. The kept file's id, not a yes or no: when the layer's data is
+  // replaced meanwhile, the dialog names the new file and asks about that one.
+  const [keptUpload, setKeptUpload] = useState<string | null>(null);
   const file = useLayerUpload(layer, confirmDelete);
-  const ticked = file.upload !== undefined && tickedUpload === file.upload.id;
+  const { storage } = useStorage(confirmDelete);
+  const ticked = file.upload !== undefined && keptUpload !== file.upload.id;
   const fileToDelete = ticked && file.others.length === 0 ? file.upload : undefined;
   const [creatingMap, setCreatingMap] = useState(false);
   // Publishing again removes row rules (D-086); a published layer has none, but ask if it does.
@@ -585,9 +591,24 @@ function LayerHeader({
     }
   }
 
-  const fileText = fileToDelete
-    ? "The uploaded file is deleted too."
-    : "The uploaded file stays in Files › Uploads.";
+  const fileText = file.loading
+    ? ""
+    : fileToDelete
+      ? "The uploaded file is deleted too."
+      : file.others.length > 0
+        ? "The uploaded file stays: another layer uses it."
+        : keptFor(storage)
+          ? `The uploaded file stays in Files › Uploads for ${keptFor(storage)}.`
+          : "The uploaded file stays in Files › Uploads.";
+  // Last in its paragraph, and its room is held while the file is looked up: the dialog
+  // must not grow under the pointer when the answer comes.
+  const fileNote = file.loading ? (
+    <span className="invisible" aria-hidden>
+      The uploaded file is deleted too.
+    </span>
+  ) : (
+    fileText
+  );
 
   return (
     <>
@@ -621,7 +642,7 @@ function LayerHeader({
                   icon: <LuTrash2 className="size-4" aria-hidden />,
                   onSelect: () => {
                     setDeleteError(null);
-                    setTickedUpload(null);
+                    setKeptUpload(null);
                     setConfirmDelete(true);
                     if (layer.sourceType === "upload") void reloadLayer();
                   },
@@ -639,7 +660,8 @@ function LayerHeader({
                   New map with this layer
                 </Button>
               )}
-              {remote || raster ? null : published ? (
+              {/* Refresh is for data changed outside: a recipe's layer has none (D-253). */}
+              {remote || raster || (layer.hasRecipe && !published) ? null : published ? (
                 <Tooltip label="Builds the published file again from the data.">
                   <Button
                     onClick={() => void rebuild()}
@@ -681,6 +703,7 @@ function LayerHeader({
       {canManage &&
         !remote &&
         !raster &&
+        !layer.hasRecipe &&
         (published ? (
           <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-neutral-500">
             Edits made outside {APP_NAME}, and columns added to the table, show after a rebuild.
@@ -700,6 +723,9 @@ function LayerHeader({
         confirmLabel="Delete layer"
         tone="danger"
         busy={deleting}
+        // Until the file is known, the dialog can't say whether it goes.
+        confirmDisabled={file.loading}
+        focusCancel
         onConfirm={remove}
       >
         {remote ? (
@@ -709,8 +735,8 @@ function LayerHeader({
           </p>
         ) : raster ? (
           <p>
-            The layer, its styles and its tiles are removed from {APP_NAME}. {fileText} This cannot
-            be undone.
+            The layer, its styles and its tiles are removed from {APP_NAME}. This cannot be undone.{" "}
+            {fileNote}
           </p>
         ) : layer.sourceType === "upload" && layer.uploadId === null ? (
           <p>
@@ -722,7 +748,7 @@ function LayerHeader({
           <p>
             The layer, its styles and its settings are removed from {APP_NAME}, and the data table{" "}
             <span className="font-mono">{sourceName(layer)}</span> loaded from the uploaded file is
-            dropped too. {fileText} This cannot be undone.
+            dropped too. This cannot be undone. {fileNote}
           </p>
         ) : (
           <p>
@@ -735,12 +761,14 @@ function LayerHeader({
           failed={mapsError !== undefined}
           canAdminister={canAdminister}
         />
+        {hasFeatures(layer) && <MadeLayersNotice layerId={layer.id} />}
         {layer.sourceType === "upload" && (
           <DeleteUploadOption
             file={file}
             checked={ticked}
-            onCheckedChange={(next) => setTickedUpload(next ? (file.upload?.id ?? null) : null)}
+            onCheckedChange={(next) => setKeptUpload(next ? null : (file.upload?.id ?? null))}
             disabled={deleting}
+            storage={storage}
           />
         )}
         {deleteError !== null && (
@@ -882,7 +910,7 @@ function DetailsSection({ layer, canManage }: { layer: Layer; canManage: boolean
     licence: layer.licence ?? "",
     contact: layer.contact ?? "",
   });
-  const [keywords, setKeywords] = useState<string[]>(layer.keywords ?? []);
+  const [keywords, setKeywords] = useState<string[]>(layer.keywords);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [titleError, setTitleError] = useState<string | undefined>();
@@ -895,7 +923,7 @@ function DetailsSection({ layer, canManage }: { layer: Layer; canManage: boolean
     changes.attribution = optional(form.attribution);
   if (optional(form.licence) !== layer.licence) changes.licence = optional(form.licence);
   if (optional(form.contact) !== (layer.contact ?? null)) changes.contact = optional(form.contact);
-  if (!sameKeywords(keywords, layer.keywords ?? [])) changes.keywords = keywords;
+  if (!sameKeywords(keywords, layer.keywords)) changes.keywords = keywords;
   const dirty = Object.keys(changes).length > 0;
   const guard = useUnsavedChangesGuard(
     dirty && !busy,
@@ -929,7 +957,7 @@ function DetailsSection({ layer, canManage }: { layer: Layer; canManage: boolean
         licence: updated.licence ?? "",
         contact: updated.contact ?? "",
       });
-      setKeywords(updated.keywords ?? []);
+      setKeywords(updated.keywords);
       toast.success("Saved.");
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "invalid_title") {
@@ -1195,7 +1223,7 @@ function SourceSection({ layer }: { layer: Layer }) {
       <dl className="divide-y divide-neutral-100 text-sm">
         {layer.sourceType === "upload" && (
           <Row label="Source">
-            <UploadedFrom uploadId={layer.uploadId} />
+            {layer.hasRecipe ? "Other layers" : <UploadedFrom uploadId={layer.uploadId} />}
           </Row>
         )}
         {layer.canDownloadOriginal && (

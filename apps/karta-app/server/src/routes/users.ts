@@ -165,6 +165,7 @@ export function userRoutes(users: UserService, personData?: PersonDataService): 
 function meJson({ isAdmin: _, key, ...user }: CurrentUser, listsAll: boolean) {
   return {
     ...user,
+    mustChangePassword: user.mustChangePassword === true,
     abilities: abilitiesOf(user.role),
     listsAll,
     key: key
@@ -358,6 +359,10 @@ export const MeSchema = named(
         "The catalogue lists everything public, whatever `listed` says of a map or layer (D-208).",
     }),
     teams: TeamsField,
+    mustChangePassword: z.boolean().meta({
+      description:
+        'The password they were given is temporary (D-259). Until they choose their own, every other route answers 403 `password_change_required`, to their API keys too. They choose it in the panel, or with `POST /api/auth/change-password` and the body `{currentPassword, newPassword}`; the same password again answers 400 `{code: "PASSWORD_UNCHANGED"}`.',
+    }),
     key: z
       .strictObject({
         name: z.string(),
@@ -563,7 +568,7 @@ export const userDocs: RouteDoc[] = [
     tag: "Account",
     summary: "How much you store",
     description:
-      "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count.",
+      "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count. `installation` is there only where the whole installation has a limit (D-263). A personal API key may read it, and gets the figures of the person it belongs to (D-264).",
     auth: "user",
     stability: "stable",
     responses: {
@@ -571,10 +576,31 @@ export const userDocs: RouteDoc[] = [
         description: "What is used, and the limit.",
         schema: z.strictObject({
           used: z.number().int().meta({ description: "Bytes." }),
+          unused: z.number().int().meta({
+            description:
+              "Bytes of `used` that are uploaded files no layer uses (D-258): `GET /api/uploads?unused=true` lists such files, and deleting them makes room. An earlier file of a layer whose data was replaced is not one of them.",
+          }),
+          unusedDays: z.number().int().nullable().meta({
+            description:
+              "After how many days a file that no layer uses is deleted (`KARTA_UNUSED_UPLOAD_DAYS`). `null`: such files are kept.",
+          }),
           limit: z.number().int().nullable().meta({
             description:
               "Bytes. `null`: there is no limit, as for every admin. Set with `KARTA_USER_STORAGE_MAX_BYTES`.",
           }),
+          installation: z
+            .strictObject({
+              used: z.number().int().meta({
+                description:
+                  "Bytes that everyone's files take together, counted as `used` above is, with the files of admins and of people who were deleted.",
+              }),
+              limit: z.number().int().meta({ description: "Bytes." }),
+            })
+            .optional()
+            .meta({
+              description:
+                "What the whole installation stores and may store (D-263, `KARTA_STORAGE_MAX_BYTES`). It holds for everyone, admins too, beside `limit`: a file must fit in both. **Left out, not `null`, where the installation has no limit:** read a missing `installation` as no limit for the installation. So an installation without the setting answers as it did before the field came.",
+            }),
         }),
       },
     },
@@ -618,6 +644,11 @@ export const userDocs: RouteDoc[] = [
     responses: { 204: { description: "The password is set." } },
     errors: [
       invalidLink,
+      {
+        status: 400,
+        code: "password_unchanged",
+        when: "The user's password is temporary (D-259), and this is the same one. The link can still be used.",
+      },
       {
         status: 429,
         code: "rate_limited",

@@ -1,0 +1,157 @@
+---
+/*
+ * The video about Karta. Until someone presses play, only its still picture is loaded.
+ * The site's host sends a file only as a whole, and Safari asks for a video in parts: so the
+ * script fetches all of it first, and plays it from memory. Without JavaScript, it's a link.
+ */
+import { Image } from "astro:assets";
+import poster from "../assets/video/poster.webp";
+import video from "../assets/video/karta-in-45-seconds.mp4?url";
+---
+
+<figure class="video" data-video>
+  <div class="frame">
+    <a href={video} aria-label="Play the video: from a file to a shared map, 45 seconds, with music">
+      <Image
+        src={poster}
+        alt=""
+        widths={[640, 1080, 1600, 1920]}
+        sizes="(min-width: 1240px) 1160px, 94vw"
+      />
+      <span class="play">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z" fill="currentColor"></path></svg>
+        <span data-label>Play the video<span class="length"> (45 seconds)</span></span>
+      </span>
+    </a>
+  </div>
+  <figcaption>
+    <p>From a file to a shared map, in Karta 0.10.3. 45 seconds, with music, no speech.</p>
+    <details>
+      <summary>What the video shows</summary>
+      <p>
+        First, four maps made with Karta: the Moon, houses in Amsterdam, the world's population and
+        tropical storms. Then one is made in the browser. A file of earthquakes is uploaded. Its
+        points get a colour by depth and a size by magnitude. In the map editor, the map becomes a
+        globe with a number and a chart beside it. It is made public, and the link is copied. At
+        the end, the map is open on a phone.
+      </p>
+      <p>
+        Data: Moon: NASA/GSFC, Intuitive Machines, Arizona State University, USGS, IAU. Houses: ©
+        3DBAG by tudelft3d and 3DGI, simplified. People: GHS-POP R2023A, European Commission JRC,
+        CC BY 4.0; Natural Earth. Storms: NOAA NCEI, IBTrACS v04r01. Earthquakes: U.S. Geological
+        Survey. Basemaps: OpenFreeMap © OpenMapTiles, data from OpenStreetMap.
+      </p>
+    </details>
+  </figcaption>
+</figure>
+
+<script>
+  for (const figure of document.querySelectorAll<HTMLElement>("[data-video]")) {
+    const link = figure.querySelector("a");
+    const label = figure.querySelector("[data-label]");
+    if (!link || !label) continue;
+    let loading = false;
+    link.addEventListener("click", async (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      if (loading) return;
+      loading = true;
+      label.textContent = "Loading…";
+      const video = document.createElement("video");
+      video.controls = true;
+      video.playsInline = true;
+      // Asked for within the click, so that Safari lets it play with sound later.
+      video.load();
+      try {
+        const answer = await fetch(link.href);
+        if (!answer.ok) throw new Error(String(answer.status));
+        video.src = URL.createObjectURL(new Blob([await answer.blob()], { type: "video/mp4" }));
+      } catch {
+        loading = false;
+        label.textContent = "It didn't load. Try again";
+        return;
+      }
+      video.setAttribute("aria-label", "From a file to a shared map");
+      link.replaceWith(video);
+      video.focus();
+      // If the browser refuses, the visitor has the video's own button.
+      video.play().catch(() => {});
+    });
+  }
+</script>
+
+<style>
+  .video {
+    margin: clamp(56px, 8vw, 96px) 0 0;
+  }
+  .frame {
+    padding: 10px;
+    border: 5px solid var(--karta-soil);
+    background: var(--karta-paper);
+    box-shadow: 0 14px 28px -14px rgb(43 31 23 / 0.45);
+  }
+  @media screen {
+    :global([data-theme="dark"]) .frame {
+      border-color: #6b4a34;
+      background: #e3d8c6;
+    }
+  }
+  a {
+    position: relative;
+    display: block;
+  }
+  .frame :global(:is(img, video)) {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    background: #232a18;
+  }
+  .play {
+    position: absolute;
+    inset: auto auto clamp(12px, 3vw, 32px) clamp(12px, 3vw, 32px);
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    padding: 8px 22px 8px 16px;
+    border-radius: var(--karta-radius-small);
+    background: #a6b276;
+    color: var(--karta-ink);
+    font-weight: 500;
+  }
+  a:hover .play {
+    background: #bac591;
+  }
+  .play svg {
+    width: 22px;
+    height: 22px;
+  }
+  @media (max-width: 40rem) {
+    .play {
+      min-height: 44px;
+      padding: 6px 14px 6px 10px;
+      font-size: 14px;
+    }
+    .length {
+      display: none;
+    }
+  }
+  figcaption {
+    margin-top: 12px;
+    color: var(--karta-color-text-secondary);
+    font-size: 14px;
+  }
+  details {
+    max-width: 720px;
+    margin-top: 6px;
+  }
+  summary {
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  details p {
+    margin-top: 8px;
+  }
+</style>

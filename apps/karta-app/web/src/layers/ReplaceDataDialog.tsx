@@ -31,7 +31,7 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, Checkbox, ProgressBar, Spinner, TextField } from "../ui/index.tsx";
 import { CsvOptions, parseSrid, SRID_INVALID } from "../uploads/CsvOptions.tsx";
-import { roomLeft, roomProblem, StorageLine, useStorage } from "../uploads/storage.tsx";
+import { roomProblem, StorageLine, useStorage } from "../uploads/storage.tsx";
 import {
   checkFile,
   extensionOf,
@@ -72,11 +72,7 @@ type Phase =
 
 /** The extensions a layer of this kind takes; a .zip is allowed for both (its kind is sent). */
 export function replaceExtensions(settings: UploadSettings, kind: Layer["kind"]): string[] {
-  const own =
-    kind === "raster"
-      ? (settings.rasterExtensions ?? [])
-      : (settings.vectorExtensions ??
-        settings.extensions.filter((ext) => !(settings.rasterExtensions ?? []).includes(ext)));
+  const own = kind === "raster" ? settings.rasterExtensions : settings.vectorExtensions;
   return [...new Set([...own, ".zip"])];
 }
 
@@ -109,7 +105,7 @@ export function ReplaceDataDialog({
   const canAdminister = can(useCurrentUser(), "administer");
   const team = canAdminister ? undefined : layer.managedBy[0];
   const settings = useSWR<UploadSettings, ApiError>(open ? SETTINGS_KEY : null);
-  const { storage, reload: reloadStorage } = useStorage(open);
+  const { storage, admin, reload: reloadStorage, fresh: freshStorage } = useStorage(open);
   const [state, setState] = useState<Phase>({ phase: "form" });
   const [file, setFile] = useState<File | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -170,17 +166,20 @@ export function ReplaceDataDialog({
   const allowed = settings.data ? replaceExtensions(settings.data, layer.kind) : [];
   const vector = layer.kind === "vector";
 
-  function choose(picked: File | undefined) {
+  async function choose(picked: File | undefined) {
     if (!picked || !settings.data) return;
+    const upload = settings.data;
     setError(null);
     setSrid("");
     setSridError(null);
     const extension = extensionOf(picked.name);
-    const tooMuch = roomProblem(picked, roomLeft(storage));
-    // Perhaps they made room elsewhere: choosing it again then works.
-    if (tooMuch) reloadStorage();
+    // Asked again first: a page left open must not judge by an old number.
+    const noRoom = roomProblem(picked, await freshStorage(), { admin });
+    // Or a smaller file that replaces a larger one is refused without a reason.
+    const tooMuch =
+      noRoom && `${noRoom} The new file needs room beside the present one until it is loaded.`;
     const why = allowed.includes(extension)
-      ? (checkFile(picked, settings.data, allowed) ?? tooMuch)
+      ? (checkFile(picked, upload, allowed) ?? tooMuch)
       : `“${picked.name}” is not a ${vector ? "vector" : "raster"} file. Upload one of: ${allowed.join(", ")}.`;
     setProblem(why);
     setFile(why ? null : picked);
@@ -366,7 +365,7 @@ export function ReplaceDataDialog({
                   // The input is emptied after each choice, so that the same file can be chosen
                   // again: its own "No file chosen" would contradict the name shown below.
                   className="w-fit max-w-full text-sm text-transparent file:mr-3 file:rounded-md file:border file:border-neutral-300 file:bg-surface file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-neutral-800 hover:file:bg-neutral-50"
-                  onChange={(event) => choose(event.target.files?.[0])}
+                  onChange={(event) => void choose(event.target.files?.[0])}
                 />
                 <p id={helpId} className="text-xs text-neutral-500">
                   {allowed.join(", ")}, up to {formatBytes(settings.data.maxBytes)}.

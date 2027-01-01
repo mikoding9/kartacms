@@ -25,20 +25,21 @@ ours fails the job; the attachment is ``failed`` then too, so that nobody waits 
 from __future__ import annotations
 
 import logging
-import tempfile
 from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import psycopg
 from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_job_types import AttachmentProcessJob
-from karta_worker import attachment_files, gdal, messages
+from karta_worker import attachment_files, messages
 from karta_worker.attachment_files import EMPTY_REFUSED, PICTURE_TIMEOUT_SECONDS, Refused
 from karta_worker.db import Database
-from karta_worker.jobs import JobNotRunning, JobRecord
+from karta_worker.job_run import JobRun
+from karta_worker.jobs import JobNotRunning
 from karta_worker.storage import DEFAULT_PART_SIZE, Storage
 from karta_worker.waiting import WAIT_LIMIT
 
@@ -91,62 +92,36 @@ class _Gone(Exception):
     """The attachment no longer waits for this: deleted for good, or done."""
 
 
-class AttachmentProcess:
+class AttachmentProcess(JobRun):
+    name = TASK_NAME
+    error = AttachmentError
+    fault = messages.internal_error("The photo or PDF could not be checked.", messages.ADD_AGAIN)
+    was_stopped = messages.stopped(messages.ADD_AGAIN)
+
     def __init__(
-        self,
-        payload: AttachmentProcessJob,
-        *,
-        db: Database,
-        storage: Storage,
-        run_id: str | None,
-        stop: Callable[[], bool],
-        picture_timeout: float,
+        self, payload: AttachmentProcessJob, *, picture_timeout: float, **run: Any
     ) -> None:
+        super().__init__(payload.job_id, timeout=TIMEOUT_SECONDS, **run)
         self.id = str(payload.attachment_id)
-        self.job_id = str(payload.job_id)
-        self.db = db
-        self.storage = storage
-        self.run_id = run_id
-        self.stop = stop
         self.picture_timeout = picture_timeout
-        self.job = JobRecord(payload.job_id, lambda: db.connect())
-        self.attempt = 0
-        self.uploaded: list[str] = []
 
-    def should_stop(self) -> bool:
-        return self.stop() or not self.job.heartbeat()
+    def release(self, conn: psycopg.Connection, message: str) -> None:
+        """Nobody looks at the file any more, so its person must not wait for it."""
+        conn.execute(FREE_SQL, {"id": self.id, "error": OUR_FAULT})
 
-    def run(self) -> dict[str, Any]:
-        job = self.job.start(self.run_id)
-        if job is None:
-            log.info("job %s is not queued or running; nothing to do", self.job_id)
-            return {"status": "skipped"}
-        self.attempt = int(job["attempts"])
+    def work(self, tmp: Path) -> dict[str, Any]:
         try:
-            return self._run()
+            return self._process(tmp)
         except _Gone:
             return self._skipped()
-        except JobNotRunning, gdal.ToolCancelled:
-            return self._stopped()
-        except Exception as e:
-            log.exception("attachment_process %s failed", self.job_id)
-            self._delete_uploaded()
-            self.job.fail(
-                messages.internal_error(
-                    "The photo or PDF could not be checked.", messages.ADD_AGAIN
-                )
-            )
-            self._free()
-            raise AttachmentError("internal error") from e
 
-    def _run(self) -> dict[str, Any]:
+    def _process(self, tmp: Path) -> dict[str, Any]:
         with self.db.connect() as conn:
             row = conn.execute(CLAIM_SQL, (self.id,)).fetchone()
         if row is None:
             raise _Gone
         try:
-            with tempfile.TemporaryDirectory(prefix="karta-attachment-") as tmp:
-                ready = self._look(Path(tmp), row)
+            ready = self._look(tmp, row)
         except Refused as e:
             return self._refuse(str(e), str(row["original_key"]))
         with self.db.transaction() as conn:
@@ -156,7 +131,7 @@ class AttachmentProcess:
             result = {name: ready[name] for name in ("kind", "content_type", "width", "height")}
             self.job.complete(conn, result, done["layer_id"])
         self.uploaded.clear()  # they belong to the attachment now
-        self._delete(str(row["original_key"]))
+        self.delete(str(row["original_key"]))
         log.info("job %s: attachment %s is ready: %s", self.job_id, self.id, result)
         return result
 
@@ -173,7 +148,7 @@ class AttachmentProcess:
             self.storage,
             looked,
             folder=f"attachments/{row['layer_id']}/{self.id}",
-            run=f"{self.job_id}-{self.attempt}",
+            run=f"{self.job_id}-{self.job.attempt}",
             uploaded=self.uploaded,
         )
 
@@ -188,8 +163,7 @@ class AttachmentProcess:
                 raise Refused(CHANGED_REFUSED)
             with path.open("wb") as out:
                 for start in range(0, size, DEFAULT_PART_SIZE):
-                    if self.should_stop():
-                        raise gdal.ToolCancelled("download")
+                    self.check_stop()
                     end = min(start + DEFAULT_PART_SIZE, size)
                     out.write(self.storage.get_range(key, start, end))
             if path.stat().st_size != size:  # replaced while it was read
@@ -207,12 +181,12 @@ class AttachmentProcess:
                 raise _Gone
             self.job.complete(conn, result, row["layer_id"])
         # Only now: until the row says so, the file is still somebody's.
-        self._delete(original_key)
+        self.delete(original_key)
         log.info("job %s: refused attachment %s: %s", self.job_id, self.id, message)
         return result
 
     def _skipped(self) -> dict[str, Any]:
-        self._delete_uploaded()
+        self.discard()
         result = {"skipped": True}
         try:
             with self.db.transaction() as conn:
@@ -226,35 +200,6 @@ class AttachmentProcess:
             return {"status": "cancelled"}
         log.info("job %s: attachment %s no longer waits for it", self.job_id, self.id)
         return result
-
-    def _stopped(self) -> dict[str, Any]:
-        self._delete_uploaded()
-        if self.job.cancelled or not self.job.is_running():
-            log.info("job %s was cancelled", self.job_id)
-            self._free()
-            return {"status": "cancelled"}
-        self.job.fail(messages.stopped(messages.ADD_AGAIN))
-        self._free()
-        return {"status": "stopped"}
-
-    def _free(self) -> None:
-        """Nobody looks at the file any more, so its person must not wait for it."""
-        try:
-            with self.db.connect() as conn:
-                conn.execute(FREE_SQL, {"id": self.id, "error": OUR_FAULT})
-        except Exception:
-            log.exception("job %s: could not free attachment %s", self.job_id, self.id)
-
-    def _delete_uploaded(self) -> None:
-        for key in self.uploaded:
-            self._delete(key)
-        self.uploaded.clear()
-
-    def _delete(self, key: str) -> None:
-        try:
-            self.storage.delete(key)
-        except Exception:
-            log.exception("job %s: could not delete %s; cleanup removes it", self.job_id, key)
 
 
 def run(

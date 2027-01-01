@@ -1,0 +1,3 @@
+extend = "../pyproject.toml"
+# Authors copy karta_tool.py beside their own code, so it runs on older versions too.
+target-version = "py311"

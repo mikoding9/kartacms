@@ -1,9 +1,9 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { LuCircleStop, LuDownload, LuTrash2, LuUpload } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
 import { ApiError, api, NO_DATA } from "../api/client.ts";
-import type { ShownUpload, Upload, UploadDetail } from "../api/types.ts";
+import type { MyStorage, ShownUpload, Upload, UploadDetail } from "../api/types.ts";
 import { can, canAddData, NEEDS_TEAM } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
@@ -26,10 +26,12 @@ import {
   useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
+import { expiryText, STORAGE_KEY, useStorage } from "../uploads/storage.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
-import { UploadDeleteError, UploadDeleteFailures } from "../uploads/uploadInUse.tsx";
+import { LayerLinks, UploadDeleteError, UploadDeleteFailures } from "../uploads/uploadInUse.tsx";
 import { JobsTable } from "./JobsPage.tsx";
 import {
+  formatShortDateTime,
   isJobActive,
   isUploadActive,
   POLL_MS,
@@ -52,6 +54,77 @@ function deleteBlock({ status, inUse }: ShownUpload): string | null {
 }
 
 type RowAction = { kind: "abort" | "delete"; upload: ShownUpload };
+
+/** The lists of uploads, and what the person stores: both change when a file goes. */
+const showsUploads = (key: unknown) =>
+  typeof key === "string" && (key.startsWith("/api/uploads") || key === STORAGE_KEY);
+
+/** Whether the upload has a stored file: one being sent or aborted has none to speak of. */
+const hasFile = ({ status }: Upload) => status !== "pending" && status !== "aborted";
+
+/** A link inside a sentence: underlined, as colour alone does not tell it from the text. */
+const LINK = "text-link underline";
+
+/** "Roads" as a link, or "a layer" for one the person can't open. */
+function EarlierLayer({ upload }: { upload: ShownUpload }) {
+  const layer = upload.earlierOf?.layer;
+  return layer ? (
+    <Link href={`/layers/${layer.id}`} className={LINK}>
+      {layer.title}
+    </Link>
+  ) : (
+    "a layer"
+  );
+}
+
+/** "Deleted after Dec 30, 10:00", or that it goes at the next clean-up once that time is past. */
+function deletedText(deletedAfter: string): string {
+  return new Date(deletedAfter).getTime() <= Date.now()
+    ? "Deleted at the next clean-up"
+    : `Deleted after ${formatShortDateTime(deletedAfter)}`;
+}
+
+/**
+ * What uses the file (D-258): its layers by name, a job, or nothing, in which case it
+ * can be deleted to make room. An earlier file of a layer whose data was replaced says so,
+ * and when it goes. One line, cut short with the whole of it as its title.
+ */
+function UsedBy({ upload }: { upload: ShownUpload }) {
+  if (!hasFile(upload)) return "—";
+  if (upload.inUse === "layer") {
+    const more = upload.layerCount - upload.layers.length;
+    if (upload.layers.length === 0) {
+      return upload.layerCount > 1 ? `${upload.layerCount} layers` : "A layer";
+    }
+    const rest = more > 0 ? ` +${more} more` : "";
+    return (
+      <span
+        className="block truncate"
+        title={`${upload.layers.map((layer) => layer.title).join(", ")}${rest}`}
+      >
+        <LayerLinks layers={upload.layers} className={LINK} />
+        {rest}
+      </span>
+    );
+  }
+  if (upload.inUse === "job") return "A job";
+  if (upload.earlierOf) {
+    const { deletedAfter, layer } = upload.earlierOf;
+    return (
+      <>
+        <span className="block truncate" title={`Earlier file of ${layer?.title ?? "a layer"}`}>
+          Earlier file of <EarlierLayer upload={upload} />
+        </span>
+        {deletedAfter && (
+          <span className="block truncate text-xs text-neutral-500">
+            {deletedText(deletedAfter)}
+          </span>
+        )}
+      </>
+    );
+  }
+  return "Nothing";
+}
 
 /** The end of a row: Download, and Delete, or Abort while the file is being sent. */
 function UploadActions({
@@ -142,6 +215,28 @@ const COLUMNS: TableColumn<ShownUpload>[] = [
     cell: ({ row }) => <UploadStatusBadge status={row.original.status} />,
   },
   {
+    id: "use",
+    header: "Used by",
+    meta: { className: "min-w-44 max-w-64 text-neutral-700" },
+    cell: ({ row }) => <UsedBy upload={row.original} />,
+  },
+  {
+    id: "by",
+    header: "Uploaded by",
+    meta: { className: "max-w-40 text-neutral-700" },
+    // A member is told their own name only (D-220). Nobody: the person is gone, or a
+    // schedule fetched the file.
+    cell: ({ row }) => {
+      const by = row.original.uploadedBy;
+      const name = by ? (by.name ?? "Someone else") : "—";
+      return (
+        <span className="block truncate" title={by?.name ?? undefined}>
+          {name}
+        </span>
+      );
+    },
+  },
+  {
     id: "team",
     header: "Team",
     meta: { className: "text-neutral-700" },
@@ -158,22 +253,93 @@ const COLUMNS: TableColumn<ShownUpload>[] = [
   },
 ];
 
+/** The API's `unused` (D-258). */
+const UNUSED = "unused";
+const USED_BY = "Used by";
+interface UploadsAnswer {
+  uploads: ShownUpload[];
+  total?: number;
+  totalSize?: number;
+  /** Of `totalSize`: what counts for the person's own storage. */
+  ownSize?: number;
+}
 const FILTERS: TableFilter<ShownUpload>[] = [
   { id: "status", label: "Status", options: UPLOAD_STATUS_OPTIONS },
+  {
+    id: UNUSED,
+    label: USED_BY,
+    options: [
+      { value: "true", label: "No layer uses it" },
+      { value: "false", label: "In use" },
+    ],
+  },
 ];
 
 const uploadCount = (count: number) => (count === 1 ? "1 upload" : `${count} uploads`);
+const fileCount = (count: number) => (count === 1 ? "1 file" : `${count} files`);
+const sizeOf = (uploads: Upload[]) =>
+  uploads.filter(hasFile).reduce((sum, upload) => sum + upload.size, 0);
+
+/** Names shown in a sentence; the rest are counted. */
+const NAMES_SHOWN = 3;
+function names(uploads: Upload[]): string {
+  const more = uploads.length - NAMES_SHOWN;
+  const shown = uploads.slice(0, NAMES_SHOWN).map((upload) => upload.filename);
+  return more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(", ");
+}
+
+/** For the delete questions: whose room a file frees when it is not the person's own. */
+function NotMine({ uploads }: { uploads: ShownUpload[] }) {
+  const others = uploads.filter((upload) => hasFile(upload) && !upload.mine);
+  if (others.length === 0) return null;
+  return (
+    <p className="mt-3">
+      {uploads.length === 1
+        ? "You did not upload this file: deleting it makes room for the person who did, not for you."
+        : others.length === uploads.length
+          ? "You did not upload these files: deleting them makes room for the people who did, not for you."
+          : `${others.length === 1 ? "1 of these files was" : `${others.length} of these files were`} not uploaded by you (${names(others)}): deleting ${others.length === 1 ? "it" : "them"} makes room for the ${others.length === 1 ? "person" : "people"} who did, not for you.`}
+    </p>
+  );
+}
+
+/** For the delete questions: what an earlier file of a living layer is. */
+function EarlierWarning({ uploads }: { uploads: ShownUpload[] }) {
+  const earlier = uploads.filter((upload) => upload.earlierOf);
+  const [only] = earlier;
+  if (!only) return null;
+  return (
+    <p className="mt-3">
+      {uploads.length === 1 ? (
+        <>
+          This is an earlier file of <EarlierLayer upload={only} />, whose data was replaced since.
+        </>
+      ) : (
+        `${earlier.length === 1 ? "1 of these files is an earlier file" : `${earlier.length} of these files are earlier files`} of a layer whose data was replaced since (${names(earlier)}).`
+      )}{" "}
+      {APP_NAME} keeps the file before the present one so that the earlier data can be loaded again.
+      The layer itself is not changed.
+    </p>
+  );
+}
 
 /**
  * The uploads bulk bar (D-145). An upload still being sent (pending) can be
  * aborted, which frees its storage; any other upload no layer or job uses can
  * be deleted (D-156). The server refuses the rest, and the toast says why.
  */
-function UploadsBulkActions({ selected, clear }: { selected: Upload[]; clear: () => void }) {
+function UploadsBulkActions({ selected, clear }: { selected: ShownUpload[]; clear: () => void }) {
   const { mutate } = useSWRConfig();
-  const refresh = () => mutate((key) => typeof key === "string" && key.startsWith("/api/uploads"));
+  const refresh = () => mutate(showsUploads);
   const pending = selected.filter((upload) => upload.status === "pending");
-  const sent = selected.filter((upload) => upload.status !== "pending");
+  // What the page knows to be in use is not asked for: the server would refuse it.
+  const kept = selected.filter((upload) => upload.status !== "pending" && upload.inUse !== null);
+  const sent = selected.filter((upload) => upload.status !== "pending" && upload.inUse === null);
+  const left = [
+    kept.length > 0 &&
+      `${kept.length === 1 ? "1 selected file is" : `${kept.length} selected files are`} still used by a layer or a job and ${kept.length === 1 ? "is" : "are"} kept: ${names(kept)}.`,
+    pending.length > 0 && "Uploads still being sent are left as they are: abort them first.",
+  ].filter(Boolean);
   return (
     <>
       <BulkAction
@@ -206,12 +372,15 @@ function UploadsBulkActions({ selected, clear }: { selected: Upload[]; clear: ()
           title: `Delete ${uploadCount(sent.length)}?`,
           body: (
             <>
-              <p>The stored files and their records are deleted. This cannot be undone.</p>
-              <p className="mt-3">
-                Files that a layer or a running job still uses are kept. No layer is deleted.
-                {pending.length > 0 &&
-                  " Uploads still being sent are left as they are: abort them first."}
+              <p>
+                {sent.length === 1
+                  ? `The stored file (${formatBytes(sizeOf(sent))}) and its record are deleted.`
+                  : `The ${sent.length} stored files (${formatBytes(sizeOf(sent))} in all) and their records are deleted.`}{" "}
+                This cannot be undone.
               </p>
+              <p className="mt-3">{["No layer is deleted.", ...left].join(" ")}</p>
+              <EarlierWarning uploads={sent} />
+              <NotMine uploads={sent} />
             </>
           ),
           confirmLabel: "Delete uploads",
@@ -244,7 +413,8 @@ export function UploadsPage() {
       Upload a file
     </ButtonLink>
   ) : undefined;
-  const table = useTableView({ sort: "-created", filters: ["status"] });
+  const table = useTableView({ sort: "-created", filters: ["status", UNUSED] });
+  const { storage } = useStorage();
   const [asked, setAsked] = useState<RowAction | null>(null);
   const columns = useMemo<TableColumn<ShownUpload>[]>(
     () => [
@@ -258,11 +428,20 @@ export function UploadsPage() {
     ],
     [],
   );
-  const { data, error } = usePolledSWR<{ uploads: ShownUpload[]; total?: number }>(
+  const { data, error } = usePolledSWR<UploadsAnswer>(
     `/api/uploads?${table.query()}`,
     uploadsRefreshInterval,
     { keepPreviousData: true },
   );
+  const onlyUnused = table.view.filters[UNUSED] === "true";
+  // "Show these files" goes away as it is pressed: the focus moves to the filter it set.
+  const tableArea = useRef<HTMLDivElement>(null);
+  const toFilter = useRef(false);
+  useEffect(() => {
+    if (!onlyUnused || !toFilter.current) return;
+    toFilter.current = false;
+    tableArea.current?.querySelector<HTMLElement>(`[aria-label="${USED_BY}"]`)?.focus();
+  }, [onlyUnused]);
 
   return (
     <div>
@@ -272,34 +451,53 @@ export function UploadsPage() {
         actions={uploadButton}
       />
       <FilesTabs current="uploads" />
+      <UnusedNote
+        storage={storage}
+        shown={onlyUnused ? data : undefined}
+        onShow={() => {
+          toFilter.current = true;
+          table.update({ filters: { [UNUSED]: "true" } });
+        }}
+      />
       {error && !data ? (
         <Alert title="The uploads could not be loaded">{error.message}</Alert>
       ) : (
-        <DataTable
-          id="uploads"
-          label="Uploads"
-          mode="server"
-          table={table}
-          columns={columns}
-          rows={data?.uploads}
-          total={data?.total}
-          getRowId={(upload) => upload.id}
-          rowLabel={(upload) => upload.filename}
-          filters={FILTERS}
-          selectable
-          bulkActions={(selected, clear) => (
-            <UploadsBulkActions selected={selected} clear={clear} />
-          )}
-          searchPlaceholder="Search file names"
-          skeletonColumns={5}
-          empty={
-            <EmptyState title="No uploads yet" action={uploadButton}>
-              {uploadButton
-                ? "Upload map data, a table with coordinates, or an aerial or satellite image."
-                : NEEDS_TEAM}
-            </EmptyState>
-          }
-        />
+        // The wrapper finds the filter, which "Show these files" hands the focus to.
+        <div ref={tableArea}>
+          <DataTable
+            noMatchesText={
+              onlyUnused && !table.view.q && !table.view.filters.status
+                ? {
+                    title: "No file is unused",
+                    body: "Every stored file is used by a layer or a job, or is an earlier file of a layer.",
+                  }
+                : undefined
+            }
+            id="uploads"
+            label="Uploads"
+            mode="server"
+            table={table}
+            columns={columns}
+            rows={data?.uploads}
+            total={data?.total}
+            getRowId={(upload) => upload.id}
+            rowLabel={(upload) => upload.filename}
+            filters={FILTERS}
+            selectable
+            bulkActions={(selected, clear) => (
+              <UploadsBulkActions selected={selected} clear={clear} />
+            )}
+            searchPlaceholder="Search file names"
+            skeletonColumns={7}
+            empty={
+              <EmptyState title="No uploads yet" action={uploadButton}>
+                {uploadButton
+                  ? "Upload map data, a table with coordinates, or an aerial or satellite image."
+                  : NEEDS_TEAM}
+              </EmptyState>
+            }
+          />
+        </div>
       )}
       {asked?.kind === "delete" && (
         <DeleteUploadDialog
@@ -315,6 +513,75 @@ export function UploadsPage() {
           onClose={() => setAsked(null)}
         />
       )}
+    </div>
+  );
+}
+
+/** The files listed while the list shows unused ones only: how many, what they hold, whose room. */
+function listedText({ total, totalSize, ownSize }: UploadsAnswer, storage: MyStorage | undefined) {
+  if (total === undefined || totalSize === undefined || total === 0) return null;
+  const one = total === 1;
+  const them = one ? "it" : "them";
+  const own = ownSize ?? totalSize;
+  const found = `${fileCount(total)} that no layer uses ${one ? "is" : "are"} listed`;
+  if (own >= totalSize) {
+    // All the person's own. The line above has just said the same figure: not twice.
+    const size =
+      storage?.unused === totalSize ? "" : `, ${formatBytes(totalSize)}${one ? "" : " in all"}`;
+    return `${found}${size}. Deleting ${them} makes room.`;
+  }
+  const size = `${found}, ${formatBytes(totalSize)}${one ? "" : " in all"}`;
+  return own === 0
+    ? `${size}. None of it counts for you: deleting ${them} makes room for the ${one ? "person" : "people"} who uploaded ${them}.`
+    : // The line above has just said the person's own figure: not twice.
+      storage?.unused === own
+      ? `${size}. Part of it counts for the people who uploaded those files, not for you.`
+      : `${size}; ${formatBytes(own)} of it counts for you. Deleting the others makes room for the people who uploaded them.`;
+}
+
+/**
+ * How much of their storage the person holds in files that no layer uses, and, while
+ * the list shows such files only, how many there are, what they hold and whose room
+ * they take (D-258). Where such files are deleted after some days, it says so.
+ */
+function UnusedNote({
+  storage,
+  shown,
+  onShow,
+}: {
+  storage: MyStorage | undefined;
+  shown: UploadsAnswer | undefined;
+  onShow: () => void;
+}) {
+  const mine =
+    storage === undefined
+      ? null
+      : storage.limit === null
+        ? storage.unused > 0
+          ? `Files that no layer uses hold ${formatBytes(storage.unused)} of what you store.`
+          : null
+        : `You use ${formatBytes(storage.used)} of ${formatBytes(storage.limit)}${
+            storage.unused > 0
+              ? `; ${formatBytes(storage.unused)} of it is files that no layer uses`
+              : ""
+          }.`;
+  const listed = shown ? listedText(shown, storage) : null;
+  const expiry = expiryText(storage);
+  if (!mine && !listed && !expiry) return null;
+  return (
+    <div className="mb-4 space-y-1 text-sm text-neutral-600">
+      {mine && (
+        <p>
+          {mine}{" "}
+          {!shown && storage !== undefined && storage.unused > 0 && (
+            <Button variant="ghost" className="px-2 py-0.5" onClick={onShow}>
+              Show these files
+            </Button>
+          )}
+        </p>
+      )}
+      {listed && <p>{listed}</p>}
+      {expiry && <p>{expiry}</p>}
     </div>
   );
 }
@@ -335,7 +602,7 @@ function AbortUploadDialog({ upload, onClose }: { upload: Upload; onClose: () =>
       );
     }
     onClose();
-    void mutate((key) => typeof key === "string" && key.startsWith("/api/uploads"));
+    void mutate(showsUploads);
   }
 
   return (
@@ -371,7 +638,7 @@ function DeleteUploadDialog({
   onClose,
   onDeleted,
 }: {
-  upload: Upload;
+  upload: ShownUpload;
   onClose: () => void;
   onDeleted?: () => void;
 }) {
@@ -389,9 +656,7 @@ function DeleteUploadDialog({
       onClose();
       onDeleted?.();
       // Not the upload's own key: it would only answer 404.
-      void mutate(
-        (item) => typeof item === "string" && item.startsWith("/api/uploads") && item !== key,
-      );
+      void mutate((item) => showsUploads(item) && item !== key);
     } catch (caught) {
       setError(caught);
       setBusy(false);
@@ -417,6 +682,8 @@ function DeleteUploadDialog({
       {upload.status !== "aborted" && (
         <p className="mt-3">Its jobs stay in the jobs list, but can no longer be retried.</p>
       )}
+      <EarlierWarning uploads={[upload]} />
+      <NotMine uploads={[upload]} />
       {error !== null && (
         <div className="mt-3">
           <Alert>
@@ -508,6 +775,7 @@ export function UploadDetailPage({ id }: { id: string }) {
                 <span className="font-mono text-xs">{upload.contentType}</span>
               </Row>
               <Row label="Team">{upload.team?.name ?? "None: only admins see it"}</Row>
+              {upload.uploadedBy?.name && <Row label="Uploaded by">{upload.uploadedBy.name}</Row>}
               <Row label="Uploaded">
                 <Time iso={upload.createdAt} />
               </Row>
@@ -524,7 +792,23 @@ export function UploadDetailPage({ id }: { id: string }) {
             )}
           </Card>
           <Card title="Layers">
-            {layers.length === 0 ? (
+            {layers.length === 0 && upload.earlierOf ? (
+              <p className="text-sm text-neutral-600">
+                No layer uses this file now. It is an earlier file of{" "}
+                <EarlierLayer upload={upload} />, whose data was replaced since.{" "}
+                {upload.earlierOf.deletedAfter ? (
+                  new Date(upload.earlierOf.deletedAfter).getTime() <= Date.now() ? (
+                    "It is deleted at the next clean-up."
+                  ) : (
+                    <>
+                      It is deleted after <Time iso={upload.earlierOf.deletedAfter} />.
+                    </>
+                  )
+                ) : (
+                  `${APP_NAME} keeps it as the file before the present one, while the layer is there.`
+                )}
+              </p>
+            ) : layers.length === 0 ? (
               <p className="text-sm text-neutral-500">
                 {upload.status === "done"
                   ? canAdminister

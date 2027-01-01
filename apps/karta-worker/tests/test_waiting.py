@@ -42,11 +42,11 @@ JOBS = sorted(name for name, options in OPTIONS.items() if "on_crons" not in opt
 
 def test_the_jobs_are_found() -> None:
     assert {"vector_ingest", "raster_build", "vector_tile_build", "export"} <= set(JOBS)
-    assert {"cleanup", "tile_cache_sweep"}.isdisjoint(JOBS)
+    assert "cleanup" not in JOBS
 
 
 @pytest.mark.parametrize("name", JOBS)
 def test_a_job_may_wait_for_its_turn(name: str) -> None:
-    load = name in ("vector_ingest", "raster_build")
+    load = name in ("vector_ingest", "raster_build", "recipe_run")
     assert OPTIONS[name].get("schedule_timeout") == (LOAD_WAIT_LIMIT if load else WAIT_LIMIT)
     assert LOAD_WAIT_LIMIT > WAIT_LIMIT

@@ -141,17 +141,20 @@ export const itemUrl = (layerId: string, id: string | number) =>
  * is not known yet. Being unable to edit any row comes before the row itself.
  */
 export function readOnlyReason(
-  layer: Pick<Layer, "canEdit" | "editBlock">,
+  layer: Pick<Layer, "canEdit" | "editBlock" | "hasRecipe">,
   user: Pick<CurrentUser, "abilities">,
   editable: boolean | undefined,
 ): string | null {
   const mayEdit = can(user, "edit_features");
+  if (layer.hasRecipe) {
+    return EDIT_BLOCK_REASON.has_recipe;
+  }
   // A lock is worth telling only to whoever could edit without it.
   const { editBlock } = layer;
   if (editBlock && (mayEdit || (editBlock !== "locked" && editBlock !== "paused"))) {
     return EDIT_BLOCK_REASON[editBlock];
   }
-  if (layer.canEdit !== true) {
+  if (!layer.canEdit) {
     return mayEdit
       ? "Read-only: none of your teams may edit this layer."
       : "Read-only: editing needs the Editor role or above.";
@@ -164,6 +167,7 @@ const EDIT_BLOCK_REASON: Record<EditBlock, string> = {
   no_feature_id: "Read-only: the layer's rows have no id.",
   replace_active: "Read-only while the layer's data is being replaced.",
   locked: "Read-only: changes to this table are locked. An admin can allow them.",
+  has_recipe: "Read-only: this layer is made from other layers. Edit those, and make it again.",
   paused: "Read-only for now: editing this table is paused. An admin can see why.",
 };
 
@@ -291,7 +295,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   // The rows that break a field's rule (D-180), for whoever may edit them.
   const [wantsBroken, setWantsBroken] = useState(false);
   const hasRules = useMemo(
-    () => layer.canEdit === true && layerRules(layer, layer.effectiveFeatureId ?? null).size > 0,
+    () => layer.canEdit && layerRules(layer, layer.effectiveFeatureId ?? null).size > 0,
     [layer],
   );
   const broken = hasRules && wantsBroken;
@@ -422,7 +426,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   }, [selected, selectedFeature, featureId]);
 
   // Editing (D-125): only for editors, and only on a layer with a geometry to draw.
-  const canEdit = layer.canEdit === true;
+  const canEdit = layer.canEdit;
   const family = geometryFamily(layer.geometryType);
   const canAdd = canEdit && layer.editing?.add === true && drawModes(family).length > 0;
   const canReshape = layer.editing?.shape !== false;
@@ -731,7 +735,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
                   </Button>
                 )}
                 <CountRows layerId={layer.id} query={{ rule, bbox, broken }} />
-                {layerExportable(layer, canManage) && (
+                {layerExportable(layer) && (
                   <ExportButton
                     layer={layer}
                     filters={applied}

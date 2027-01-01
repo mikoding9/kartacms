@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useRef } from "react";
 import { Redirect, useLocation, useSearch } from "wouter";
-import { onUnauthorized } from "../api/client.ts";
+import { CHANGE_PASSWORD_PATH, onUnauthorized } from "../api/client.ts";
 import type { CurrentUser } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, Spinner } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
+import { ChooseOwnPasswordPage } from "./ChooseOwnPasswordPage.tsx";
 import { loginPath, useSession } from "./session.ts";
 
 const CurrentUserContext = createContext<CurrentUser | null>(null);
@@ -29,17 +31,47 @@ export function useCurrentUser(): CurrentUser {
 
 /**
  * Renders its children only for a signed-in user; otherwise sends the browser to
- * /login?next=<here>. While mounted, any /api call answering 401 ends the session.
+ * /login?next=<here>. Someone whose password is temporary gets the page to choose
+ * their own in place of the children, whatever the address (D-259). While mounted, any /api call answering 401 ends the session.
  */
 export function RequireSession({ children }: { children: ReactNode }) {
   const { user, error, isLoading, endSession, retry } = useSession();
   const [location] = useLocation();
   const search = useSearch();
 
-  const here = useRef(loginPath(location, search));
-  here.current = loginPath(location, search);
-  useEffect(() => onUnauthorized(() => endSession(here.current)), [endSession]);
+  const here = useRef({ location, search });
+  here.current = { location, search };
+  useEffect(
+    () =>
+      onUnauthorized((path) => {
+        const { location, search } = here.current;
+        // Their password was changed elsewhere, which signed this browser out (D-259).
+        const notice = path === CHANGE_PASSWORD_PATH ? "password-changed" : undefined;
+        endSession(loginPath(location, search, notice));
+      }),
+    [endSession],
+  );
 
+  // Said on the page they land on, once its toaster is there: effects of children run first.
+  const chosen = useRef(false);
+  const theirs = user != null && !user.mustChangePassword;
+  useEffect(() => {
+    if (!theirs || !chosen.current) return;
+    chosen.current = false;
+    toast.success("Password changed.");
+  }, [theirs]);
+
+  // In place of the page, at its address: they land there once the password is theirs (D-259).
+  if (user?.mustChangePassword) {
+    return (
+      <ChooseOwnPasswordPage
+        user={user}
+        onChosen={() => {
+          chosen.current = true;
+        }}
+      />
+    );
+  }
   if (user) return <CurrentUserProvider user={user}>{children}</CurrentUserProvider>;
   if (user === null) return <Redirect to={loginPath(location, search)} replace />;
   if (error && !isLoading) {

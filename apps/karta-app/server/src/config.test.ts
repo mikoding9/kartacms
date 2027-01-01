@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import pg from "pg";
 import { describe, expect, it } from "vitest";
 import { loadConfig, redactSmtpUrl } from "./config.js";
 
@@ -83,13 +84,33 @@ describe("loadConfig", () => {
       KARTA_ADMIN_EMAIL: "Admin@Example.test",
       KARTA_ADMIN_PASSWORD: "twelve chars",
     });
-    expect(config.firstAdmin).toEqual({ email: "admin@example.test", password: "twelve chars" });
+    expect(config.firstAdmin).toEqual({
+      email: "admin@example.test",
+      password: "twelve chars",
+      temporary: false,
+    });
     expect(() => loadConfig({ ...base, KARTA_ADMIN_EMAIL: "a@example.test" })).toThrow(
       /set both KARTA_ADMIN_EMAIL and KARTA_ADMIN_PASSWORD/,
     );
     expect(() =>
       loadConfig({ ...base, KARTA_ADMIN_EMAIL: "a@example.test", KARTA_ADMIN_PASSWORD: "short" }),
     ).toThrow(/KARTA_ADMIN_PASSWORD/);
+  });
+
+  it("marks the first admin's password temporary only when asked (D-259)", () => {
+    const admin = { KARTA_ADMIN_EMAIL: "a@example.test", KARTA_ADMIN_PASSWORD: "twelve chars" };
+    const temporary = (value: string) =>
+      loadConfig({ ...base, ...admin, KARTA_ADMIN_PASSWORD_TEMPORARY: value }).firstAdmin
+        ?.temporary;
+    expect(temporary("true")).toBe(true);
+    expect(temporary("1")).toBe(true);
+    expect(temporary("false")).toBe(false);
+    expect(temporary("0")).toBe(false);
+    expect(() => temporary("yes")).toThrow(/KARTA_ADMIN_PASSWORD_TEMPORARY/);
+    // Without an admin to make, it says nothing.
+    expect(
+      loadConfig({ ...base, KARTA_ADMIN_PASSWORD_TEMPORARY: "true" }).firstAdmin,
+    ).toBeUndefined();
   });
 
   it("refuses a short auth secret", () => {
@@ -175,6 +196,32 @@ describe("loadConfig", () => {
     expect(() => loadConfig(rest)).toThrow(/KARTA_PUBLIC_STORAGE_URL/);
   });
 
+  it("reads sslmode=require as PostgreSQL's tools do, and leaves the rest alone (D-272)", () => {
+    const at = (query: string) =>
+      loadConfig({
+        ...base,
+        KARTA_DATABASE_URL: `postgresql://a:b%40c@db.example:5432/karta${query}`,
+      }).databaseUrl;
+    const ssl = (query: string) => new pg.Client({ connectionString: at(query) }).ssl;
+    expect(ssl("?sslmode=require")).toEqual({ rejectUnauthorized: false });
+    expect(ssl("?sslmode=verify-full")).toEqual({});
+    expect(ssl("?sslmode=no-verify")).toEqual({ rejectUnauthorized: false });
+    expect(ssl("")).toBe(false);
+    expect(at("?sslmode=require&uselibpqcompat=true")).toMatch(
+      /\?sslmode=require&uselibpqcompat=true$/,
+    );
+    expect(at("?sslmode=require")).toContain("a:b%40c@db.example:5432/karta?");
+  });
+
+  it("refuses a public storage URL with the bucket in the host, as AWS shows it (D-271)", () => {
+    const at = (url: string) =>
+      loadConfig({ ...base, KARTA_STORAGE_BUCKET: "maps", KARTA_PUBLIC_STORAGE_URL: url });
+    expect(() => at("https://maps.s3.eu-central-1.amazonaws.com")).toThrow(/leave the bucket out/);
+    expect(() => at("https://s3.eu-central-1.amazonaws.com")).not.toThrow();
+    // A host of one's own may start with the bucket's name.
+    expect(() => at("https://maps.example.org")).not.toThrow();
+  });
+
   it("reads the Hatchet settings and the upload limit (D-060, D-061)", () => {
     const config = loadConfig({ ...base, HATCHET_CLIENT_TLS_STRATEGY: "none" });
     expect(config.hatchet).toEqual({
@@ -191,7 +238,31 @@ describe("loadConfig", () => {
     expect(limit("")).toBeUndefined();
     expect(limit("200000000")).toBe(200_000_000);
     expect(() => limit("0")).toThrow(/KARTA_USER_STORAGE_MAX_BYTES/);
+    // For the whole installation (D-263): apart from the one for each person.
+    expect(config.storageMaxBytes).toBeUndefined();
+    const whole = (value: string) => loadConfig({ ...base, KARTA_STORAGE_MAX_BYTES: value });
+    expect(whole("").storageMaxBytes).toBeUndefined();
+    expect(whole("10737418240").storageMaxBytes).toBe(10 * 1024 ** 3);
+    expect(whole("10737418240").userStorageMaxBytes).toBeUndefined();
+    expect(() => whole("0")).toThrow(/KARTA_STORAGE_MAX_BYTES/);
+    expect(() => whole("ten")).toThrow(/KARTA_STORAGE_MAX_BYTES/);
     expect(() => limit("200MB")).toThrow(/KARTA_USER_STORAGE_MAX_BYTES/);
+    // The worker's setting, read the worker's way (D-258).
+    expect(config.buildGraceSeconds).toBe(24 * 3600);
+    const grace = (value: string) =>
+      loadConfig({ ...base, KARTA_BUILD_GRACE_PERIOD: value }).buildGraceSeconds;
+    expect([grace("90"), grace("5m"), grace("2 h"), grace("3d"), grace("45s")]).toEqual([
+      90, 300, 7200, 259_200, 45,
+    ]);
+    expect(() => grace("soon")).toThrow(/KARTA_BUILD_GRACE_PERIOD/);
+    expect(config.unusedUploadDays).toBeUndefined();
+    const days = (value: string) =>
+      loadConfig({ ...base, KARTA_UNUSED_UPLOAD_DAYS: value }).unusedUploadDays;
+    expect(days("")).toBeUndefined();
+    expect(days("0")).toBeUndefined();
+    expect(days("30")).toBe(30);
+    expect(() => days("-1")).toThrow(/KARTA_UNUSED_UPLOAD_DAYS/);
+    expect(() => days("1.5")).toThrow(/KARTA_UNUSED_UPLOAD_DAYS/);
     expect(config.userUnfinishedLoads).toBe(100);
     const loads = (value: string) =>
       loadConfig({ ...base, KARTA_USER_UNFINISHED_LOADS: value }).userUnfinishedLoads;
@@ -662,13 +733,6 @@ describe("loadConfig", () => {
       expect(() => loadConfig({ ...base, ...sso, KARTA_SSO_NEW_USER_TEAM: "own" })).toThrow(
         /KARTA_SSO_NEW_USER_TEAM/,
       );
-    });
-
-    it("refuses the names of 0.5.0, and says the new ones", () => {
-      expect(() =>
-        loadConfig({ ...base, KARTA_OIDC_ISSUER: "https://x.example", KARTA_OIDC_NAME: "" }),
-      ).toThrow(/KARTA_OIDC_ISSUER is now KARTA_SSO_ISSUER[\s\S]*KARTA_SSO_TYPE=oidc/);
-      expect(loadConfig({ ...base, KARTA_OIDC_ISSUER: "" }).sso).toBeUndefined();
     });
 
     it("never quotes the client secret in an error", () => {

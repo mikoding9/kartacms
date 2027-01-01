@@ -1,0 +1,990 @@
+{
+  "$comment": "Exchanges in order between karta-worker and a tool with the manifest of manifests.json, one place for a job, and these answers to `label`: `fail` fails, `hang` never ends, anything else gives the areas back. Described in ../README.md. `{link to geopackage}` stands for a link to such a file at the client, `{id}` for the job's id and `{result}` for the address of the result. An exchange with `until` is repeated until that is so. As a body, `\"*\"` is any value, at any depth, `process` is process.json, and `geopackage` such a file.",
+  "scenarios": [
+    {
+      "name": "a job that is done",
+      "exchanges": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/processes/echo"
+          },
+          "status": 200,
+          "body": "process"
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "hello",
+                "areas": {
+                  "href": "{link to geopackage}",
+                  "type": "application/geopackage+sqlite3"
+                },
+                "grid": {
+                  "href": "{link to geotiff}",
+                  "type": "image/tiff; application=geotiff"
+                }
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 201,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "accepted",
+            "progress": 0,
+            "message": "",
+            "links": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/jobs/{id}"
+          },
+          "status": 200,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "successful",
+            "progress": 100,
+            "message": "",
+            "links": "*"
+          },
+          "until": "the status is not accepted or running"
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/jobs/{id}/results"
+          },
+          "status": 200,
+          "body": {
+            "result": {
+              "href": "*",
+              "type": "application/geopackage+sqlite3"
+            },
+            "report": {
+              "value": {
+                "used": {
+                  "label": "hello",
+                  "count": 2
+                },
+                "notes": ["One note."]
+              }
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "{result}"
+          },
+          "status": 200,
+          "body": "geopackage"
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "{result}"
+          },
+          "status": 200,
+          "body": "geopackage"
+        },
+        {
+          "request": {
+            "method": "DELETE",
+            "path": "/jobs/{id}"
+          },
+          "status": 200,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "dismissed",
+            "progress": "*",
+            "message": "",
+            "links": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/jobs/{id}"
+          },
+          "status": 404,
+          "body": {
+            "type": "http://www.opengis.net/def/exceptions/ogcapi-processes-1/1.0/no-such-job",
+            "title": "*",
+            "status": 404,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/jobs/{id}/results"
+          },
+          "status": 404,
+          "body": {
+            "type": "http://www.opengis.net/def/exceptions/ogcapi-processes-1/1.0/no-such-job",
+            "title": "*",
+            "status": 404,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "DELETE",
+            "path": "/jobs/{id}"
+          },
+          "status": 404,
+          "body": {
+            "type": "http://www.opengis.net/def/exceptions/ogcapi-processes-1/1.0/no-such-job",
+            "title": "*",
+            "status": 404,
+            "detail": "*"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a job that fails",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "fail",
+                "areas": {
+                  "href": "{link to geopackage}",
+                  "type": "application/geopackage+sqlite3"
+                }
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 201,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "accepted",
+            "progress": 0,
+            "message": "",
+            "links": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/jobs/{id}"
+          },
+          "status": 200,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "failed",
+            "progress": 50,
+            "message": "The areas are empty.",
+            "links": "*"
+          },
+          "until": "the status is not accepted or running"
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/jobs/{id}/results"
+          },
+          "status": 500,
+          "body": {
+            "type": "JobFailed",
+            "title": "*",
+            "status": 500,
+            "detail": "The areas are empty."
+          }
+        },
+        {
+          "request": {
+            "method": "DELETE",
+            "path": "/jobs/{id}"
+          },
+          "status": 200,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "dismissed",
+            "progress": "*",
+            "message": "",
+            "links": "*"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a job that is stopped",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "hang",
+                "areas": {
+                  "href": "{link to geopackage}",
+                  "type": "application/geopackage+sqlite3"
+                }
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 201,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "accepted",
+            "progress": 0,
+            "message": "",
+            "links": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/jobs/{id}/results"
+          },
+          "status": 404,
+          "body": {
+            "type": "http://www.opengis.net/def/exceptions/ogcapi-processes-1/1.0/result-not-ready",
+            "title": "*",
+            "status": 404,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "DELETE",
+            "path": "/jobs/{id}"
+          },
+          "status": 200,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "dismissed",
+            "progress": "*",
+            "message": "",
+            "links": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/jobs/{id}"
+          },
+          "status": 404,
+          "body": {
+            "type": "http://www.opengis.net/def/exceptions/ogcapi-processes-1/1.0/no-such-job",
+            "title": "*",
+            "status": 404,
+            "detail": "*"
+          }
+        }
+      ]
+    },
+    {
+      "name": "files of the wrong kind",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "hello",
+                "areas": {
+                  "href": "{link to text}",
+                  "type": "application/geopackage+sqlite3"
+                }
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 201,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "accepted",
+            "progress": 0,
+            "message": "",
+            "links": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/jobs/{id}"
+          },
+          "status": 200,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "failed",
+            "progress": 0,
+            "message": "The file areas isn't a GeoPackage.",
+            "links": "*"
+          },
+          "until": "the status is not accepted or running"
+        },
+        {
+          "request": {
+            "method": "DELETE",
+            "path": "/jobs/{id}"
+          },
+          "status": 200,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "dismissed",
+            "progress": "*",
+            "message": "",
+            "links": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "hello",
+                "areas": {
+                  "href": "{link to geopackage}",
+                  "type": "application/geopackage+sqlite3"
+                },
+                "grid": {
+                  "href": "{link to geopackage}",
+                  "type": "application/geopackage+sqlite3"
+                }
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 201,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "accepted",
+            "progress": 0,
+            "message": "",
+            "links": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/jobs/{id}"
+          },
+          "status": 200,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "failed",
+            "progress": 0,
+            "message": "The file grid isn't a GeoTIFF.",
+            "links": "*"
+          },
+          "until": "the status is not accepted or running"
+        },
+        {
+          "request": {
+            "method": "DELETE",
+            "path": "/jobs/{id}"
+          },
+          "status": 200,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "dismissed",
+            "progress": "*",
+            "message": "",
+            "links": "*"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a tool with one place is busy",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "hello",
+                "areas": {
+                  "href": "{link to geopackage}",
+                  "type": "application/geopackage+sqlite3"
+                }
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 201,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "accepted",
+            "progress": 0,
+            "message": "",
+            "links": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "hello",
+                "areas": {
+                  "href": "{link to geopackage}",
+                  "type": "application/geopackage+sqlite3"
+                }
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 503,
+          "body": {
+            "type": "about:blank",
+            "title": "*",
+            "status": 503,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "DELETE",
+            "path": "/jobs/{id}"
+          },
+          "status": 200,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "dismissed",
+            "progress": "*",
+            "message": "",
+            "links": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "hello",
+                "areas": {
+                  "href": "{link to geopackage}",
+                  "type": "application/geopackage+sqlite3"
+                }
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 201,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "accepted",
+            "progress": 0,
+            "message": "",
+            "links": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "DELETE",
+            "path": "/jobs/{id}"
+          },
+          "status": 200,
+          "body": {
+            "type": "process",
+            "processID": "echo",
+            "jobID": "*",
+            "status": "dismissed",
+            "progress": "*",
+            "message": "",
+            "links": "*"
+          }
+        }
+      ]
+    },
+    {
+      "name": "wrong requests",
+      "exchanges": [
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "areas": {
+                  "href": "{link to geopackage}",
+                  "type": "application/geopackage+sqlite3"
+                }
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 400,
+          "body": {
+            "type": "InvalidParameterValue",
+            "title": "*",
+            "status": 400,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "a",
+                "grid": {
+                  "href": "{link to geotiff}",
+                  "type": "image/tiff; application=geotiff"
+                }
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 400,
+          "body": {
+            "type": "InvalidParameterValue",
+            "title": "*",
+            "status": 400,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "a",
+                "areas": {
+                  "href": "{link to geopackage}",
+                  "type": "application/geopackage+sqlite3"
+                },
+                "roads": {
+                  "href": "{link to geopackage}",
+                  "type": "application/geopackage+sqlite3"
+                }
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 400,
+          "body": {
+            "type": "InvalidParameterValue",
+            "title": "*",
+            "status": 400,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {}
+          },
+          "status": 400,
+          "body": {
+            "type": "InvalidParameterValue",
+            "title": "*",
+            "status": 400,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": [],
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 400,
+          "body": {
+            "type": "InvalidParameterValue",
+            "title": "*",
+            "status": 400,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "a",
+                "areas": {
+                  "href": "{link to geopackage}",
+                  "type": "application/geopackage+sqlite3"
+                }
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "nice"
+            }
+          },
+          "status": 400,
+          "body": {
+            "type": "InvalidParameterValue",
+            "title": "*",
+            "status": 400,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "a",
+                "areas": {
+                  "href": "{link to geopackage}",
+                  "type": "application/geopackage+sqlite3"
+                }
+              },
+              "outputs": {
+                "map": {}
+              },
+              "response": "document"
+            }
+          },
+          "status": 400,
+          "body": {
+            "type": "InvalidParameterValue",
+            "title": "*",
+            "status": 400,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "a",
+                "areas": {
+                  "href": "{link to geopackage}",
+                  "type": "application/geopackage+sqlite3"
+                }
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "mail"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 400,
+          "body": {
+            "type": "InvalidParameterValue",
+            "title": "*",
+            "status": 400,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "a",
+                "areas": {
+                  "href": "http://192.0.2.1/areas"
+                }
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 400,
+          "body": {
+            "type": "InvalidParameterValue",
+            "title": "*",
+            "status": 400,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "a",
+                "areas": {
+                  "href": "file:///etc/passwd"
+                }
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 400,
+          "body": {
+            "type": "InvalidParameterValue",
+            "title": "*",
+            "status": 400,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "json": {
+              "inputs": {
+                "label": "a",
+                "areas": "no base64"
+              },
+              "outputs": {
+                "result": {
+                  "transmissionMode": "reference"
+                },
+                "report": {
+                  "transmissionMode": "value"
+                }
+              },
+              "response": "document"
+            }
+          },
+          "status": 400,
+          "body": {
+            "type": "InvalidParameterValue",
+            "title": "*",
+            "status": 400,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "path": "/processes/echo/execution",
+            "file": "text"
+          },
+          "status": 415,
+          "body": {
+            "type": "about:blank",
+            "title": "*",
+            "status": 415,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/processes/echo/execution"
+          },
+          "status": 405,
+          "body": {
+            "type": "about:blank",
+            "title": "*",
+            "status": 405,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/nothing"
+          },
+          "status": 404,
+          "body": {
+            "type": "about:blank",
+            "title": "*",
+            "status": 404,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/processes/other"
+          },
+          "status": 404,
+          "body": {
+            "type": "http://www.opengis.net/def/exceptions/ogcapi-processes-1/1.0/no-such-process",
+            "title": "*",
+            "status": 404,
+            "detail": "*"
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/jobs/00000000000000000000000000000000"
+          },
+          "status": 404,
+          "body": {
+            "type": "http://www.opengis.net/def/exceptions/ogcapi-processes-1/1.0/no-such-job",
+            "title": "*",
+            "status": 404,
+            "detail": "*"
+          }
+        }
+      ]
+    }
+  ]
+}

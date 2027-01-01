@@ -42,7 +42,8 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   // One's own account and dashboard.
   ["GET", "/me", user, "read"],
   ["PATCH", "/me", user],
-  ["GET", "/me/storage", user],
+  // Numbers of the key's own person, and what a script needs before it sends a file (D-264).
+  ["GET", "/me/storage", user, "read"],
   ["GET", "/stats", user, "read"],
   // The sample data (D-219), one's own: for the panel, so closed to keys.
   ["GET", "/sample", publisher],
@@ -51,10 +52,14 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["GET", "/sample/removal", publisher],
   // Whether the background work stands still (D-185).
   ["GET", "/background", admin, "read"],
+  ["GET", "/storage", admin, "read"],
   // The stream sends each person the jobs they may see (D-145, D-169).
   ["GET", "/events", user, "read"],
   // Changes nothing in the catalog (D-044); "View as" is refused to non-admins there.
   ["POST", "/tile-tokens", user, "read"],
+
+  // The tools of the MCP server call the other routes, each with its own row here (D-245).
+  ["POST", "/mcp", user, "read"],
 
   // API keys: one's own; the service checks whose it is. Map keys are for admins.
   ["GET", "/api-keys", user],
@@ -86,6 +91,17 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["GET", "/layers/:id/attributes/:name/stats", manage, "read"],
   ["POST", "/layers/:id/refresh", manage, "write"],
   ["POST", "/layers/:id/reprocess", manage, "write"],
+  // Layers made from other layers (D-253). What the person may read of the sources is the
+  // service's to say.
+  ["POST", "/recipes/check", publisher, "read"],
+  ["POST", "/recipes", publisher, "write"],
+  // The custom tools a recipe can use (D-260). The same for everyone who may make layers.
+  ["GET", "/tools", publisher, "read"],
+  ["GET", "/layers/:id/recipe", manage, "read"],
+  ["PUT", "/layers/:id/recipe", manage, "write"],
+  ["DELETE", "/layers/:id/recipe", manage, "write"],
+  ["POST", "/layers/:id/recipe/run", manage, "write"],
+  ["GET", "/layers/:id/made-layers", user, "read"],
   // A key starts a reload and never says from where (D-176).
   ["GET", "/layers/:id/schedule", manage, "read"],
   ["PUT", "/layers/:id/schedule", manage],
@@ -177,7 +193,8 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["GET", "/maps/:id/draft", user],
   ["PUT", "/maps/:id/draft", user],
   ["GET", "/maps/:id/images/:name", user, "read"],
-  ["POST", "/maps/:id/images", user],
+  // Pictures for a map's page: a key that writes the page sends them too (D-252).
+  ["POST", "/maps/:id/images", user, "write"],
   ["GET", "/map-drafts/:id/style.json", user],
   ["GET", "/map-drafts/:id/data/:block", user],
   ["GET", "/map-drafts/:id/events", user],

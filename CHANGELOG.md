@@ -6,9 +6,245 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Added
+
+- **A preset for one machine with the storage of a provider, such as AWS S3** (D-271): `deploy/compose.external-s3.yaml`.
+
+- `HATCHET_DB_MAX_CONNECTIONS`: the most connections of each pool of the bundled Hatchet Lite, for a small managed PostgreSQL (D-272).
+
 ### Changed
 
 - **Zooming through a heavy live layer no longer holds up everyone else.** A live tile that its visitor no longer waits for is stopped in PostgreSQL, instead of being drawn to the end. In a test with ten impatient visitors, the others got most of their tiles in under 0.3 seconds instead of up to 2 (D-250).
+- The memory figures now include rented servers: 2 GB with swap is enough for everything with the files on S3, and 1 GB is not. See [`docs/benchmarks.md`](docs/benchmarks.md).
+- **`?sslmode=require` in the database addresses no longer checks the server's certificate in `karta-app`** (D-272). It encrypts the connection, as in PostgreSQL's own tools and in the worker. If your provider's certificate comes from a public authority, `sslmode=verify-full` keeps the check.
+
+### Fixed
+
+- **Karta works with Amazon RDS.** `karta-app` refused its certificate and didn't start (D-272).
+- **The storage address for AWS in `.env.example` and the guide was wrong,** and every upload failed with it. `KARTA_PUBLIC_STORAGE_URL` is `https://s3.<region>.amazonaws.com`, without the bucket. `karta-app` now says so at the start, instead of letting uploads fail (D-271).
+
+## [0.17.0] - 2027-01-01
+
+Small fixes on the map, newer parts, and less old code.
+
+### Upgrading from 0.16.0
+
+- **The oldest version that can be upgraded is now 0.13.0** (D-270). From an older one, upgrade to 0.16.0 first and start it once. The old setting names `KARTA_OIDC_*`, from before 0.6.0, are no longer recognised, so single sign-on would be off without a message: use `KARTA_SSO_*`.
+- The bundled Hatchet Lite goes from 0.126.8 to 0.126.10. Take the new files in `deploy/`.
+- There is no migration and no new setting.
+
+### Changed
+
+- **Custom tools are no longer marked "Experimental" in the panel.** How Karta speaks with a tool can still change before 1.0, and the API of recipes and tools stays experimental.
+- **The image of `karta-app` is 7.5 MB smaller.** It no longer has files that only developers need.
+- Hatchet Lite 0.126.10 instead of 0.126.8.
+- Newer versions of four fonts for map pages (Nunito, Source Serif 4, Roboto Slab, JetBrains Mono). Text keeps its look and width.
+
+### Fixed
+
+- **On a map's page with a dark look, the arrow of a popup has the popup's colour.** It was white.
+- **An area under the pointer is lit evenly.** Where two map tiles meet, the highlight had a darker stripe. It is now as strong on an area without an outline as on one with an outline.
+
+### Removed
+
+- Code for accounts, settings and answers of versions before 0.13.0 (D-270).
+
+## [0.16.0] - 2026-12-30
+
+An example, a template and a guide for building custom tools of your own.
+
+### Upgrading from 0.15.0
+
+- **If you use the custom tool `available-land`** (experimental): it now comes from [karta-energy](https://github.com/mikoding9/karta-energy). Take `deploy/compose.tool-available-land.yaml` out of `COMPOSE_FILE` and `KARTA_TOOL_AVAILABLE_LAND_IMAGE` out of `.env`, and add the files of karta-energy, as [Add a custom tool](https://kartacms.com/docs/operate/custom-tools/) says. Recipes with it go on working. Without it there is nothing to do.
+- There is no migration and no new setting.
+
+### Added
+
+- **An example of a custom tool to copy** (experimental, D-268): `tools/nearest-place` finds the nearest point for each area. `deploy/compose.tool-example.yaml` is a template to install a tool of your own.
+- **The guide [Write a custom tool](https://kartacms.com/docs/guides/write-a-custom-tool/) has a part for building one with an AI agent,** with a text to give to the agent, and sample data to try a tool on.
+
+### Changed
+
+- **Show the visitor's page** is in the editor of every map. Before, a map without a design of its own had no such button. It shows the standard page then, as on a desktop or a phone, and changes nothing.
+- **Webhooks and Tools share one page, Integrations** (D-269), with a tab for each. Their addresses stay the same.
+- **Releases have no image of `available-land` any more** (D-268). It has releases of its own, in karta-energy.
+- **A tool whose name differs from the one in `KARTA_TOOLS`** is shown with a message that says so.
+
+### Fixed
+
+- **A GeoJSON file that mixes areas of one part and of several is a layer of areas**, and the same for lines and points. It was taken as a layer of mixed shapes, which custom tools and some other places refuse. A layer loaded before stays as it is, also with new data: upload the file as a new layer to change it.
+
+## [0.15.0] - 2026-12-30
+
+Custom tools speak a published standard, and a map leads back to where you were.
+
+### Upgrading from 0.14.0
+
+- **Security:** two fixes, named below. The one for CSV files concerns every installation.
+- **Custom tools: upgrade them together with the worker.** If you run `available-land`, put its new image in `.env` and take the new `deploy/compose.tool-available-land.yaml`. Your own tools need the new `karta_tool.py`; see Changed. Without custom tools there is nothing to do.
+- There is no migration and no new setting.
+
+### Added
+
+- **The way back to the map you work on** (D-267). **Maps** in the menu leads back to the map that was open last in this browser tab, with its unsaved changes and the same part of the map on the screen. In a map, **Maps** leads to the list.
+- **Upload data from the map editor** (D-267). **Add layers** has **Upload data**, and when the upload is done, **Back to your map** puts the new layer on the map, as a change to save.
+
+### Changed
+
+- **Custom tools speak a published standard,** OGC API - Processes 1.0, instead of requests of our own (experimental, D-266). They also fetch their files from the worker now, at a port that is open for one run. **Upgrade the tools together with the worker:** one from before says "Can't be used", and recipes with it fail until it is updated.
+  - `available-land`: put its new image in `.env`, and take the new `deploy/compose.tool-available-land.yaml`.
+  - A tool of your own in Python: copy the new `karta_tool.py` beside it and build its image again. In its Compose file, the health check asks for `/processes`, not `/manifest`. A parameter can no longer have the name of an input.
+  - In another language: [the protocol](packages/schemas/tools/README.md) is new.
+  - Recipes stay as they are.
+
+### Security
+
+- **A CSV export no longer carries formulas** (D-265). A spreadsheet can run text that starts with `=`, `+`, `-` or `@` when it opens the file, so someone could hide a formula in a public layer for the people who export it. Such text, and such a column name, now gets an apostrophe in front. Numbers, also negative ones, stay as they are. For the exact text choose GeoPackage, GeoJSON or another format. Files exported before are not changed: they are deleted after seven days, unless the operator changed that.
+- **A custom tool can no longer fill the worker's memory** with an answer that is broken on purpose. Every answer has a limit, and one form of a broken answer went around it. Only a tool that the operator installed could do this.
+
+## [0.14.0] - 2026-12-30
+
+A storage limit for a whole installation, and database passwords off the command line.
+
+### Upgrading from 0.13.0
+
+- **Upgrade `karta-app` and the worker together:** the job that makes a layer from others has a new field. There is no migration.
+- **Take the new files in `deploy/` and `scripts/`.** The fix for the passwords under Security is in them. If you run `scripts/db-setup.sh`: it now refuses two forms of `KARTA_DB_ADMIN_URL`, also named there.
+- New setting, optional: `KARTA_STORAGE_MAX_BYTES`. The new `deploy/compose/compose.app.yaml` passes it on. Without it nothing changes.
+- The bundled Hatchet Lite goes from 0.126.7 to 0.126.8. Tokens stay as they are.
+
+### Added
+
+- **A storage limit for a whole installation** (D-263). `KARTA_STORAGE_MAX_BYTES` is the most that everyone together may store, admins too. It counts what the limit per person counts: the files people sent, and layers made from other layers. Tables, tiles and exports made from them don't count. When it is reached, every new file is refused with `409 installation_storage_limit`, and the message says how much the installation has left, or that it is full; what is there stays, and deleting files makes room. Unset by default.
+- **What an installation stores, in numbers** (D-263). `/api/metrics` has `karta_storage_counted_bytes` and `karta_storage_limit_bytes` (exact), `karta_database_size_bytes` (exact) and `karta_storage_objects_bytes` (an estimate from the records). Admins see the same on the dashboard, in a new Storage card, which says when the installation is nearly full. Where people add files, they see what the installation uses, when it has a limit. `GET /api/me/storage` answers `installation` there, and leaves it out where there is no such limit.
+
+### Changed
+
+- The dashboard's **Storage used** figure for admins is now the Storage card, which says what each of its numbers is (D-263). `GET /api/stats`, an internal operation, no longer answers `storageBytes`.
+- Hatchet Lite 0.126.8 instead of 0.126.7.
+- Messages from the server and the worker write sizes under 1 KB as the panel does: `512 B`, not `512 bytes`.
+- **A personal API key can read how much storage is left** (D-264). `GET /api/me/storage` answers a key with its own person's figures, and the installation's where it has a limit. It answered `403 key_not_allowed` before. A script can so learn the room left before it sends a file.
+
+### Fixed
+
+- **`create-token.sh --tenant` and `--remove-tenant` wait when Hatchet asks to slow down** (D-256). Hatchet lets one address sign in 10 times at once, and then once every 30 seconds. Past that it answers "too many requests", and the script stopped as if the admin's password were wrong. It now waits as long as Hatchet says and tries again, for up to two minutes, and says so. The message about a wrong password appears only when Hatchet says that the email or password is wrong.
+- **Screen readers find an error message at the bottom of the panel.** One such as "Loading data failed" was hidden from them until the keyboard's focus was in it, though Tab reached it, its link and Dismiss.
+
+### Security
+
+- **Database passwords are no longer on the command line of the scripts.** Every user of a machine can read the command lines of its processes with `ps`, those inside containers too. These could be read that way, each only while its command ran, and only by someone with a login on the machine that runs Docker:
+  - the admin password in `KARTA_DB_ADMIN_URL`, while `scripts/db-setup.sh` ran, in any of its forms (since 0.3.0);
+  - the passwords of `karta_owner`, `karta_app`, `karta_worker` and `hatchet`, for a moment at the first start of the bundled PostgreSQL (since 0.1.0);
+  - the password of Hatchet's database, while `deploy/hatchet/create-token.sh --remove-tenant` ran (0.13.0).
+
+  The scripts now hand them over in the environment or on the input of `psql`, which only the same user and root can read. `scripts/smoke/two-instances.sh` checks it in CI. Take the new `deploy/` folder with the release. **If other people have a login on that machine,** replace those passwords: [Replace a secret](docs/operations.md#replace-a-secret). On a machine that only you use, there is nothing to do. Two things `db-setup.sh` now refuses in `KARTA_DB_ADMIN_URL`: a space in the password that is not written as `%20`, and a password in a string of keywords (`host=… password=…`) rather than in a `postgresql://` address. The loader of the sample data in development no longer has the password on its command line either.
+
+## [0.13.0] - 2026-12-30
+
+Layers from rasters, recipes to share, custom tools, and files that no layer uses no longer pile up.
+
+### Upgrading from 0.12.0
+
+- **Upgrade `karta-app` and the worker together.** The first start runs migrations 0070 to 0072, which add a table and four columns.
+- **Earlier files of replaced data are deleted, from a day after the upgrade.** For each layer whose data was replaced by hand more than once, the present file and the one before stay. Older ones that no other layer uses are deleted a day after the upgrade (`KARTA_BUILD_GRACE_PERIOD`, 24 hours by default). Download any you still need before then (Files › Uploads). Later, such a file goes a day after the replace that pushed it out.
+- **Everyone signs in once more** on an installation served over HTTPS: the sign-in cookie has a new name, and the old one is no longer read (D-257). API keys go on working. A script that signs in and keeps the cookies it is sent needs no change; one that builds the cookie's name itself must use the new one. Installations on plain HTTP are not affected.
+- **Deleting a layer in the panel now deletes its file too,** unless you untick the box. The API is unchanged: `DELETE /api/layers/{id}` keeps the file unless `deleteUpload` names it.
+- **Take the new files in `deploy/` and `scripts/`.** The Compose files for `karta-app` and the worker pass the new settings on. `karta-app` now gets `KARTA_BUILD_GRACE_PERIOD` too: if you set it for the worker, the same time holds for the earlier files above. `scripts/db-setup.sh` and `deploy/hatchet/create-token.sh` have new options and work as before without them.
+- New settings, all optional: `KARTA_RECIPE_MAX_PIXELS` (250,000,000), `KARTA_UNUSED_UPLOAD_DAYS` (none: files that no layer uses stay) and `KARTA_ADMIN_PASSWORD_TEMPORARY` (false). For custom tools: `KARTA_TOOLS` (none), the same on every worker, and `KARTA_TOOL_MAX_BYTES` (2 GiB).
+- Without custom tools, nothing new runs on your server.
+
+### Added
+
+- **Start a recipe from a raster of values,** such as heights (D-261). **Steepness** works out how steep the ground is. **Areas or lines by value** turns the raster into areas between the values you choose, or into lines at them. "Land under 10 degrees" is these two steps and a filter. The edges of such areas follow the cells of the raster, like steps.
+- **Numbers from a raster:** add the average, lowest, highest or sum of a raster's cells to each area of a layer, from its values or its steepness (D-261). Karta reads the file you uploaded, not the map tiles, so that slopes are right away from the equator too.
+- **Recipes as files** (D-262). **Save as a file…** on a layer made from others, and **Open a file** under **From other layers**, in the same Karta or another. You choose a layer for each one that the recipe needs. The file has no data, but it has titles, field names and the values of conditions.
+- **Custom tools, experimental** (D-260). An operator can add calculations of their own as steps of a recipe. A tool runs in a container beside the worker, without internet and without Karta's passwords. **Settings › Tools** lists the installed ones for admins, and **Made from** shows what a tool was given and what it reported. How tools work can change in any release.
+- **The first custom tool, `available-land`:** how much land in each region could hold wind or solar parks, and how many megawatts at most. It is an upper limit, not a forecast, and its results for wind and solar can't be added. Each release has its image, and it is off unless you add it. Its code is under the MIT licence.
+- In the API, all **experimental**: the recipe steps `slope`, `contours`, `zonal` and `custom`, `GET /api/tools`, and `usedTools` in a layer's recipe. The MCP server has a new tool, `list_custom_tools`, and `make_layer` takes the new steps.
+- **Remove one instance from a shared PostgreSQL server** (D-255): `scripts/db-setup.sh --remove-instance NAME` drops the database `NAME` and its three logins, as `--instance` made them. It asks you to type the name, or takes `--confirm NAME` where there is no terminal. It refuses a name that is not an instance, and refuses while anyone is connected to the database. The groups and the other instances stay, as do the instance's files in storage and its Hatchet tenant. [Operations](docs/operations.md#remove-an-instance-from-a-shared-postgresql-server) has the steps.
+- **Several instances of Karta on one Hatchet Lite, each in a tenant of its own** (D-256). `deploy/hatchet/create-token.sh --tenant NAME` finds or makes the tenant and prints a token for it, or writes it into the instance's `.env` with `--env-file PATH`. A token reaches its own tenant only. `--remove-tenant NAME` revokes the tenant's tokens and removes it. Without these options the script works as before. `scripts/smoke/two-tenants.sh` checks two whole instances on one Hatchet Lite.
+- **A setting for how long a file that no layer uses is kept** (D-258): `KARTA_UNUSED_UPLOAD_DAYS`, unset by default, so such files are kept as before. With a number, Karta deletes the file of a deleted layer, a file whose load failed and the like once nothing has used it for so many days, counted from when it was last used. A failed load can be retried until then. The file before the present one of a layer that is still there is never deleted by it. The panel says after how many days such files go.
+- **Files › Uploads shows what can go.** A column names the layers that use each file, or says that it is an earlier file of a layer whose data was replaced, or that nothing uses it; another says who uploaded it. The filter **No layer uses it** lists the files that nothing needs, and the page says how much they hold, how much of that counts for you, and after how many days such files are deleted where the setting is on. The question before a delete names the number of files and their size, and the ticked files that are in use and stay.
+- The API: `GET /api/uploads` takes `unused` and answers `totalSize` and `ownSize`; each upload says `mine`, `layers`, `layerCount` and `earlierOf`. `GET /api/me/storage` answers `unused` and `unusedDays`.
+- **The first admin's password can be temporary** (D-259). With `KARTA_ADMIN_PASSWORD_TEMPORARY=true`, the admin that Karta creates at its first start must choose their own password when they first sign in. Until then the panel shows only that page, and the API answers `403 password_change_required` to everything else, to their API keys too. Use it when you set Karta up for someone else. The default is false, and nothing changes for an installation that has users.
+- `GET /api/me` has `mustChangePassword`.
+
+### Changed
+
+- **Several messages at once are a stack.** The newest is in front, and closing it shows the one before. Point at the stack to see up to three. They used to stand above each other and could cover the buttons of an open window.
+- **Sign-in cookies are bound to the exact host** (D-257). Over HTTPS they are now named `__Host-karta.session_token`, `__Host-karta.state` and `__Host-karta.dont_remember`, in place of `__Secure-better-auth.…`. A browser takes such a cookie only from the host itself, so another site under the same parent domain can no longer replace someone's session or sign them out. Operators with several installations under one parent domain: see [the operations guide](docs/operations.md#several-installations-under-one-parent-domain).
+- **Deleting a layer deletes its uploaded file too, in the panel** (D-258, changes D-156). The box in the dialog is ticked; untick it to keep the file. Deleting several layers at once has the same box. A file that another layer or a job still uses is kept.
+- **After a layer's data is replaced, Karta keeps the present file and the one before.** Older files of the layer are deleted by the clean-up a day later (`KARTA_BUILD_GRACE_PERIOD`), as a schedule's files already were.
+
+### Fixed
+
+- `scripts/prod-smoke.sh` deletes the files it uploads, and checks at the end that none is left. Before, each run with `SMOKE_UPLOAD=multipart` left a file of about 70 MiB. Files that earlier runs left are listed in Files › Uploads with the filter **No layer uses it**.
+- **The notes on how long Hatchet keeps runs were unclear:** on an installation with the bundled Hatchet, its first tenant says 30 days (`720h`) in Hatchet's database, although the Compose block sets 7 days (D-240). Nothing was wrong with the disk: Hatchet drops old runs by the server's setting alone, so runs go after 7 days on new and existing installations. The tenant's number only bounds how far back Hatchet's API reads. The decision and `docs/operations.md` now say so. Nothing to run.
+
+## [0.12.0] - 2026-12-29
+
+Layers made from other layers, which follow them.
+
+### Upgrading from 0.11.0
+
+- **Upgrade `karta-app` and the worker together.** The first start runs migration 0069, which adds three tables.
+- **Take the new files in `deploy/`.** The bundled PostgreSQL now starts with a limit on the memory of each of its processes. Unset, it is two fifths of the memory it has; `KARTA_POSTGRES_PROCESS_MEMORY` sets another, and `0` turns it off.
+- New settings, all optional: `KARTA_RECIPE_MAX_FEATURES` (1,000,000), `KARTA_RECIPE_TIMEOUT_SECONDS` (900) and `KARTA_RECIPE_MAX_BYTES` (10 GiB).
+- Where people have a storage limit (`KARTA_USER_STORAGE_MAX_BYTES`), the tables of layers they make this way count too.
+
+### Added
+
+- **Make a layer from other layers** (D-253). Under **Add layer**, **From other layers** starts with a layer you have and changes it step by step: filter it, keep what is near or inside something else, add fields from another layer or count its features, draw an area around each feature, clip, erase, or merge. "The schools within 2 km of a flood zone" is one step. No source layer is changed. For publishers and admins, with vector layers that they may read and export whole and that have no row rule.
+- **The new layer stays current.** Karta makes it again when one of its layers changes, at most every 10 minutes, or at times you set. Its styles, permissions and maps stay. The layer's page says what it is made from, whether it is up to date, and how many features each step left. **Keep as it is** ends that and makes it an ordinary layer.
+- **A row rule names the layers made from a layer** before it is saved: they keep every row, and have permissions of their own. In the API, the answer has them in `madeLayers`.
+- The API has these operations under **Recipes**. They are **experimental**: they may change in any version (D-254).
+- **An AI agent can make such layers too,** with the MCP tool `make_layer`, and the agents' guide says how to write a recipe.
+
+### Changed
+
+- The API reference has a third mark beside Stable and Internal: **Experimental**, for operations that you can use but that may still change ([The API promise](docs/api-stability.md), D-254).
+
+## [0.11.0] - 2026-12-29
+
+Maps made with an AI agent of your own, and fewer things that can go wrong on a server.
+
+### Upgrading from 0.10.3
+
+- The tile cache is emptied once, by a migration: cached layers draw each tile again when it is next asked for (D-249).
+- `KARTA_TILE_CACHE_SWEEP_CRON` does nothing any more: you can take it out of `.env` (D-247).
+
+### Added
+
+- **A guide for AI agents, on every server.** Give an agent your server's address and an API key: `/llms.txt` leads it to a guide with three complete examples, and to a description of only the calls that make a map, in less than 100 KB instead of the full 880. They need no sign-in and say nothing about what is on the server. The guide is on the website too (D-244).
+- **An AI agent can make maps in Karta,** over the Model Context Protocol (MCP) at `/api/mcp`. It signs in with a personal API key and has the rights of the key's person: it looks at layers, writes styles, uploads files, and makes, saves and checks maps. New maps are private. It can't delete anything, make anything public, or change what is public already. A key makes at most 60 changes a minute this way, and the audit log says that they came through MCP. The address and its tools may still change (D-245).
+- The API keys page has a text to copy for your AI agent, with the address where it begins. The key is not in it: you paste that when the agent asks (D-244).
+- An API key that writes may send pictures for a map's page (`POST /api/maps/{id}/images`), so that a script makes a designed page from start to end (D-252).
+- **From a map to the style of a layer:** the layer's settings in the map editor link to its style, in a new tab.
+
+### Changed
+
+- The ready-made page Dashboard prefers fields that you labelled or kept in the popups. Without a category among them, it shows how a number is spread, and filters by it.
+- Short messages, such as "Saved.", appear at the bottom centre of the panel.
+- Buttons in the map editor's drawers take the full width, or share it.
+- **Cached tiles cost the server far less.** They are compressed once, when they are stored, instead of for each visitor. A cached tile of 180 KB took 0.9 ms of `karta-app`'s processor time instead of 6.9, and the cache of a layer of polygons takes about a quarter less space (D-249).
+- **Less housekeeping.** The hourly cleanup now also deletes expired tiles of the tile cache, so the sweep every 15 minutes is gone, with its setting `KARTA_TILE_CACHE_SWEEP_CRON`. Expired tiles are still never served; they stay on the disk up to 45 minutes longer. With `KARTA_CLEANUP_CRON=off`, or a rare cleanup, they stay longer. The records of cleanups and tile purges that went well are deleted after 30 days (D-247).
+- A file that can't be deleted no longer holds up the rest of a cleanup.
+- **Links in a map's texts can stay on your Karta:** `/m/storms` and `#filter=…` work in its description, text blocks and popup texts, where they were dropped. A button and a picture take a bare `#filter=…` too. It changes the filters of the map in place. Values of the data still link to full web addresses only.
+- The API description and the guides say how a program reads a private layer through a public map: `?map=<the map's slug>`.
+- `PATCH /api/maps/{id}` with `visibility` still answers 400, and now says where to send it.
+- Hatchet Lite 0.126.7 instead of 0.126.0. It updates its own database at the first start, in a few seconds, and keeps jobs that wait.
+
+### Fixed
+
+- The address that Karta makes from a long title ends after a whole word.
+- On a phone, an open popup lies over the map's buttons, and the map moves until all of the popup shows. Before, the buttons covered its title, or it ran off the edge.
+- Numbers stored in 4 bytes show as they were written, such as 5.2 instead of 5.199999809265137.
+- A popup's close button no longer lies over a short text of your own.
+- The dashboard's figures show their whole names in a window 1280 px wide.
+- A GeoPackage with a true/false field that has a default loads. Its columns then get no defaults in Karta; the values are all there.
+- A legend writes limits that were worked out from the data as the style form does: 8.61, not 8.6099996566772. Which features are in which class stays the same.
+- **A job that starts a second time isn't disturbed by its first run.** When a worker is silent for 30 seconds, its jobs start again elsewhere. If the first worker was only slow, it could end the new run's job, or delete its table or its export file. Now it changes nothing any more (D-246).
+- A database connection that is lost in the middle of a request, such as when PostgreSQL restarts, no longer ends the whole of karta-app. Only that request fails.
 
 ## [0.10.3] - 2026-12-28
 
@@ -702,7 +938,14 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.10.3...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/mikoding9/kartacms/compare/v0.16.0...v0.17.0
+[0.16.0]: https://github.com/mikoding9/kartacms/compare/v0.15.0...v0.16.0
+[0.15.0]: https://github.com/mikoding9/kartacms/compare/v0.14.0...v0.15.0
+[0.14.0]: https://github.com/mikoding9/kartacms/compare/v0.13.0...v0.14.0
+[0.13.0]: https://github.com/mikoding9/kartacms/compare/v0.12.0...v0.13.0
+[0.12.0]: https://github.com/mikoding9/kartacms/compare/v0.11.0...v0.12.0
+[0.11.0]: https://github.com/mikoding9/kartacms/compare/v0.10.3...v0.11.0
 [0.10.3]: https://github.com/mikoding9/kartacms/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/mikoding9/kartacms/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/mikoding9/kartacms/compare/v0.10.0...v0.10.1

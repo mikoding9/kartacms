@@ -6,7 +6,17 @@ import sys
 
 from hatchet_sdk import Hatchet
 
-from karta_worker import attachment_files, grants, loads, raster, temp_files, tools
+from karta_worker import (
+    attachment_files,
+    grants,
+    loads,
+    raster,
+    recipe_raster,
+    temp_files,
+    tool_client,
+    tool_registry,
+    tools,
+)
 from karta_worker.schedule import reconcile_schedules
 from karta_worker.slots import slots_from_env
 from karta_worker.startup import (
@@ -27,6 +37,7 @@ from karta_worker.tasks import (
     layer_fields,
     noop,
     raster_build,
+    recipe_run,
     sprite_build,
     tile_cache_purge,
     vector_ingest,
@@ -53,6 +64,12 @@ def main(argv: list[str] | None = None) -> None:
         attachment_files.Limits.from_env()
         slots = slots_from_env()
         loads.at_once_from_env()
+        recipe_run.max_features_from_env()
+        recipe_run.timeout_from_env()
+        recipe_run.max_bytes_from_env()
+        recipe_raster.max_pixels_from_env()
+        tool_client.tools_from_env()
+        tool_client.max_bytes_from_env()
     except ValueError as e:
         sys.exit(f"karta-worker cannot start: {e}")
 
@@ -74,6 +91,7 @@ def main(argv: list[str] | None = None) -> None:
     # Tables loaded before D-127 get the editing grants too; never fatal.
     grants.sweep_at_start()
     temp_files.drop_leftovers()
+    tool_registry.start()
 
     hatchet = Hatchet()
     workflows = [
@@ -87,6 +105,7 @@ def main(argv: list[str] | None = None) -> None:
         *tile_cache_purge.register(hatchet),
         *vector_tile_build.register(hatchet),
         *raster_build.register(hatchet),
+        *recipe_run.register(hatchet),
         *export.register(hatchet),
         *attachment_process.register(hatchet),
         *attachment_import_read.register(hatchet),
@@ -98,7 +117,8 @@ def main(argv: list[str] | None = None) -> None:
         hatchet,
         {
             cleanup.TASK_NAME: cleanup.cleanup_crons(),
-            tile_cache_purge.SWEEP_TASK_NAME: tile_cache_purge.sweep_crons(),
+            # Folded into the cleanup (D-247). Hatchet keeps the cron of a task that is gone.
+            "tile_cache_sweep": [],
         },
     )
     worker = hatchet.worker("karta-worker", workflows=workflows, slots=slots)

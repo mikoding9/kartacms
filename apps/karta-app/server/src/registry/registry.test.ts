@@ -12,6 +12,9 @@ describe("slugs", () => {
     expect(slugify("Ñandú café")).toBe("nandu-cafe");
     expect(slugify("___")).toBe("layer");
     expect(slugify("a".repeat(80))).toHaveLength(60);
+    expect(slugify("The past month's strongest earthquakes, and how deep they began")).toBe(
+      "the-past-month-s-strongest-earthquakes-and-how-deep-they",
+    );
   });
 
   it("picks the next free slug", () => {

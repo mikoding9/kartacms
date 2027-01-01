@@ -51,13 +51,19 @@ export interface Background {
 
 /** The clean-up of uploads, as passes for a maintenance timer. */
 export function uploadCleanup(
-  uploads: Pick<UploadService, "abortAbandoned" | "deleteLateFiles" | "deleteLeftScheduled">,
+  uploads: Pick<
+    UploadService,
+    "abortAbandoned" | "deleteLateFiles" | "deleteLeftScheduled" | "deleteReplaced" | "deleteUnused"
+  >,
 ): Record<string, (signal: AbortSignal) => Promise<unknown>> {
   return {
     "abandoned uploads": (signal) =>
       uploads.abortAbandoned({ olderThanMs: ABANDONED_UPLOAD_AFTER_MS, signal }),
     "late files": (signal) => uploads.deleteLateFiles({ signal }),
     "files of old schedules": (signal) => uploads.deleteLeftScheduled({ signal }),
+    // D-258.
+    "files of replaced data": (signal) => uploads.deleteReplaced({ signal }),
+    "files that no layer uses": (signal) => uploads.deleteUnused({ signal }),
   };
 }
 

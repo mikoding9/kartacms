@@ -25,8 +25,11 @@ export type HttpMethod = "get" | "post" | "put" | "patch" | "delete";
  */
 export type RouteAuth = "public" | "user" | "publisher" | "manage" | "admin" | "tile";
 
-/** Whether a route is promised (D-220). */
-export type Stability = "stable" | "internal";
+/**
+ * Whether a route is promised (D-220). `experimental` (D-254): for everyone to try, and
+ * may still change in any version.
+ */
+export type Stability = "stable" | "experimental" | "internal";
 
 /** One response of a route. */
 export interface ResponseDoc {

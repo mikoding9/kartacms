@@ -73,9 +73,9 @@ export function mapsList(maps: MapSummary[] | (() => MapSummary[]), me = "u1"): 
         (!query.has("owner") || (map.owner?.id === me) === (query.get("owner") === "me")) &&
         (!query.has("visibility") || map.visibility === query.get("visibility")) &&
         (flag("listed") === undefined || (map.listed ?? true) === flag("listed")) &&
-        (flag("editable") === undefined || (map.canEdit ?? true) === flag("editable")) &&
+        (flag("editable") === undefined || map.canEdit === flag("editable")) &&
         (!q ||
-          [map.title, map.description ?? "", ...(map.keywords ?? [])].some((text) =>
+          [map.title, map.description ?? "", ...map.keywords].some((text) =>
             text.toLowerCase().includes(q),
           )),
     );
@@ -204,6 +204,12 @@ export function makeLayer(overrides: Partial<Layer> = {}): Layer {
     currentBuildId: null,
     revision: 3,
     visibility: "private",
+    keywords: [],
+    searchAttributes: [],
+    canExport: true,
+    canEdit: false,
+    dataSize: null,
+    hasRecipe: false,
     title: "Country borders",
     description: null,
     attribution: null,

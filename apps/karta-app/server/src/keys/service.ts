@@ -310,6 +310,7 @@ export function createApiKeyService(
           email: schema.users.email,
           role: schema.users.role,
           status: schema.users.status,
+          mustChangePassword: schema.users.mustChangePassword,
           teams: teamsOfUser,
         })
         .from(schema.apiKeys)
@@ -335,6 +336,7 @@ export function createApiKeyService(
                 isAdmin: can({ role: row.role }, "administer"),
                 teams: row.teams,
                 active: row.status === "active",
+                mustChangePassword: row.mustChangePassword === true,
               }
             : null,
       };

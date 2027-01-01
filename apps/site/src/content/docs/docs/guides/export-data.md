@@ -26,7 +26,7 @@ The file waits under **Files**, in **Exports**. It is kept for seven days, unles
 |---|---|
 | **GeoPackage** | The default. Keeps the layer's title and description |
 | **GeoJSON** | Always longitude and latitude (WGS84) |
-| **CSV** | Points get two columns, other shapes are written as WKT text |
+| **CSV** | For spreadsheets. Points get two columns, other shapes are written as WKT text. Text that a spreadsheet could run as a formula gets an apostrophe in front: `=1+1` becomes `'=1+1`. For the exact text, choose another format |
 | **Shapefile** | A zip. Layers with several kinds of shape give one file for each. At most 2 GB |
 | **FlatGeobuf** | Suits large layers |
 | **KML** | For Google Earth. Always WGS84 |

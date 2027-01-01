@@ -1,4 +1,4 @@
-# The default rules, without the upgrade test's fixture: a database of 0.6.0 with
+# The default rules, without the upgrade test's fixture: a database of 0.13.0 with
 # throwaway secrets that exist nowhere else.
 # Single findings elsewhere go into .gitleaksignore.
 [extend]

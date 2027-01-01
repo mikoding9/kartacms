@@ -22,6 +22,26 @@ The file goes straight from your browser to the storage. The largest file is 2 G
 - **The layers are private.** The team can read, export and edit them, and its publishers manage them.
 - **Karta keeps the original file.** Whoever manages the layer can download it again, on the layer or under **Files**, in **Uploads**.
 
+## Delete a layer and its file
+
+**Delete layer** is in the layer's **More actions** menu. The data loaded from the file goes with the layer.
+
+- **The file goes too.** The box **Also delete the uploaded file** is ticked. Untick it to keep the file under **Files**, in **Uploads**.
+- **A file that another layer came from stays.** The box is then off, and names the other layers.
+- **A kept file counts** against your storage limit, and against that of the whole installation, where the operator set one.
+
+## Files that no layer uses
+
+A file can stay behind without a layer: you kept it when you deleted its layer, or its load failed.
+
+1. Open **Files**, then **Uploads**. The column **Used by** names the layers that use each file, and says **Nothing** for a file that no layer uses.
+2. Choose **No layer uses it** in the filter **Used by**. The line above the list says how many there are, how much they hold, and how much of that counts for you. Deleting a file that someone else uploaded makes room for them, not for you.
+3. Delete one with the delete button at the end of its row, or tick several and choose **Delete**. Karta asks first, with the number of files and their size. Ticked files that are still in use are named and kept.
+
+The page also says how much of your storage such files hold. The operator can have Karta delete them by itself after a number of days ([Settings](/docs/operate/settings/), `KARTA_UNUSED_UPLOAD_DAYS`). The page then says after how many days.
+
+After a layer's data was [replaced](/docs/guides/replace-a-layers-data/), the file before the present one says **Earlier file of** and the layer's name. Karta keeps it on purpose, so it is not listed as a file that no layer uses. You can still delete it by hand.
+
 ## Coordinate systems
 
 Karta keeps the coordinate system of the file and converts for the map. A Shapefile needs its `.prj` file inside the zip. A file that does not say which system it uses is refused, except GeoJSON, which is always longitude and latitude (WGS84).

@@ -1,7 +1,18 @@
 import type { MapGeoJSONFeature, Map as MapLibreMap, Popup } from "maplibre-gl";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { followPointer, HOVER_SOURCE } from "./interaction.ts";
+import { beyondEdge, followPointer, HOVER_SOURCE } from "./interaction.ts";
 import type { ViewerLayer } from "./style.ts";
+
+describe("a popup at the edge of a phone", () => {
+  it("says how far the map has to move for all of it to show", () => {
+    const phone = { left: 0, right: 390 };
+    expect(beyondEdge({ left: 40, right: 340 }, phone)).toBe(0);
+    expect(beyondEdge({ left: 110, right: 410 }, phone)).toBe(28);
+    expect(beyondEdge({ left: -60, right: 240 }, phone)).toBe(-68);
+    // No room for all of it: from its beginning.
+    expect(beyondEdge({ left: 100, right: 500 }, phone)).toBe(92);
+  });
+});
 
 const layer = {
   layerId: "1",
@@ -91,6 +102,11 @@ describe("what lights up under the pointer", () => {
       lit: [{ type: "Feature", properties: {}, geometry }],
       added: [],
     });
+  });
+
+  it("is lit once where a fill and its outline both draw it", () => {
+    const outline = feature(7, "line");
+    expect(point([feature(7, "fill")], [feature(7, "fill"), outline]).lit).toHaveLength(1);
   });
 
   it("lies beside a line's place, with the offset of the line under the pointer (D-232)", () => {

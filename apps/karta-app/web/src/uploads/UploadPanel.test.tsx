@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Job, Upload, UploadSettings } from "../api/types.ts";
@@ -24,6 +24,8 @@ const SETTINGS: UploadSettings = {
   multipartThreshold: 500,
   partSize: 100,
   extensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
+  vectorExtensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
+  rasterExtensions: [],
 };
 
 const UPLOAD: Upload = {
@@ -114,16 +116,17 @@ describe("Add layer › Upload a file", () => {
     });
     const input = await openUpload();
     expect(await screen.findByText("You use 40 B of 100 B.")).toBeInTheDocument();
-    used = 10;
     await events.upload(input, file(61));
     expect(
-      await screen.findByText(/“roads.gpkg” is 61 B, and you have 60 B of storage left/),
+      await screen.findByText(/“roads.gpkg” is 61 B, and you have 60 B left of your 100 B/),
     ).toBeInTheDocument();
     expect(calls.some((call) => call.method === "POST")).toBe(false);
-    // It has asked again: there is room by now.
-    expect(await screen.findByText("You use 10 B of 100 B.")).toBeInTheDocument();
+    // Room was made elsewhere while the page stayed open: choosing asks again first.
+    used = 10;
     await events.upload(input, file(61));
     expect(await screen.findByRole("button", { name: "Upload" })).toBeInTheDocument();
+    expect(screen.getByText("You use 10 B of 100 B.")).toBeInTheDocument();
+    expect(screen.queryByText(/ left of /)).toBeNull();
   });
 
   it("shows no storage without a limit, and the server's word when it refuses (D-196)", async () => {
@@ -138,6 +141,42 @@ describe("Add layer › Upload a file", () => {
     expect(screen.queryByText(/You use/)).toBeNull();
     await events.click(await screen.findByRole("button", { name: "Upload" }));
     expect(await screen.findByText("There is not enough room for this.")).toBeInTheDocument();
+  });
+
+  it("says what the installation uses, and refuses a file that does not fit in it (D-263)", async () => {
+    const message =
+      "This file does not fit: the installation has 10 B left of its 1000 B. Deleting files that are no longer needed makes room.";
+    let used = 990;
+    const { calls } = setup(undefined, {
+      "GET /api/me/storage": () => ({
+        body: { used: 40, limit: null, installation: { used, limit: 1000 } },
+      }),
+      "POST /api/uploads": {
+        status: 409,
+        body: { error: "installation_storage_limit", message, limit: 1000, used: 990 },
+      },
+    });
+    const input = await openUpload();
+    // The line stays short; an admin gets the way to make room beside it.
+    const line = await screen.findByText(/^The installation uses 990 B of 1000 B\./);
+    expect(within(line).getByRole("link", { name: "Files that no layer uses" })).toHaveAttribute(
+      "href",
+      "/files/uploads?unused=true",
+    );
+    await events.upload(input, file(61));
+    expect(
+      await screen.findByText(
+        "“roads.gpkg” is 61 B, and the installation has 10 B left of its 1000 B. Delete files that are no longer needed.",
+      ),
+    ).toBeInTheDocument();
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    // Room was made while the page stayed open: the check asks again, and never
+    // contradicts the line above it. Someone else then took it, and the server says so.
+    used = 900;
+    await events.upload(input, file(61));
+    await events.click(await screen.findByRole("button", { name: "Upload" }));
+    expect(screen.getByText(/^The installation uses 900 B of 1000 B\./)).toBeInTheDocument();
+    expect(await screen.findByText(message)).toBeInTheDocument();
   });
 
   it("checks the file before uploading anything", async () => {

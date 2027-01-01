@@ -161,6 +161,7 @@ describe("GET /api/metrics", () => {
       "Metrics: could not read schedules: no permission",
       "Metrics: could not read background: no permission",
       "Metrics: could not read webhooks: no permission",
+      "Metrics: could not read storage: no permission",
     ]);
   });
 

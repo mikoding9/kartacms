@@ -1,8 +1,7 @@
 name: Release
 
-# For a version tag (vX.Y.Z): publishes the karta-app and karta-worker images
-# to GHCR, each built natively on amd64 and arm64 and joined into one
-# multi-arch tag, then creates the GitHub Release from the tag's CHANGELOG
+# For a version tag (vX.Y.Z): publishes the images of karta-app and karta-worker to
+# GHCR, each built natively on amd64 and arm64 and joined into one multi-arch tag, then creates the GitHub Release from the tag's CHANGELOG
 # section, with the deploy bundle attached (D-147).
 #
 # Everything published carries a signed statement of where it was built, and

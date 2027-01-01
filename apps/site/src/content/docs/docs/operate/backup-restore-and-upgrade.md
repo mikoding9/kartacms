@@ -68,6 +68,8 @@ Try a restore on another machine once, before you need it.
 
 There is no way back to an older version except a restore, so make a backup first.
 
+If your version is older than 0.13.0, upgrade to 0.16.0 first and start it once. Then go on to the newest.
+
 1. Read the [changelog](https://github.com/mikoding9/kartacms/blob/main/CHANGELOG.md) for every version between yours and the new one. "Upgrading from" says what you must do.
 2. Back up.
 3. Download the new version's files, [check them](/docs/operate/check-a-release/), and unpack them over the old ones. Your `.env` stays.

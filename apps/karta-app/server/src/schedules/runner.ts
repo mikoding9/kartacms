@@ -18,6 +18,10 @@
  * Whoever manages the layer sees it and can change it or turn it off. What only
  * an admin may do, a private address, stays tied to the address an admin saved
  * and to the operator's list as it is at each run.
+ *
+ * Except for a layer made from other layers (D-253): its runs read those, so they use the
+ * rights that its recipe's owner has at that moment. Besides the clock and a person, a
+ * change of a source asks for them.
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -52,9 +56,19 @@ import { ApiError } from "../errors.js";
 import type { JobQueue, RunState } from "../jobs/queue.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
 import { type Downloader, type DownloadInit, OutboundError } from "../net/types.js";
+import { lockForChange } from "../permissions/manage.js";
 import { reason } from "../reason.js";
+import {
+  hasRecipeSql,
+  notStoppedSql,
+  recordStop,
+  stopRecipe,
+  tooOftenSql,
+} from "../recipes/made.js";
+import { followSources, recipeOf, recordRun, STOP_MESSAGES } from "../recipes/run.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import { type SecretBox, SecretDecryptError } from "../secrets.js";
+import type { StorageLimit } from "../uploads/limit.js";
 import {
   extensionOf,
   REPLACE_JOB_TYPES,
@@ -63,7 +77,7 @@ import {
   uploadKind,
 } from "../uploads/service.js";
 import { fileExtension } from "./file-type.js";
-import { databaseNow, isStopped, MAX_FAILURES, type ScheduleRow } from "./service.js";
+import { databaseNow, isStopped, MAX_FAILURES, type ScheduleRow } from "./state.js";
 import { nextRun } from "./when.js";
 
 /** How often a run that broke is tried again (Hatchet does it). */
@@ -107,7 +121,7 @@ export interface ScheduleRunner {
   stop(): Promise<void>;
 }
 
-export interface ScheduleRunnerOptions {
+export interface ScheduleRunnerOptions extends StorageLimit {
   db: Db;
   queue: Pick<JobQueue, "enqueue" | "runState">;
   /** What a host is called in Hatchet: a hash that doesn't tell its name. */
@@ -115,7 +129,7 @@ export interface ScheduleRunnerOptions {
   downloader: Pick<Downloader, "download">;
   uploads: Pick<UploadService, "receive" | "recordReplace" | "discard" | "tidyScheduled">;
   registry: Pick<LayerRegistry, "refresh" | "rebuildFailed">;
-  jobs: Pick<JobService, "enqueue">;
+  jobs: Pick<JobService, "record" | "enqueue">;
   secrets: Pick<SecretBox, "decrypt">;
   audit?: Pick<AuditService, "record"> | undefined;
   log?: ((message: string) => void) | undefined;
@@ -128,7 +142,10 @@ export interface ScheduleRunnerOptions {
 type Layer = Pick<
   typeof schema.layers.$inferSelect,
   "id" | "slug" | "kind" | "sourceType" | "uploadId"
->;
+> & {
+  /** It is made from other layers (D-253). */
+  made: boolean;
+};
 
 interface Run {
   own: OwnRun;
@@ -225,6 +242,16 @@ const hostnameOf = (url: string | null): string | null =>
   url !== null && URL.canParse(url) ? new URL(url).hostname : null;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * No other layer is being made for the owner of this one's recipe, if the storage limit
+ * holds for them: then only one is at a time (D-253, recipes/retry.ts).
+ */
+const ownerIsFree = (layerId: SQL) => sql`not exists (select 1 from ${schema.recipes} r
+  join ${schema.users} u on u.id = r.owner_id and u.role <> 'admin'
+  join ${schema.jobs} j on j.type = 'recipe_run' and j.status in ('queued', 'running')
+    and j.payload ->> 'owner_id' = r.owner_id::text
+  where r.layer_id = ${layerId})`;
 
 /** Not while a replace or a build of the layer is going on (D-116). */
 const layerIsFree = (layerId: SQL) => sql`not exists (select 1 from ${schema.jobs} j
@@ -437,7 +464,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
     for (const { layerId, id, jobId, type, status, error, result } of ended) {
       if (id === null) continue;
       const own = { layerId, id, jobId };
-      if (type === "vector_ingest" && status === "succeeded") {
+      if ((type === "vector_ingest" || type === "recipe_run") && status === "succeeded") {
         if (await goOnWithBuild(own, result)) {
           again = true;
           continue;
@@ -471,8 +498,14 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
         .where(
           and(
             isNull(s.runId),
-            or(isNotNull(s.runRequestedAt), and(s.enabled, sql`${s.nextRunAt} <= now()`)),
+            or(
+              isNotNull(s.runRequestedAt),
+              and(s.enabled, sql`${s.nextRunAt} <= now()`, notStoppedSql(sql`${s.layerId}`)),
+            ),
             layerIsFree(sql`${s.layerId}`),
+            // Not sent only to be given back.
+            sql`not (${hasRecipeSql(sql`${s.layerId}`)} and ${tooOftenSql(sql`${s.layerId}`)})`,
+            options.userStorageMaxBytes === undefined ? undefined : ownerIsFree(sql`${s.layerId}`),
           ),
         )
         .orderBy(asc(sql`coalesce(${s.runRequestedAt}, ${s.nextRunAt})`), asc(s.layerId))
@@ -692,6 +725,31 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
     return build;
   }
 
+  /**
+   * Makes a layer again from its sources (D-253), with the rights that its recipe's owner
+   * has now. A recipe that may no longer run stops for good, and the layer keeps its data.
+   */
+  async function remake({ own, layer }: Run): Promise<Outcome | JobRow | "later"> {
+    return transact(db, async (tx) => {
+      // As in reload: what decides is the update in giveJob.
+      const [still] = await tx.select({ id: s.runId }).from(s).where(mine(own));
+      if (!still) throw new RunGone();
+      const { layer: locked } = await lockForChange(tx, null, layer.id);
+      const recipe = await recipeOf(tx, layer.id);
+      if (!recipe) throw new RunGone();
+      const run = await recordRun(tx, jobs, options, layer.id, recipe);
+      if ("job" in run) {
+        await giveJob(tx, own, run.job.id);
+        return run.job;
+      }
+      if ("later" in run) return "later";
+      if (await stopRecipe(tx, layer.id, run.stop)) {
+        await recordStop(tx, options.audit, locked, run.stop);
+      }
+      return { status: "failed", error: STOP_MESSAGES[run.stop] };
+    });
+  }
+
   /** Its job was recorded, but the process died before Hatchet had it: only one run of a job counts. */
   async function sendLeftJob({ layerId, id }: OwnRun): Promise<void> {
     const [left] = await db
@@ -745,6 +803,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
           kind: schema.layers.kind,
           sourceType: schema.layers.sourceType,
           uploadId: schema.layers.uploadId,
+          made: hasRecipeSql(sql`${schema.layers}.id`),
         },
         free: sql<boolean>`${layerIsFree(sql`${schema.layers.id}`)}`,
       })
@@ -762,11 +821,12 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
   async function work(run: Run, ctx: TaskContext, signal: AbortSignal): Promise<string> {
     const { own, schedule, layer } = run;
     let started = false;
-    let result: Outcome | JobRow | null;
+    let result: Outcome | JobRow | "later" | null;
     try {
       signal.throwIfAborted();
-      result =
-        layer.sourceType === "upload"
+      result = layer.made
+        ? await remake(run)
+        : layer.sourceType === "upload"
           ? await reload(run, signal, () => {
               started = true;
             })
@@ -795,6 +855,10 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
       if (!(await finish(own, { status: "failed", error }))) return "gone";
       throw new TaskFailed(error);
     }
+    if (result === "later") {
+      await giveBack(mine(own));
+      return "given_back";
+    }
     if (result && !("payload" in result)) {
       return (await finish(own, result)) ? result.status : "gone";
     }
@@ -813,6 +877,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
         and(isNull(s.runToken), isNull(s.hatchetRunId), quietFor(NEVER_SENT_AFTER_SECONDS)),
       );
       while (await settle());
+      await followSources(db);
       while (!stopping) {
         const claimed = await claim();
         if (!claimed) return;

@@ -71,6 +71,10 @@ function makeUpload(overrides: Partial<ShownUpload> = {}): ShownUpload {
     team: null,
     canDownload: true,
     inUse: null,
+    mine: true,
+    layers: [],
+    layerCount: 0,
+    earlierOf: null,
     ...overrides,
   };
 }
@@ -302,6 +306,25 @@ describe("JobsPage", () => {
 
 describe("JobDetailPage", () => {
   const layerA = makeLayer({ id: "la", title: "Roads", sourceType: "upload", uploadId: "up1" });
+
+  it.each([
+    ["running", [], null],
+    ["succeeded", [{ id: "la", slug: "roads", title: "Roads" }], "/maps/m1?add=la"],
+    ["failed", [], "/maps/m1"],
+  ] as const)(
+    "leads back to the map it was started from, when %s (D-267)",
+    async (status, layers, href) => {
+      stubFetch({
+        "GET /api/jobs/job1": { body: { job: makeJob({ status }), layers } },
+        "GET /api/uploads/up1": { body: { upload: makeUpload(), jobs: [], layers: [] } },
+      });
+      renderAt("/jobs/job1?map=m1", <JobDetailPage id="job1" />);
+      await screen.findByRole("heading", { name: "Load data" });
+      const back = screen.queryByRole("link", { name: "Back to your map" });
+      if (href) expect(back).toHaveAttribute("href", href);
+      else expect(back).toBeNull();
+    },
+  );
 
   it("shows a finished ingest with its upload and layers", async () => {
     stubFetch({
@@ -668,6 +691,210 @@ describe("UploadsPage", () => {
     expect(within(table).getByText("Failed")).toBeInTheDocument();
   });
 
+  const ROADS = { id: "l1", slug: "roads", title: "Roads" };
+  const cells = (table: HTMLElement, name: string) =>
+    within(within(table).getByRole("link", { name }).closest("tr") as HTMLElement)
+      .getAllByRole("cell")
+      .map((cell) => cell.textContent);
+
+  it("says what uses each file, and lists the files that no layer uses (D-258)", async () => {
+    const all = [
+      makeUpload({ inUse: "layer", layers: [ROADS], layerCount: 1 }),
+      makeUpload({ id: "up2", filename: "old.gpkg", size: 2048 }),
+      makeUpload({ id: "up3", filename: "new.zip", status: "pending", inUse: "job" }),
+      makeUpload({ id: "up4", filename: "bad.csv", size: 1024, status: "failed" }),
+    ];
+    const { calls } = stubFetch({
+      "GET /api/uploads": ({ url }) => {
+        const unused = new URL(url, "http://localhost").searchParams.get("unused") === "true";
+        const uploads = unused ? all.filter((u) => u.id === "up2" || u.id === "up4") : all;
+        const totalSize = unused ? 3072 : 0;
+        return { body: { uploads, total: uploads.length, totalSize, ownSize: totalSize } };
+      },
+      "GET /api/me/storage": {
+        body: { used: 6 * 1024 * 1024, unused: 3072, limit: null, unusedDays: null },
+      },
+    });
+    const { location } = renderAt("/files/uploads", <UploadsPage />);
+    const table = await screen.findByRole("table", { name: "Uploads" });
+    expect(cells(table, "roads.gpkg")).toContain("Roads");
+    expect(cells(table, "roads.gpkg")).toContain("Ada");
+    expect(cells(table, "old.gpkg")).toContain("Nothing");
+    expect(cells(table, "bad.csv")).toContain("Nothing");
+    // Still being sent: there is no file to speak of yet.
+    expect(cells(table, "new.zip")).toContain("—");
+
+    expect(
+      await screen.findByText("Files that no layer uses hold 3 KB of what you store."),
+    ).toBeInTheDocument();
+    // Nothing says that files expire where they don't.
+    expect(screen.queryByText(/are deleted after/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Show these files" }));
+    await waitFor(() => expect(screen.queryByText("roads.gpkg")).toBeNull());
+    expect(location.history.at(-1)).toBe("/files/uploads?unused=true");
+    expect(calls.at(-1)?.url).toContain("unused=true");
+    // All the person's own, and the figure was just said: not twice.
+    expect(
+      screen.getByText("2 files that no layer uses are listed. Deleting them makes room."),
+    ).toBeInTheDocument();
+    // The button is gone: the focus is on the filter it set.
+    expect(screen.queryByRole("button", { name: "Show these files" })).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Used by" })).toHaveFocus();
+  });
+
+  it("names the layers that use a file, and an earlier file of a layer (D-258)", async () => {
+    const paths = { id: "l2", slug: "paths", title: "Paths" };
+    stubFetch({
+      "GET /api/uploads": {
+        body: {
+          uploads: [
+            makeUpload({ inUse: "layer", layers: [ROADS, paths], layerCount: 5 }),
+            // Layers of another team: counted, not named.
+            makeUpload({ id: "up2", filename: "theirs.gpkg", inUse: "layer", layerCount: 2 }),
+            makeUpload({ id: "up3", filename: "busy.gpkg", inUse: "job" }),
+            makeUpload({
+              id: "up4",
+              filename: "before.gpkg",
+              earlierOf: { layer: ROADS, deletedAfter: null },
+              uploadedBy: { id: "u2", name: null },
+            }),
+            makeUpload({
+              id: "up5",
+              filename: "older.gpkg",
+              earlierOf: { layer: null, deletedAfter: "2099-12-30T10:00:00Z" },
+            }),
+            makeUpload({
+              id: "up6",
+              filename: "due.gpkg",
+              earlierOf: { layer: ROADS, deletedAfter: "2020-01-01T10:00:00Z" },
+              uploadedBy: null,
+            }),
+          ],
+          total: 6,
+        },
+      },
+    });
+    renderAt("/files/uploads", <UploadsPage />);
+    const table = await screen.findByRole("table", { name: "Uploads" });
+    expect(cells(table, "roads.gpkg")).toContain("Roads, Paths +3 more");
+    // One line, with the whole of it as its title; links in a sentence are underlined.
+    expect(within(table).getByTitle("Roads, Paths +3 more")).toHaveClass("truncate");
+    for (const link of within(table).getAllByRole("link", { name: "Roads" })) {
+      expect(link).toHaveClass("underline");
+    }
+    expect(
+      within(table)
+        .getAllByRole("link", { name: "Roads" })
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(["/layers/l1", "/layers/l1", "/layers/l1"]);
+    expect(cells(table, "theirs.gpkg")).toContain("2 layers");
+    expect(cells(table, "busy.gpkg")).toContain("A job");
+    expect(cells(table, "before.gpkg")).toContain("Earlier file of Roads");
+    // A member is not told a colleague's name.
+    expect(cells(table, "before.gpkg")).toContain("Someone else");
+    expect(cells(table, "older.gpkg").join(" ")).toMatch(
+      /Earlier file of a layerDeleted after \D*30\D/,
+    );
+    // Past its time and still there; and nobody is known to have uploaded it.
+    expect(cells(table, "due.gpkg")).toContain("Earlier file of RoadsDeleted at the next clean-up");
+    expect(cells(table, "due.gpkg")).toContain("—");
+
+    // It can still be deleted by hand; the question says what it is.
+    await userEvent.click(screen.getByRole("button", { name: "Delete before.gpkg" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "This is an earlier file of Roads, whose data was replaced since. Karta keeps the file before the present one so that the earlier data can be loaded again. The layer itself is not changed.",
+    );
+    expect(dialog).not.toHaveTextContent("You did not upload");
+  });
+
+  it("says whose room the listed files take, and when they are deleted", async () => {
+    let page = { total: 3, totalSize: 30 * 1024, ownSize: 20 * 1024 };
+    stubFetch({
+      "GET /api/uploads": () => ({
+        body: { uploads: [makeUpload({ mine: false, size: 1024 })], ...page },
+      }),
+      "GET /api/me/storage": {
+        body: { used: 6 * 1024 * 1024, unused: 29 * 1024, limit: 10 * 1024 * 1024, unusedDays: 30 },
+      },
+    });
+    const first = renderAt("/files/uploads?unused=true", <UploadsPage />);
+    expect(
+      await screen.findByText(
+        "3 files that no layer uses are listed, 30 KB in all; 20 KB of it counts for you. Deleting the others makes room for the people who uploaded them.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Files that no layer uses are deleted after 30 days."),
+    ).toBeInTheDocument();
+    // One file of a colleague: the question says so.
+    await userEvent.click(await screen.findByRole("button", { name: "Delete roads.gpkg" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "You did not upload this file: deleting it makes room for the person who did, not for you.",
+    );
+    first.unmount();
+
+    // All that the person holds in such files is listed: the line above said the figure.
+    page = { total: 3, totalSize: 30 * 1024, ownSize: 29 * 1024 };
+    const second = renderAt("/files/uploads?unused=true", <UploadsPage />);
+    expect(
+      await screen.findByText(
+        "3 files that no layer uses are listed, 30 KB in all. Part of it counts for the people who uploaded those files, not for you.",
+      ),
+    ).toBeInTheDocument();
+    second.unmount();
+
+    page = { total: 1, totalSize: 1024, ownSize: 0 };
+    renderAt("/files/uploads?unused=true", <UploadsPage />);
+    expect(
+      await screen.findByText(
+        "1 file that no layer uses is listed, 1 KB. None of it counts for you: deleting it makes room for the person who uploaded it.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says that no file is unused, not that nothing matches", async () => {
+    stubFetch({
+      "GET /api/uploads": { body: { uploads: [], total: 0, totalSize: 0, ownSize: 0 } },
+      "GET /api/me/storage": { body: { used: 5, unused: 0, limit: null, unusedDays: 1 } },
+    });
+    renderAt("/files/uploads?unused=true", <UploadsPage />);
+    expect(await screen.findByText("No file is unused")).toBeInTheDocument();
+    expect(screen.queryByText("No matches")).toBeNull();
+    expect(
+      screen.getByText("Files that no layer uses are deleted after 1 day."),
+    ).toBeInTheDocument();
+  });
+
+  it("says how much of a limit is used, and what of it no layer uses", async () => {
+    stubFetch({
+      "GET /api/uploads": { body: { uploads: [makeUpload()], total: 1, totalSize: 5 * 1024 ** 2 } },
+      "GET /api/me/storage": {
+        body: { used: 6 * 1024 * 1024, unused: 0, limit: 10 * 1024 * 1024 },
+      },
+    });
+    renderAt("/files/uploads", <UploadsPage />);
+    expect(await screen.findByText("You use 6 MB of 10 MB.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show these files" })).toBeNull();
+  });
+
+  it("names the size in the question before one file is deleted", async () => {
+    stubFetch({
+      "GET /api/uploads": { body: { uploads: [makeUpload()], total: 1 } },
+      "GET /api/me/storage": {
+        body: { used: 6 * 1024 * 1024, unused: 5 * 1024 * 1024, limit: 10 * 1024 * 1024 },
+      },
+    });
+    renderAt("/files/uploads", <UploadsPage />);
+    expect(
+      await screen.findByText("You use 6 MB of 10 MB; 5 MB of it is files that no layer uses."),
+    ).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete roads.gpkg" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "The stored file (5 MB) and its record are deleted.",
+    );
+  });
+
   it("offers Download and Delete in each row, or Abort while it is sent (D-198)", async () => {
     let uploads = [
       makeUpload(),
@@ -704,6 +931,24 @@ describe("UploadsPage", () => {
     expect(calls.some((call) => call.method === "POST")).toBe(false);
     await userEvent.click(within(dialog).getByRole("button", { name: "Abort upload" }));
     await waitFor(() => expect(calls.some((call) => call.method === "POST")).toBe(true));
+  });
+
+  it("says of an earlier file what it is, not that its layers were deleted (D-258)", async () => {
+    stubFetch({
+      "GET /api/uploads/up1": {
+        body: {
+          upload: makeUpload({ earlierOf: { layer: ROADS, deletedAfter: null } }),
+          jobs: [],
+          layers: [],
+        },
+      },
+    });
+    renderAt("/files/uploads/up1", <UploadDetailPage id="up1" />);
+    expect(await screen.findByText(/It is an earlier file of/, { exact: false })).toHaveTextContent(
+      "No layer uses this file now. It is an earlier file of Roads, whose data was replaced since. Karta keeps it as the file before the present one, while the layer is there.",
+    );
+    expect(screen.queryByText(/have been deleted/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Roads" })).toHaveAttribute("href", "/layers/l1");
   });
 
   it("shows an upload with its jobs and layers", async () => {

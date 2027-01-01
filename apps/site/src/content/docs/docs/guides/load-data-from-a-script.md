@@ -138,6 +138,7 @@ Answers are JSON with a fixed `error` code:
 | 403 | `key_not_allowed` | No key may do this. Someone must sign in |
 | 403 | `make_public_required` | The map is public, and the key's user may not make maps public. See above |
 | 400 | `api_key_in_url` | Send the key in the header, not in the address |
+| 409 | `storage_limit`, `installation_storage_limit` | The file does not fit in the storage of the key's user, or of the whole installation. `GET /api/me/storage` says what is left before you send |
 | 409 | `attachments_lost` | The layer has photos or PDFs that the new data would remove. Add `dropAttachments: true` to go ahead |
 | 429 | `rate_limited` | Too many wrong keys. Wait as long as `Retry-After` says |
 

@@ -3,7 +3,7 @@ runs it, after the migrations, against karta-app from this checkout.
 
     python3 -I check.py APP_URL MANIFEST BEFORE AFTER MIGRATIONS
 
-MANIFEST is the fixture's (fixture/0.6.0.json): what the old version held, as its own
+MANIFEST is the fixture's (fixture/0.13.0.json): what the old version held, as its own
 API said then. BEFORE and AFTER are the answers of facts.sql around the migrations, and
 MIGRATIONS is how many migration files this checkout has.
 
@@ -119,43 +119,24 @@ def database(manifest: dict, before: dict, after: dict, migrations: int) -> None
         f"all migrations are in the journal ({before['migrations']}, now {after['migrations']})",
         f"{migrations} files",
     )
-    # No migration since 0.6.0 adds or removes a row of a table that 0.6.0 had; the
+    # No migration since 0.13.0 adds or removes a row of a table that 0.13.0 had; the
     # changelog names none. The journal itself grows.
     changed = {
         table: (n, after["rows"].get(table))
         for table, n in before["rows"].items()
         if table != "karta.schema_migrations" and after["rows"].get(table) != n
     }
-    check(not changed, f"no table lost or gained a row ({len(before['rows'])} tables)", changed)
+    check(
+        not changed,
+        f"no table lost or gained a row ({len(before['rows'])} tables)",
+        changed,
+    )
     check(
         after["tablesOwnedByWorker"] == before["tablesOwnedByWorker"] > 0,
         "the tables of uploads still belong to the worker's role",
     )
-    # What the changelog says the migrations change in rows that exist.
-    long_before = {e: n for e, n in before["names"].items() if len(n) > 100}
-    check(
-        len(long_before) == 1
-        and all(after["names"][e] == n[:100] for e, n in long_before.items())
-        and all(after["names"][e] == n for e, n in before["names"].items() if e not in long_before),
-        "0063: the one name over 100 characters is cut to 100, the others are as they were",
-    )
-    check(
-        bool(after["listedLayers"])
-        and all(v is True for v in after["listedLayers"].values())
-        and bool(after["listedMaps"])
-        and all(v is True for v in after["listedMaps"].values()),
-        "0058: what was public is listed",
-        (after["listedLayers"], after["listedMaps"]),
-    )
-    was, now = before["jobFailed"] or [], after["jobFailed"] or []
-    check(
-        bool(was)
-        and all("job_type" in d for d in was)
-        and [d["job_type"] for d in was] == [d.get("type") for d in now]
-        and not any("job_type" in d for d in now),
-        "0062: the kept job.failed messages say `type`, no longer `job_type`",
-        now,
-    )
+    # What the changelog says a migration changes in rows that exist belongs here, one
+    # check for each. Up to now: nothing since 0.13.0.
 
 
 def people(app: str, manifest: dict, admin_password: str) -> Client:
@@ -221,6 +202,7 @@ def layers(app: str, manifest: dict, admin: Client) -> None:
         layer = d.get("layer", {})
         source = {
             "upload": "upload",
+            "made": "upload",
             "registered": "postgis",
             "raster": "upload",
             "remote": "remote",
@@ -240,6 +222,15 @@ def layers(app: str, manifest: dict, admin: Client) -> None:
             f"layer {name}: there, {layer.get('mode')} and {layer.get('visibility')}",
             f"HTTP {status} {str(d)[:300]}",
         )
+        if "madeFrom" in want:
+            status, d = admin.json("GET", f"/api/layers/{want['id']}/recipe")
+            check(
+                status == 200
+                and d.get("current") is True
+                and [source["id"] for source in d.get("sources", [])] == [want["madeFrom"]],
+                f"layer {name}: its recipe, with its source, and up to date",
+                f"HTTP {status} {str(d)[:300]}",
+            )
         status, d = admin.json("GET", f"/api/layers/{want['id']}/styles")
         styles = d.get("styles", [])
         check(
@@ -388,7 +379,7 @@ def layers(app: str, manifest: dict, admin: Client) -> None:
         d.get("layer", {}).get("kind") == "raster" and d["layer"].get("raster"),
         "the raster layer has its raster record",
     )
-    # The remote layer: its secret, encrypted by 0.6.0, still reaches the server it was for.
+    # The remote layer: its secret, encrypted by 0.13.0, still reaches the server it was for.
     remote = manifest["layers"]["remote"]
     status, style = admin.json("GET", f"/pub/layers/{remote['slug']}/style.json", key=token)
     url = tile_url(style.get("sources", {}).get("karta:" + remote["slug"], {}))
@@ -589,7 +580,7 @@ def keys_and_rest(app: str, manifest: dict, admin: Client) -> None:
             manifest["layers"]["parks"]["slug"],
         }
         <= slugs,
-        "what was public before is still listed there (the 0.7.0 step)",
+        "what was public before is still listed there",
         f"HTTP {status} {slugs}",
     )
     status, d = anon.json("GET", "/ogc/collections")

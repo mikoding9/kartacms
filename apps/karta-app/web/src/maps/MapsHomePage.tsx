@@ -64,9 +64,10 @@ import {
 } from "../ui/index.tsx";
 import { RunningTitle } from "../ui/RunningTitle.tsx";
 import { toast } from "../ui/toast.tsx";
+import { forgetLastMap } from "./lastMap.ts";
 import { MAPS, type MapList, type MapsQuery, mapsKey } from "./list.ts";
 import { duplicateMessage, mapMessage } from "./messages.ts";
-import { canEditMap, canWithdrawMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
+import { canWithdrawMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
 
 const LIST = MAPS;
 
@@ -95,7 +96,7 @@ export function sharingLabel(
     return map.listed === false && !listsAll ? "Public · not listed" : "Public";
   }
   const parts: string[] = [];
-  const teams = map.teams ?? [];
+  const { teams } = map;
   if (teams.length > 0) {
     parts.push(
       teams.length <= 2
@@ -128,6 +129,8 @@ export function MapsHomePage() {
   const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / view.size));
   // A page past the end (maps deleted) moves to the last page.
   const pastEnd = data !== undefined && view.page > pageCount;
+  // Whoever went to the list is done with the map: Maps leads here again.
+  useEffect(forgetLastMap, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `update` is new at each render.
   useEffect(() => {
     if (pastEnd) update({ page: pageCount });
@@ -503,7 +506,7 @@ interface MapActions {
 /** The ⋯ menu of a map: what this user may do with it. */
 function MapMenu({ map, actions }: { map: MapSummary; actions: MapActions }) {
   const user = useCurrentUser();
-  const editable = canEditMap(map, user);
+  const editable = map.canEdit;
   const viewer = `/m/${encodeURIComponent(map.slug)}`;
   const items: PageMenuItem[] = [];
   if (map.visibility === "public") {

@@ -9,6 +9,7 @@ import type {
   PagePanel,
   SavedView,
 } from "@karta/job-types/map-page";
+import { filtersThisMap } from "@karta/job-types/map-page";
 import { useId, useRef, useState } from "react";
 import { LuUpload } from "react-icons/lu";
 import { api } from "../../api/client.ts";
@@ -23,6 +24,7 @@ import {
   SelectField,
   TextField,
 } from "../../ui/index.tsx";
+import { roomProblem, StorageLine, useStorage } from "../../uploads/storage.tsx";
 import { DataSettings } from "./DataSettings.tsx";
 import type { DataSource } from "./dataSource.ts";
 import { panelName } from "./design.ts";
@@ -139,6 +141,7 @@ function Own(props: BlockSettingsProps) {
             onSwitch={(on) => onChange({ text: on ? "" : undefined })}
           >
             <MarkdownField
+              linksHere
               label="Text"
               value={block.text ?? ""}
               onChange={(text) => onChange({ text: text.slice(0, 20_000) })}
@@ -190,13 +193,15 @@ function Own(props: BlockSettingsProps) {
                   onChange({ action: { ...block.action, href: event.target.value } })
                 }
               />
-              <Checkbox
-                label="In a new tab"
-                checked={block.action.newTab !== false}
-                onCheckedChange={(on) =>
-                  onChange({ action: { ...block.action, newTab: on ? undefined : false } })
-                }
-              />
+              {!filtersThisMap(block.action.href) && (
+                <Checkbox
+                  label="In a new tab"
+                  checked={block.action.newTab !== false}
+                  onCheckedChange={(on) =>
+                    onChange({ action: { ...block.action, newTab: on ? undefined : false } })
+                  }
+                />
+              )}
             </>
           )}
           {block.action.type === "view" &&
@@ -524,6 +529,7 @@ function PictureSettings({
   const [failed, setFailed] = useState<string | null>(null);
   const latest = useRef(onChange);
   latest.current = onChange;
+  const { storage, admin, reload: reloadStorage, fresh: freshStorage } = useStorage();
 
   async function send(file: File) {
     setBusy(true);
@@ -531,8 +537,16 @@ function PictureSettings({
     try {
       const path = `/api/maps/${encodeURIComponent(mapId)}/images`;
       const body = await shrink(file, "page");
+      // What is sent is the smaller picture, so that is what must fit; asked just now.
+      const sent = { name: file.name, size: body.size };
+      const tooMuch = roomProblem(sent, await freshStorage(), { admin, shrunk: true });
+      if (tooMuch) {
+        setFailed(tooMuch);
+        return;
+      }
       const { image } = await api<{ image: string }>(path, { method: "POST", body });
       latest.current({ image });
+      reloadStorage();
     } catch (problem) {
       setFailed(problem instanceof Error ? problem.message : "The picture could not be sent.");
     } finally {
@@ -554,6 +568,7 @@ function PictureSettings({
           }}
         />
         <Button
+          className="w-full"
           busy={busy}
           aria-describedby={failed ? errorId : undefined}
           onClick={() => input.current?.click()}
@@ -566,6 +581,7 @@ function PictureSettings({
             {failed}
           </p>
         )}
+        <StorageLine storage={storage} />
       </div>
       <TextField
         label="What it shows"

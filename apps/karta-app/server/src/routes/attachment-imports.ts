@@ -9,12 +9,19 @@ import {
 import type { AuthEnv } from "../auth/guard.js";
 import * as schema from "../db/schema.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
+import { madeByRecipe } from "../openapi/recipe-error.js";
 import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import { nameOwn } from "../users/names.js";
 import { DataToken } from "./attachments.js";
 import { anyOf, Offset, parseListQuery, Total } from "./list-query.js";
-import { SentParts, STARTED_UPLOADS, STILL_OVER, storageLimitDoc } from "./uploads.js";
+import {
+  installationLimitDoc,
+  SentParts,
+  STARTED_UPLOADS,
+  STILL_OVER,
+  storageLimitDoc,
+} from "./uploads.js";
 
 const Field = z.string().min(1).max(63).meta({
   description: "A text or whole-number field of the layer.",
@@ -392,6 +399,7 @@ export const attachmentImportDocs: RouteDoc[] = [
       invalidBody,
       { status: 400, code: "empty_file", when: "`size` is 0." },
       wholeLayer,
+      madeByRecipe,
       layerGone,
       off,
       replaced,
@@ -402,6 +410,7 @@ export const attachmentImportDocs: RouteDoc[] = [
         when: "Another import of the layer isn't over. `importId` says which.",
       },
       storageLimitDoc("`size` is more than you may still store."),
+      installationLimitDoc,
       { status: 413, code: "file_too_large", when: "`size` is over `KARTA_UPLOAD_MAX_BYTES`." },
       { status: 415, code: "unsupported_format", when: "The name doesn't end in .zip." },
     ],
@@ -435,6 +444,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     errors: [
       invalidBody,
       wholeLayer,
+      madeByRecipe,
       layerGone,
       importGone,
       off,
@@ -446,6 +456,7 @@ export const attachmentImportDocs: RouteDoc[] = [
       },
       { status: 409, code: "upload_not_pending", when: "The upload was given up." },
       storageLimitDoc(STILL_OVER),
+      installationLimitDoc,
     ],
   },
   {
@@ -529,6 +540,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     errors: [
       invalidBody,
       wholeLayer,
+      madeByRecipe,
       layerGone,
       importGone,
       off,
@@ -540,6 +552,7 @@ export const attachmentImportDocs: RouteDoc[] = [
       storageLimitDoc(
         "The files to add are more than the person who sent the zip may still store. The zip itself doesn't count here.",
       ),
+      installationLimitDoc,
       slow,
     ],
   },
@@ -581,6 +594,7 @@ export const attachmentImportDocs: RouteDoc[] = [
     },
     errors: [
       wholeLayer,
+      madeByRecipe,
       layerGone,
       importGone,
       { status: 409, code: "import_active", when: "The import is not over yet." },

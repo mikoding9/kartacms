@@ -7,6 +7,7 @@ import {
   refuseImporting,
   unbindAll,
 } from "../attachments/data.js";
+import type { AuditService } from "../audit/service.js";
 import { APP_NAME } from "../brand.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import { type EditBlock, featureEditBlock, structuralEditBlock } from "../data/editable.js";
@@ -36,6 +37,7 @@ import {
   rowRuleNotByKey,
 } from "../permissions/manage.js";
 import { notPublic } from "../permissions/managed.js";
+import { refuseRecipe, stopRecipesOf, withRecipe } from "../recipes/made.js";
 import {
   type ColumnAttribute,
   checkFit,
@@ -341,6 +343,8 @@ export interface LayerRegistry {
   tableSizes(layers: readonly Layer[]): Promise<Map<string, TableSize>>;
   /** Of these layers, those on which a team has a row rule. */
   rowRuled(layerIds: readonly string[]): Promise<Set<string>>;
+  /** Of these layers, those made from other layers (D-253). */
+  made(layerIds: readonly string[]): Promise<Set<string>>;
 }
 
 /** What can be done with a layer's features: all of an upload, less of a registered table (D-192). */
@@ -433,6 +437,8 @@ export const uploadChanged = () =>
     "The layer's data has been replaced since. Reload and try again.",
   );
 
+const MAX_SLUG = 60;
+
 /** Makes a URL-safe slug: lower case ASCII letters, digits and dashes. */
 export function slugify(text: string, fallback = "layer"): string {
   const slug = text
@@ -440,10 +446,12 @@ export function slugify(text: string, fallback = "layer"): string {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60)
-    .replace(/-+$/, "");
-  return slug || fallback;
+    .replace(/^-+|-+$/g, "");
+  if (slug.length <= MAX_SLUG) return slug || fallback;
+  // At the end of a word, unless the last one is very long.
+  const cut = slug.slice(0, MAX_SLUG + 1);
+  const end = cut.lastIndexOf("-");
+  return cut.slice(0, end > MAX_SLUG / 2 ? end : MAX_SLUG).replace(/-+$/, "");
 }
 
 /** "places" taken → "places-2", and so on. */
@@ -700,6 +708,7 @@ async function checkAttachments(
       "Only layers loaded from an upload, with a feature id, can have photos and files.",
     );
   }
+  if (wanted?.enabled) await refuseRecipe(tx, current.id);
   if (wanted?.enabled && !current.attachmentsEnabled) {
     const [scheduled] = await tx
       .select({ layerId: schema.layerSchedules.layerId })
@@ -745,7 +754,7 @@ export async function layersBeingReplaced(
     .from(schema.jobs)
     .where(
       and(
-        eq(schema.jobs.type, "vector_ingest"),
+        inArray(schema.jobs.type, ["vector_ingest", "recipe_run"]),
         inArray(schema.jobs.status, ["queued", "running"]),
         inArray(schema.jobs.layerId, [...layerIds]),
       ),
@@ -781,6 +790,8 @@ export function createLayerRegistry(
     dataSchema: string;
     /** Starts the job that drops an upload layer's table (D-049). */
     jobs: Pick<JobService, "record" | "enqueue">;
+    /** For the recipes that stop with a deleted layer (D-253), in the same transaction. */
+    audit?: Pick<AuditService, "record"> | undefined;
     /** Stops what the imports of a deleted layer had going (D-190); never throws. */
     endImports?: ((work: ImportWork) => Promise<void>) | undefined;
     /** Deletes the picture of a layer that is gone, best effort. */
@@ -938,6 +949,8 @@ export function createLayerRegistry(
         );
       return new Set(rows.map((r) => r.layerId));
     },
+
+    made: (layerIds) => withRecipe(db, layerIds),
 
     listSources: () => listSourceTables(db, { dataSchema: options.dataSchema }),
 
@@ -1185,6 +1198,8 @@ export function createLayerRegistry(
           .where(and(eq(schema.builds.layerId, id), isNull(schema.builds.supersededAt)));
         // Its imports go with it, but not their jobs and zips.
         const work = await importWork(tx, { layerId: layer.id });
+        // The layers made from it keep their data, and are made no more (D-253).
+        await stopRecipesOf(tx, layer.id, "source_gone", options.audit);
         await tx.delete(schema.layers).where(eq(schema.layers.id, id));
         await notifyCatalog(tx, { entity: "layer", id, action: "delete" });
         // Only a table in the data schema is ever dropped. For anything else only
@@ -1309,7 +1324,7 @@ export function createLayerRegistry(
         newest: Date | null;
       }>(sql`
         select count(c.layer_id)::integer as tiles,
-          coalesce(sum(octet_length(c.tile)), 0)::bigint as bytes,
+          coalesce(sum(octet_length(c.gzipped)), 0)::bigint as bytes,
           (count(c.layer_id) filter (
             where l.mode = 'cached' and c.revision = l.revision
               and c.created_at > now() - make_interval(secs => l.cache_max_age_seconds)

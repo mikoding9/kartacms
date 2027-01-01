@@ -1,5 +1,5 @@
 import { HIDE_ALL, mapFilterExpression } from "@karta/job-types/map-filter";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Basemap, KartaMap, MapLayer, MapSaveBody, Style } from "../api/types.ts";
@@ -61,6 +61,7 @@ vi.mock("./MapCanvas.tsx", () => ({
 }));
 
 const { MapEditorPage } = await import("./MapEditorPage.tsx");
+const { forgetLastMap, useLastMap } = await import("./lastMap.ts");
 
 const parks = makeLayer({ id: "l-parks", slug: "parks", title: "Parks", extent: [0, 0, 10, 10] });
 const roads = makeLayer({ id: "l-roads", slug: "roads", title: "Roads", extent: [5, 5, 20, 20] });
@@ -153,6 +154,9 @@ function makeMap(overrides: Partial<KartaMap> = {}): KartaMap {
     activeKeyCount: 0,
     canMakePublic: true,
     canEditWithoutClosed: false,
+    canEdit: true,
+    teams: [],
+    keywords: [],
     view: null,
     revision: 3,
     owner: null,
@@ -181,7 +185,12 @@ afterEach(() => {
 const styleCalls = (calls: StubRequest[]) =>
   calls.filter((call) => call.path === "/api/layers" && call.url.includes("include=styles"));
 
-function renderEditor(routes: StubRoutes = {}, map = makeMap(), styles = STYLES) {
+function renderEditor(
+  routes: StubRoutes = {},
+  map = makeMap(),
+  styles = STYLES,
+  path = "/maps/m1",
+) {
   const all: StubRoutes = {
     "GET /api/maps/m1": { body: { map } },
     "GET /api/layers": { body: { layers: [parks, roads, lakes, dem] } },
@@ -205,7 +214,7 @@ function renderEditor(routes: StubRoutes = {}, map = makeMap(), styles = STYLES)
       return { ...reply, body: { layers, total: layers.length } };
     },
   });
-  const rendered = renderAt("/maps/m1", <MapEditorPage id="m1" />);
+  const rendered = renderAt(path, <MapEditorPage id="m1" />);
   return { ...stub, ...rendered };
 }
 
@@ -258,6 +267,11 @@ async function disabledIn(name: string) {
 }
 
 const saveButton = () => screen.getByRole("button", { name: "Save" });
+
+beforeEach(() => {
+  sessionStorage.clear();
+  forgetLastMap();
+});
 
 describe("MapEditorPage", () => {
   it("shows the layers top first and draws them bottom first", async () => {
@@ -360,7 +374,10 @@ describe("MapEditorPage", () => {
     await openLayer("Roads");
     const select = screen.getByRole("combobox", { name: "Style of Roads" });
     expect(select).toHaveTextContent("Default (Grey)");
+    const style = () => screen.getByRole("link", { name: /^Edit this style.*Roads/ });
+    expect(style()).toHaveAttribute("href", "/layers/l-roads/styles/s-roads");
     await chooseOption(select, "Bold");
+    expect(style()).toHaveAttribute("href", "/layers/l-roads/styles/s-roads-2");
 
     await waitFor(() =>
       expect(canvas.props?.layers).toEqual([
@@ -679,6 +696,28 @@ describe("MapEditorPage", () => {
       css: '[data-id="intro"] { color: red }',
       panels: [{ ...design.panels[0], blocks: [{ id: "intro", type: "text", text: "Hello" }] }],
     });
+  });
+
+  it("shows the visitor's page of a map without a design, and changes nothing", async () => {
+    renderEditor();
+    await ready();
+    const show = screen.getByRole("button", { name: "Show the visitor's page", pressed: false });
+    await userEvent.click(show);
+    await pageShown();
+    expect(show).toHaveAttribute("aria-pressed", "true");
+    const screens = screen.getByRole("group", { name: "Show the page as on" });
+    await userEvent.click(within(screens).getByRole("button", { name: "Phone" }));
+    expect(document.querySelector("[data-screen=phone]")).toBeInTheDocument();
+    // Only looked at: nothing to save, and Layout still offers the pages to start with.
+    expect(saveButton()).toBeDisabled();
+    await openDrawer("Layout");
+    expect(screen.getByRole("button", { name: /^Standard/ })).toBeVisible();
+    expect(saveButton()).toBeDisabled();
+
+    await userEvent.click(show);
+    expect(show).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("group", { name: "Show the page as on" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 1, name: "City" })).toHaveLength(1);
   });
 
   it("designs the map's page in the Layout drawer (D-203)", async () => {
@@ -1188,6 +1227,111 @@ describe("MapEditorPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(heading()).toHaveTextContent("Left here");
     expect(saveButton()).toBeEnabled();
+  });
+
+  describe("coming back to the map (D-267)", () => {
+    const heading = () => screen.getByRole("heading", { level: 1 });
+    const doc = () => {
+      const { layers, groups } = makeMap();
+      return {
+        title: "Left here",
+        slug: "city",
+        description: "",
+        keywords: [],
+        basemapId: null,
+        noBasemap: false,
+        view: null,
+        layers: layers.map(({ closed, filterProblem, layer, styleName, ...rest }) => rest),
+        groups,
+      };
+    };
+    const kept = (baseRevision = makeMap().revision) => ({
+      "GET /api/maps/m1/draft": {
+        body: {
+          draft: { id: "d1", version: 2, baseRevision, doc: doc(), updatedAt: "2026-12-24T10:00Z" },
+        },
+      },
+      "PUT /api/maps/m1/draft": { body: { id: "d1", version: 3 } },
+    });
+    const remember = (version: number) =>
+      useLastMap.setState({ last: { userId: "u1", mapId: "m1", draft: { id: "d1", version } } });
+
+    it("goes on with the changes of this tab without asking; Undo leads to the saved map", async () => {
+      remember(2);
+      renderEditor(kept());
+      await waitFor(() => expect(heading()).toHaveTextContent("Left here"));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+      expect(heading()).toHaveTextContent("City");
+    });
+
+    it.each([
+      ["another tab changed the draft", 1, undefined],
+      ["someone saved the map", 2, 1],
+    ])("asks when %s", async (_why, version, baseRevision) => {
+      remember(version);
+      renderEditor(kept(baseRevision));
+      expect(
+        await screen.findByRole("alertdialog", { name: "Go on with your changes?" }),
+      ).toBeVisible();
+    });
+
+    it("notes the draft that it keeps", async () => {
+      renderEditor({
+        "GET /api/maps/m1/draft": { body: { draft: null } },
+        "PUT /api/maps/m1/draft": { body: { id: "d7", version: 1 } },
+      });
+      await ready();
+      await userEvent.click(screen.getByRole("button", { name: "Show Roads" }));
+      await waitFor(() =>
+        expect(useLastMap.getState().last).toMatchObject({
+          mapId: "m1",
+          draft: { id: "d7", version: 1 },
+        }),
+      );
+    });
+
+    it("puts the layers of an upload on top of the kept changes, once", async () => {
+      remember(2);
+      const { current } = renderEditor(kept(), makeMap(), STYLES, "/maps/m1?add=l-lakes,l-gone");
+      expect(await findToast("“Lakes” is on the map. Save to keep it.")).toBeVisible();
+      expect(rows()[0]).toBe("Lakes");
+      expect(heading()).toHaveTextContent("Left here");
+      expect(current()).toBe("/maps/m1");
+      expect(saveButton()).toBeEnabled();
+    });
+
+    it("adds them also where no draft is kept", async () => {
+      renderEditor({}, makeMap(), STYLES, "/maps/m1?add=l-lakes");
+      expect(await findToast("“Lakes” is on the map. Save to keep it.")).toBeVisible();
+    });
+
+    it("offers an upload among the layers to add, and only to those who may", async () => {
+      renderEditor();
+      await ready();
+      await userEvent.click(screen.getByRole("button", { name: "Add layers" }));
+      expect(await screen.findByRole("link", { name: "Upload data" })).toHaveAttribute(
+        "href",
+        "/layers/new?source=upload&map=m1",
+      );
+      cleanup();
+      user.canAdminister = false;
+      renderEditor({}, makeMap({ owner: { id: "u1", name: "A" } }));
+      await ready();
+      await userEvent.click(screen.getByRole("button", { name: "Add layers" }));
+      await screen.findByRole("dialog", { name: "Add layers" });
+      expect(screen.queryByRole("link", { name: "Upload data" })).toBeNull();
+    });
+
+    it("leads to the list when the remembered map is gone", async () => {
+      const gone = {
+        "GET /api/maps/m1": { status: 404, body: { error: { code: "not_found", message: "x" } } },
+      };
+      remember(2);
+      const { current } = renderEditor(gone);
+      await waitFor(() => expect(current()).toBe("/maps"));
+      expect(useLastMap.getState().last).toBeNull();
+    });
   });
 
   describe("History (D-217)", () => {

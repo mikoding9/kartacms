@@ -13,7 +13,7 @@
 
 ![The style editor: two drawings of the layer Cities on the left, and a live map of Europe with them on the right.](apps/site/src/assets/screens/screen-landing.webp)
 
-**Status:** version 0.10.3. The version 1 scope is built (see the [roadmap](docs/roadmap.md)); known limitations are in [`docs/status.md`](docs/status.md). The API is not stable before 1.0.0.
+**Status:** version 0.17.0. The version 1 scope is built (see the [roadmap](docs/roadmap.md)); known limitations are in [`docs/status.md`](docs/status.md). The API is not stable before 1.0.0.
 
 ## Try it
 
@@ -113,10 +113,10 @@ The admin panel is then at http://app.localhost.
 
 Each [release](https://github.com/mikoding9/kartacms/releases) publishes the `karta-app` and `karta-worker` images to GHCR and attaches a deploy bundle, `kartacms-deploy-X.Y.Z.tar.gz`: the Compose files, the files they mount, the backup scripts and an `.env.example` set to that version. Running Karta needs only Docker and the bundle, not this repository.
 
-The Compose presets in `deploy/` cover the common shapes: `deploy/compose.yaml` runs everything on one machine behind Caddy; `deploy/compose.full.yaml` runs Karta against PostgreSQL, S3 and Hatchet from a provider or other machines; `compose.utils.yaml`, `compose.hatchet.yaml`, `compose.storage.yaml`, `compose.worker.yaml`, `compose.app.yaml` and `compose.background.yaml` run the parts on their own. Combine them with `COMPOSE_FILE` in `.env`. [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md) describes the presets, the settings and the split setups, and [`docs/operations.md`](docs/operations.md) backup, restore and upgrade.
+The Compose presets in `deploy/` cover the common shapes: `deploy/compose.yaml` runs everything on one machine behind Caddy; `deploy/compose.external-s3.yaml` is the same with a provider's S3; `deploy/compose.full.yaml` runs Karta against PostgreSQL, S3 and Hatchet from a provider or other machines; `compose.utils.yaml`, `compose.hatchet.yaml`, `compose.storage.yaml`, `compose.worker.yaml`, `compose.app.yaml` and `compose.background.yaml` run the parts on their own. Combine them with `COMPOSE_FILE` in `.env`. [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md) describes the presets, the settings and the split setups, and [`docs/operations.md`](docs/operations.md) backup, restore and upgrade.
 
 ## Licence
 
 Copyright (c) 2026 Jatmiko Herjati and kartaCMS contributors.
 
-The server is licensed under AGPL-3.0 (see `LICENSE`). Client SDKs, the JSON Schemas and the types generated from them are MIT (see `packages/schemas/LICENSE`). The text of the website in `apps/site` is CC BY 4.0, and the code examples in it are MIT (see `apps/site/LICENSE.md`). The core will stay under an OSI-approved licence.
+The server is licensed under AGPL-3.0 (see `LICENSE`). Client SDKs, the JSON Schemas and the types generated from them are MIT (see `packages/schemas/LICENSE`), and so are the custom tools in `tools/` (see `tools/LICENSE`). The text of the website in `apps/site` is CC BY 4.0, and the code examples in it are MIT (see `apps/site/LICENSE.md`). The core will stay under an OSI-approved licence.

@@ -233,18 +233,17 @@ export function HistoryDrawer({
           </ul>
           {error && <Alert>{versionMessage(error)}</Alert>}
           {data?.at(-1)?.next && (
-            <div className="flex justify-center">
-              <Button
-                busy={loadingMore}
-                focusableWhenDisabled
-                onClick={() => {
-                  before.current = versions.length;
-                  void setSize(data.length + 1);
-                }}
-              >
-                Load more
-              </Button>
-            </div>
+            <Button
+              className="w-full"
+              busy={loadingMore}
+              focusableWhenDisabled
+              onClick={() => {
+                before.current = versions.length;
+                void setSize(data.length + 1);
+              }}
+            >
+              Load more
+            </Button>
           )}
         </>
       )}

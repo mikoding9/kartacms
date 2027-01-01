@@ -1,7 +1,7 @@
 """cleanup: delete superseded builds, expired exports, orphaned files and retired tables.
 
 Decisions D-052, D-081, D-100, D-117, D-123, D-145, D-157, D-177, D-181,
-D-187 and D-190.
+D-187, D-190 and D-247.
 
 Runs on the Hatchet cron in ``KARTA_CLEANUP_CRON`` (hourly by default, ``off``
 for none) and records its own job row of type ``cleanup`` with no layer.
@@ -15,8 +15,7 @@ for none) and records its own job row of type ``cleanup`` with no layer.
 2. **Orphaned files**: objects under ``builds/`` named
    ``<layer id>/<build id>.pmtiles`` or ``.tif`` with no ``builds`` row
    (a build that failed, was cancelled or crashed), once their last-modified
-   time is older than the grace period. Keys that do not parse are logged and
-   left alone.
+   time is older than the grace period.
 3. **Exports** (D-100): an export whose ``expires_at`` has passed (deleting
    one through the API sets it to now), or whose layer or requester is gone
    (``layer_id`` or ``requested_by`` null), at once. Never one whose job is
@@ -29,21 +28,20 @@ for none) and records its own job row of type ``cleanup`` with no layer.
    period and no layer points at it. Only tables in the data schema are
    dropped (``DROP TABLE IF EXISTS``, quoted identifiers), then the row is
    deleted, in one short transaction per table. Rows naming another schema
-   are left alone.
+   are left alone, and so is a table that somebody still reads. The old tables of a
+   layer made by a recipe go after ten minutes (D-253): every run leaves one.
 6. **Orphaned thumbnails** (D-123): objects named ``thumbnails/<id>`` that
    no ``thumbnail_id`` of ``karta.layers``, ``karta.maps`` or
    ``karta.basemaps`` points at, once their last-modified time is older than the grace period. A new
    thumbnail always gets a new key, so the one it replaced becomes such an
-   orphan. A storage error on one object is logged and counted
-   (``thumbnail_errors``), and the run goes on. So do the catalogue's own
+   orphan. So do the catalogue's own
    pictures (D-199), ``catalogue/<name>``, that its setting doesn't name.
 7. **Unused icon, sprite and font files** (D-157): an icon's SVG or a font's
    source that no row points at, and the files of a sprite or glyph build that
    is not the current one. Only once the file is older than the grace period,
    the set or font is gone or has not changed for the grace period (a file's
    date is when it was built, not when it was replaced), and no build of it is
-   queued or running. Keys that do not parse are logged and left alone. Storage
-   errors are logged and counted (``asset_errors``), and the run goes on.
+   queued or running.
 8. **Old audit events** (D-145): rows of ``karta.audit_events`` older than
    ``KARTA_AUDIT_RETENTION_DAYS`` (365 by default; ``0`` keeps them forever),
    in one statement. Skipped in a scoped run (tests).
@@ -72,6 +70,14 @@ for none) and records its own job row of type ``cleanup`` with no layer.
    any more. Storage errors in steps 11 to 13 are logged and counted
    (``attachment_errors``), and the run goes on.
 
+14. **Stored tiles** (D-076, D-247), first of all: those of an old revision, past their
+   layer's maximum age, or of a layer that is not cached any more or gone. None of them
+   is served, so this only gives the space back.
+
+Files that nothing points at (2, 4, 6, 7 and 12) go through one function,
+:func:`_sweep_files`: keys that do not parse are logged and left alone, and a storage
+error is logged and counted (``…_errors``) while the run goes on.
+
 The grace period (``KARTA_BUILD_GRACE_PERIOD``, 24 hours by default) must be
 at least the catalog-cache TTL and the signed-URL lifetime, so no replica and
 no signed URL can still point at a file when it goes, and no replica's
@@ -96,16 +102,16 @@ from typing import Any
 import psycopg
 from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
-from psycopg import sql
 
 from karta_worker import messages
 from karta_worker.attachment_imports import DROP_ZIP_SQL
 from karta_worker.attachments import BELONGS_SQL
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
+from karta_worker.layer_data import RETIRED_SQL, drop_retired
 from karta_worker.schedule import crons_from_env
 from karta_worker.storage import Storage
-from karta_worker.tasks import attachment_import
+from karta_worker.tasks import attachment_import, tile_cache_purge
 
 log = logging.getLogger(__name__)
 
@@ -371,25 +377,6 @@ LOCK_ZIP_SQL = f"""
 SELECT u.id, u.storage_key, u.status::text AS status FROM karta.uploads u
 WHERE u.id = %(id)s AND {_ZIP_UNUSED} FOR UPDATE SKIP LOCKED
 """  # noqa: S608 (fixed text, no input)
-# Retired tables (D-117): past the grace period, in the data schema, unused.
-_TABLE_UNUSED = """
-NOT EXISTS (
-  SELECT 1 FROM karta.layers l
-  WHERE l.source_schema = r.schema_name AND l.source_table = r.table_name
-)
-"""
-RETIRED_SQL = f"""
-SELECT r.schema_name, r.table_name FROM karta.retired_tables r
-WHERE r.retired_at <= now() - make_interval(secs => %(grace)s)
-  AND r.schema_name = %(schema)s
-  AND {_TABLE_UNUSED}
-  AND (%(layers)s::uuid[] IS NULL OR r.layer_id = ANY(%(layers)s::uuid[]))
-ORDER BY r.retired_at
-"""  # noqa: S608 (fixed text, no input)
-DELETE_RETIRED_SQL = f"""
-DELETE FROM karta.retired_tables r
-WHERE r.schema_name = %s AND r.table_name = %s AND {_TABLE_UNUSED}
-"""  # noqa: S608 (fixed text, no input)
 
 
 class CleanupError(Exception):
@@ -567,10 +554,13 @@ def cleanup(
     assets = [str(i) for i in only_assets or []] if scoped else None
     images: list[str] | None = [] if scoped else None
     counts = {
+        "deleted_tiles": 0,
         "deleted_builds": 0,
         "deleted_orphans": 0,
+        "build_errors": 0,
         "deleted_exports": 0,
         "deleted_export_orphans": 0,
+        "export_errors": 0,
         "dropped_tables": 0,
         "deleted_thumbnails": 0,
         "thumbnail_errors": 0,
@@ -615,55 +605,31 @@ def cleanup(
             log.info("cleanup: deleted superseded build %s (%s)", row["id"], ", ".join(keys))
 
     # 2. Orphaned files past the grace period.
-    prefixes = [f"{BUILDS_PREFIX}{i}/" for i in layers] if layers is not None else [BUILDS_PREFIX]
     cutoff = now() - grace
-    for prefix in prefixes:
-        if not keep_going():
-            return {**counts, "complete": False}
-        for batch in _batches(storage.list(prefix), 500):
-            # A raster build has two files, so candidates are grouped by build id.
-            candidates: dict[str, list[Any]] = {}
-            for obj in batch:
-                parsed = parse_build_key(obj.key)
-                if parsed is None:
-                    log.warning("cleanup: ignoring %s, not a build file name", obj.key)
-                    continue
-                if obj.last_modified <= cutoff:
-                    candidates.setdefault(str(parsed[1]), []).append(obj)
-            if not candidates:
-                continue
-            with db.connect() as conn:
-                known = {
-                    str(r["id"])
-                    for r in conn.execute(KNOWN_BUILDS_SQL, (list(candidates),)).fetchall()
-                }
-            for build_id, objects in candidates.items():
-                if build_id in known:
-                    continue
-                if not keep_going():
-                    return {**counts, "complete": False}
-                # Checked again just before: a row is never inserted for a file this
-                # old (a build inserts its row right after its upload), but be sure.
-                with db.connect() as conn:
-                    if conn.execute(KNOWN_BUILDS_SQL, ([build_id],)).fetchone() is not None:
-                        continue
-                for obj in objects:
-                    storage.delete(obj.key)
-                    counts["deleted_orphans"] += 1
-                    counts["bytes"] += obj.size
-                    log.info("cleanup: deleted orphaned file %s", obj.key)
+    if not _sweep_files(
+        storage,
+        counts,
+        [f"{BUILDS_PREFIX}{i}/" for i in layers] if layers is not None else [BUILDS_PREFIX],
+        keep_going,
+        cutoff,
+        parse=parse_build_key,
+        unused=lambda owners: _not_known(db, KNOWN_BUILDS_SQL, (list(owners),), owners),
+        deleted="deleted_orphans",
+        errors="build_errors",
+    ):
+        return {**counts, "complete": False}
 
-    if not _cleanup_exports(db, storage, counts, exports, keep_going, now() - grace):
+    if not _cleanup_exports(db, storage, counts, exports, keep_going, cutoff):
         return {**counts, "complete": False}
     if not _drop_retired_tables(db, counts, layers, keep_going, grace):
         return {**counts, "complete": False}
-    if not cleanup_thumbnails(db, storage, counts, thumbnails, keep_going, now() - grace):
+    if not cleanup_thumbnails(db, storage, counts, thumbnails, keep_going, cutoff):
         return {**counts, "complete": False}
-    if not cleanup_catalogue_images(db, storage, counts, images, keep_going, now() - grace):
+    if not cleanup_catalogue_images(db, storage, counts, images, keep_going, cutoff):
         return {**counts, "complete": False}
-    if not cleanup_assets(db, storage, counts, assets, keep_going, now() - grace):
+    if not cleanup_assets(db, storage, counts, assets, keep_going, cutoff):
         return {**counts, "complete": False}
-    if not cleanup_attachments(db, storage, counts, layers, keep_going, grace, now() - grace):
+    if not cleanup_attachments(db, storage, counts, layers, keep_going, grace, cutoff):
         return {**counts, "complete": False}
     if not cleanup_attachment_imports(db, storage, counts, layers, keep_going, grace):
         return {**counts, "complete": False}
@@ -682,7 +648,12 @@ def cleanup(
             return {**counts, "complete": False}
         with db.connect() as conn:
             counts["deleted_feature_edits"] = delete_old_feature_edits(conn, edit_history_days)
-    return {**counts, "complete": True}
+
+    # Expired tiles (D-076, D-247): only space, so it needs no grace. Last, so that a slow or
+    # failing purge of a large cache never keeps the files above from being deleted.
+    tiles = tile_cache_purge.purge(lambda: db.connect(), layer_ids=layers, keep_going=keep_going)
+    counts["deleted_tiles"] = tiles["deleted"]
+    return {**counts, "complete": tiles["complete"]}
 
 
 def delete_old_audit_events(conn: Any, days: int) -> int:
@@ -715,10 +686,83 @@ def parse_catalogue_image_key(key: str) -> str | None:
     return match[1] if match else None
 
 
-def _known_pictures(db: Database, query: str, ids: list[str]) -> set[str]:
+# What a file's key says: its owner, and what a row points at (the target).
+type Parsed = tuple[object, object] | None
+# Which of these targets (each with its owner) nothing points at.
+type Unused = Callable[[Mapping[str, str]], set[str]]
+
+
+def _sweep_files(
+    storage: Storage,
+    counts: dict[str, int],
+    prefixes: Iterable[str],
+    keep_going: Callable[[], bool],
+    cutoff: datetime,
+    *,
+    parse: Callable[[str], Parsed],
+    unused: Unused,
+    deleted: str,
+    errors: str,
+    only: list[str] | None = None,
+) -> bool:
+    """Delete the files under ``prefixes`` that nothing points at. False when stopped.
+
+    A file goes when it was last modified before ``cutoff`` and ``unused`` names its
+    target, asked for a batch at once and again just before the target's files go. Keys
+    that ``parse`` doesn't know are logged and left alone; with ``only``, so are other
+    targets. What went is counted in ``deleted``. A storage error is logged and counted
+    in ``errors``, and the rest goes on; one of the database ends the run.
+    """
+    for prefix in prefixes:
+        if not keep_going():
+            return False
+        for batch in _batches(_listed(storage, prefix, counts, errors), 500):
+            # A build has many files (a font's has 256): they are checked together.
+            owners: dict[str, str] = {}
+            files: dict[str, list[Any]] = {}
+            for obj in batch:
+                parsed = parse(obj.key)
+                if parsed is None:
+                    log.warning("cleanup: ignoring %s, not a name Karta gives", obj.key)
+                    continue
+                owner, target = map(str, parsed)
+                if obj.last_modified <= cutoff and (only is None or target in only):
+                    owners[target] = owner
+                    files.setdefault(target, []).append(obj)
+            free = unused(owners) if owners else set()
+            for target, objects in files.items():
+                if target not in free:
+                    continue
+                if not keep_going():
+                    return False
+                # Asked again just before: something may have been built or queued since.
+                if not unused({target: owners[target]}):
+                    continue
+                for obj in objects:
+                    if not keep_going():
+                        return False
+                    try:
+                        storage.delete(obj.key)
+                    except Exception:
+                        counts[errors] += 1
+                        log.warning("cleanup: could not delete %s", obj.key, exc_info=True)
+                        continue
+                    counts[deleted] += 1
+                    counts["bytes"] += obj.size
+                    log.info("cleanup: deleted unused file %s", obj.key)
+    return True
+
+
+def _named(db: Database, query: str, params: Any, column: str) -> set[str]:
     with db.connect() as conn:
-        rows = conn.execute(query, {"ids": ids}).fetchall()
-    return {str(r["id"]) for r in rows}
+        return {str(r[column]) for r in conn.execute(query, params).fetchall()}
+
+
+def _not_known(
+    db: Database, query: str, params: Any, owners: Mapping[str, str], column: str = "id"
+) -> set[str]:
+    """The targets that ``query``, which names those in use, leaves out."""
+    return set(owners) - _named(db, query, params, column)
 
 
 def cleanup_thumbnails(
@@ -784,54 +828,18 @@ def _cleanup_pictures(
 ) -> bool:
     if only == []:
         return True
-    wanted = set(only) if only is not None else None
-    for batch in _batches(_listed(storage, prefix, counts, "thumbnail_errors"), 500):
-        if not keep_going():
-            return False
-        candidates: dict[str, Any] = {}
-        for obj in batch:
-            picture = parse(obj.key)
-            if picture is None:
-                log.warning("cleanup: ignoring %s, not a picture's name", obj.key)
-                continue
-            if wanted is not None and str(picture) not in wanted:
-                continue
-            if obj.last_modified <= cutoff:
-                candidates[str(picture)] = obj
-        if not candidates:
-            continue
-        known = _known_pictures(db, known_sql, list(candidates))
-        for name, obj in candidates.items():
-            if name in known:
-                continue
-            if not keep_going():
-                return False
-            # Checked again just before: an upload points its row at a new
-            # object at once, so one this old is not about to be used, but be sure.
-            if _known_pictures(db, known_sql, [name]):
-                continue
-            try:
-                storage.delete(obj.key)
-            except Exception:
-                counts["thumbnail_errors"] += 1
-                log.warning("cleanup: could not delete picture %s", obj.key, exc_info=True)
-                continue
-            counts["deleted_thumbnails"] += 1
-            counts["bytes"] += obj.size
-            log.info("cleanup: deleted orphaned picture %s", obj.key)
-    return True
-
-
-def _unused_assets(
-    db: Database, query: str, owners: Mapping[str, str], cutoff: datetime
-) -> set[str]:
-    """The targets (``owners`` maps each to its set or font) whose files may go."""
-    with db.connect() as conn:
-        rows = conn.execute(
-            query,
-            {"owners": list(owners.values()), "targets": list(owners), "cutoff": cutoff},
-        ).fetchall()
-    return {str(r["target"]) for r in rows}
+    return _sweep_files(
+        storage,
+        counts,
+        [prefix],
+        keep_going,
+        cutoff,
+        parse=lambda key: (name, name) if (name := parse(key)) else None,
+        unused=lambda owners: _not_known(db, known_sql, {"ids": list(owners)}, owners),
+        deleted="deleted_thumbnails",
+        errors="thumbnail_errors",
+        only=only,
+    )
 
 
 def cleanup_assets(
@@ -848,56 +856,31 @@ def cleanup_assets(
     storage error, listing or deleting, is logged and counted in
     ``asset_errors``; it does not fail the run.
     """
-    for root, query in ((SPRITES_PREFIX, UNUSED_SPRITES_SQL), (FONTS_PREFIX, UNUSED_FONTS_SQL)):
-        for prefix in [root] if only is None else [f"{root}{i}/" for i in only]:
-            if not keep_going():
-                return False
-            for batch in _batches(_listed(storage, prefix, counts, "asset_errors"), 500):
-                # A build has many files (a font's has 256): they are checked together.
-                owners: dict[str, str] = {}
-                files: dict[str, list[Any]] = {}
-                for obj in batch:
-                    parsed = parse_asset_key(obj.key)
-                    if parsed is None:
-                        log.warning("cleanup: ignoring %s, not an icon, sprite or font", obj.key)
-                        continue
-                    if obj.last_modified <= cutoff:
-                        owners[parsed[1]] = str(parsed[0])
-                        files.setdefault(parsed[1], []).append(obj)
-                if not files:
-                    continue
-                unused = _unused_assets(db, query, owners, cutoff)
-                for target, objects in files.items():
-                    if target not in unused:
-                        continue
-                    if not keep_going():
-                        return False
-                    # Checked again just before: the set or font may have been
-                    # rebuilt, or a build of it queued, since the batch was read.
-                    if not _unused_assets(db, query, {target: owners[target]}, cutoff):
-                        continue
-                    if not _delete_assets(storage, counts, objects, keep_going):
-                        return False
-    return True
 
+    def unused(query: str) -> Unused:
+        def ask(owners: Mapping[str, str]) -> set[str]:
+            params = {"owners": list(owners.values()), "targets": list(owners), "cutoff": cutoff}
+            return _named(db, query, params, "target")
 
-def _delete_assets(
-    storage: Storage, counts: dict[str, int], objects: list[Any], keep_going: Callable[[], bool]
-) -> bool:
-    """Deletes the files of one icon, font source or build. False when stopped."""
-    for obj in objects:
-        if not keep_going():
-            return False
-        try:
-            storage.delete(obj.key)
-        except Exception:
-            counts["asset_errors"] += 1
-            log.warning("cleanup: could not delete %s", obj.key, exc_info=True)
-            continue
-        counts["deleted_asset_files"] += 1
-        counts["bytes"] += obj.size
-        log.info("cleanup: deleted unused file %s", obj.key)
-    return True
+        return ask
+
+    return all(
+        _sweep_files(
+            storage,
+            counts,
+            [root] if only is None else [f"{root}{i}/" for i in only],
+            keep_going,
+            cutoff,
+            parse=parse_asset_key,
+            unused=unused(query),
+            deleted="deleted_asset_files",
+            errors="asset_errors",
+        )
+        for root, query in (
+            (SPRITES_PREFIX, UNUSED_SPRITES_SQL),
+            (FONTS_PREFIX, UNUSED_FONTS_SQL),
+        )
+    )
 
 
 def cleanup_attachments(
@@ -925,46 +908,23 @@ def cleanup_attachments(
             return False
         _delete_attachment(db, storage, counts, str(row["id"]), params)
 
-    for prefix in (
-        [ATTACHMENTS_PREFIX] if layers is None else [f"{ATTACHMENTS_PREFIX}{i}/" for i in layers]
-    ):
-        if not keep_going():
-            return False
-        for batch in _batches(_listed(storage, prefix, counts, "attachment_errors"), 500):
-            files: dict[str, tuple[str, Any]] = {}
-            for obj in batch:
-                attachment_id = parse_attachment_key(obj.key)
-                if attachment_id is None:
-                    log.warning("cleanup: ignoring %s, not an attachment's file name", obj.key)
-                    continue
-                if obj.last_modified <= cutoff:
-                    files[obj.key] = (str(attachment_id), obj)
-            if not files:
-                continue
-            # A key is never used again (rule 7), so one that no row has stays unused.
-            with db.connect() as conn:
-                known = {
-                    str(r["key"])
-                    for r in conn.execute(
-                        KNOWN_ATTACHMENT_FILES_SQL,
-                        {"ids": [i for i, _ in files.values()], "keys": list(files)},
-                    ).fetchall()
-                }
-            for key, (_, obj) in files.items():
-                if key in known:
-                    continue
-                if not keep_going():
-                    return False
-                try:
-                    storage.delete(key)
-                except Exception:
-                    counts["attachment_errors"] += 1
-                    log.warning("cleanup: could not delete %s", key, exc_info=True)
-                    continue
-                counts["deleted_attachment_files"] += 1
-                counts["bytes"] += obj.size
-                log.info("cleanup: deleted orphaned attachment file %s", key)
-    return True
+    return _sweep_files(
+        storage,
+        counts,
+        [ATTACHMENTS_PREFIX] if layers is None else [f"{ATTACHMENTS_PREFIX}{i}/" for i in layers],
+        keep_going,
+        cutoff,
+        parse=lambda key: (id_, key) if (id_ := parse_attachment_key(key)) else None,
+        unused=lambda owners: _not_known(
+            db,
+            KNOWN_ATTACHMENT_FILES_SQL,
+            {"ids": list(owners.values()), "keys": list(owners)},
+            owners,
+            "key",
+        ),
+        deleted="deleted_attachment_files",
+        errors="attachment_errors",
+    )
 
 
 def _delete_attachment(
@@ -1096,26 +1056,16 @@ def _drop_retired_tables(
     """Step 5: tables a re-ingest replaced (D-117). False when stopped."""
     if layers == []:
         return True
-    schema = db.data_schema
     with db.connect() as conn:
         rows = conn.execute(
-            RETIRED_SQL, {"grace": grace.total_seconds(), "schema": schema, "layers": layers}
+            RETIRED_SQL,
+            {"grace": grace.total_seconds(), "schema": db.data_schema, "layers": layers},
         ).fetchall()
     for row in rows:
         if not keep_going():
             return False
-        name = str(row["table_name"])
-        # The row goes only if no layer points at the table (checked again here),
-        # and the table with it, in one transaction.
-        with db.transaction() as conn:
-            deleted = conn.execute(DELETE_RETIRED_SQL, (schema, name)).rowcount
-            if deleted:
-                conn.execute(
-                    sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(schema, name))
-                )
-        if deleted:
+        if drop_retired(db, str(row["table_name"])):
             counts["dropped_tables"] += 1
-            log.info("cleanup: dropped retired table %s.%s", schema, name)
     return True
 
 
@@ -1147,40 +1097,17 @@ def _cleanup_exports(
             log.info("cleanup: deleted export %s (%s)", row["id"], key)
 
     # 4. Export files with no row, past the grace period.
-    if exports is None:
-        prefixes = [EXPORTS_PREFIX]
-    else:
-        prefixes = [f"{EXPORTS_PREFIX}{i}/" for i in exports]
-    for prefix in prefixes:
-        if not keep_going():
-            return False
-        for batch in _batches(storage.list(prefix), 500):
-            candidates: dict[str, list[Any]] = {}
-            for obj in batch:
-                export_id = parse_export_key(obj.key)
-                if export_id is None:
-                    log.warning("cleanup: ignoring %s, not an export file name", obj.key)
-                    continue
-                if obj.last_modified <= cutoff:
-                    candidates.setdefault(str(export_id), []).append(obj)
-            if not candidates:
-                continue
-            with db.connect() as conn:
-                known = {
-                    str(r["id"])
-                    for r in conn.execute(KNOWN_EXPORTS_SQL, (list(candidates),)).fetchall()
-                }
-            for export_id, objects in candidates.items():
-                if export_id in known:
-                    continue
-                for obj in objects:
-                    if not keep_going():
-                        return False
-                    storage.delete(obj.key)
-                    counts["deleted_export_orphans"] += 1
-                    counts["bytes"] += obj.size
-                    log.info("cleanup: deleted orphaned export file %s", obj.key)
-    return True
+    return _sweep_files(
+        storage,
+        counts,
+        [EXPORTS_PREFIX] if exports is None else [f"{EXPORTS_PREFIX}{i}/" for i in exports],
+        keep_going,
+        cutoff,
+        parse=lambda key: (id_, id_) if (id_ := parse_export_key(key)) else None,
+        unused=lambda owners: _not_known(db, KNOWN_EXPORTS_SQL, (list(owners),), owners),
+        deleted="deleted_export_orphans",
+        errors="export_errors",
+    )
 
 
 def _batches[T](items: Iterable[T], size: int) -> Iterable[list[T]]:
@@ -1257,12 +1184,13 @@ def run(
         )
         raise CleanupError("internal error") from e
     log.info(
-        "cleanup job %s: deleted %d builds, %d orphaned build files, %d exports, "
+        "cleanup job %s: deleted %d tiles, %d builds, %d orphaned build files, %d exports, "
         "%d orphaned export files, %d orphaned thumbnails, %d unused icon, sprite and font "
         "files (%d bytes, %d storage errors), "
         "%d retired tables, %d audit events, %d webhook deliveries, %d feature edits, "
         "%d attachments, %d orphaned attachment files, %d imports of photos and %d of their zips",
         job_id,
+        result["deleted_tiles"],
         result["deleted_builds"],
         result["deleted_orphans"],
         result["deleted_exports"],
@@ -1270,7 +1198,7 @@ def run(
         result["deleted_thumbnails"],
         result["deleted_asset_files"],
         result["bytes"],
-        result["thumbnail_errors"] + result["asset_errors"] + result["attachment_errors"],
+        sum(n for name, n in result.items() if name.endswith("_errors")),
         result["dropped_tables"],
         result["deleted_audit_events"],
         result["deleted_webhook_deliveries"],

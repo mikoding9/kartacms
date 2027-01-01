@@ -4,7 +4,7 @@
  * The address and the header's value are for whoever manages the layer: they
  * are in no error, log line or audit entry, and the value in no answer.
  */
-import { and, desc, eq, gte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, or, sql } from "drizzle-orm";
 import { countLive } from "../attachments/data.js";
 import type { CurrentUser } from "../auth/guard.js";
 import { APP_NAME } from "../brand.js";
@@ -12,22 +12,23 @@ import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError, notThere } from "../errors.js";
+import type { JobUser } from "../jobs/access.js";
 import type { DbOrTx } from "../jobs/service.js";
+import { lastErrorOf, seesScheduleWordsSql, withoutToolWords } from "../jobs/tool-words.js";
 import { HostLimiter } from "../net/limiter.js";
 import { isAllowedHeaderName, isAllowedHeaderValue } from "../net/safe-fetch.js";
 import { type Downloader, OutboundError } from "../net/types.js";
 import { assertManages, type Manager } from "../permissions/manage.js";
 import { managesLayerSql } from "../permissions/managed.js";
 import { reason } from "../reason.js";
+import { hasRecipe, layerHasRecipe } from "../recipes/made.js";
+import type { RecipeService } from "../recipes/service.js";
 import { refuseFieldChange } from "../registry/open-jobs.js";
 import { SECRETS_KEY_MISSING, type SecretBox, SecretsUnavailable } from "../secrets.js";
 import { checkReplace } from "../uploads/service.js";
+import { databaseNow, isStopped, MAX_FAILURES, type ScheduleRow } from "./state.js";
 import { nextRun, type Timing } from "./when.js";
 
-export type ScheduleRow = typeof schema.layerSchedules.$inferSelect;
-
-/** After this many failures in a row a schedule stops (D-176). */
-export const MAX_FAILURES = 10;
 /** Addresses that one person can have looked up at once, on this replica (D-223). */
 const MAX_CHECKS = 2;
 /** The most failures the bell is given. */
@@ -71,7 +72,7 @@ export interface ScheduleFailure {
 
 export interface ScheduleService {
   /** The route's guard has checked that the caller manages the layer. */
-  get(layerId: string): Promise<ScheduleJson | null>;
+  get(layerId: string, user: JobUser): Promise<ScheduleJson | null>;
   /** Also drops a run that has not begun; refused while one is under way. */
   set(
     layerId: string,
@@ -81,14 +82,10 @@ export interface ScheduleService {
   /** Resolves to whether there was one. A job it has started goes on. */
   remove(layerId: string, user: Manager): Promise<boolean>;
   /** "Reload now": a round takes it, on a replica that works in the background (D-185). */
-  requestRun(layerId: string, user: Manager): Promise<ScheduleJson>;
+  requestRun(layerId: string, user: CurrentUser): Promise<ScheduleJson>;
   /** Of the layers the person manages, those whose last run failed, newest first. */
-  failures(user: Pick<CurrentUser, "id" | "isAdmin">): Promise<ScheduleFailure[]>;
+  failures(user: Pick<CurrentUser, "id" | "isAdmin" | "key">): Promise<ScheduleFailure[]>;
 }
-
-/** Turned off by failures, not by a person: saving a schedule clears them. */
-export const isStopped = (row: Pick<ScheduleRow, "enabled" | "failures">): boolean =>
-  !row.enabled && row.failures >= MAX_FAILURES;
 
 /** Wanted or under way. */
 const isRunning = (row: Pick<ScheduleRow, "runId" | "runRequestedAt">): boolean =>
@@ -97,14 +94,6 @@ const isRunning = (row: Pick<ScheduleRow, "runId" | "runRequestedAt">): boolean 
 /** Begun: one that only waits, perhaps for a replica that isn't there, keeps nobody from a change. */
 const isUnderWay = (row: Pick<ScheduleRow, "runId" | "runToken" | "jobId">): boolean =>
   row.runId !== null && (row.runToken !== null || row.jobId !== null);
-
-/** The database's time: every replica then agrees on what is due. */
-export async function databaseNow(tx: DbOrTx): Promise<Date> {
-  const { rows } = await tx.execute<{ ms: number }>(
-    sql`select (extract(epoch from now()) * 1000)::float8 as ms`,
-  );
-  return new Date(rows[0]?.ms ?? Date.now());
-}
 
 const running = () =>
   new ApiError(409, "schedule_running", "A run is under way. Wait until it ends.");
@@ -149,6 +138,8 @@ export function createScheduleService(
   options: {
     downloader: Pick<Downloader, "check">;
     secrets: Pick<SecretBox, "encrypt">;
+    /** Runs layers made from other layers (D-253), with the rights of who asks. */
+    recipes?: Pick<RecipeService, "run"> | undefined;
     /** Begins a round at once where this replica does them; elsewhere the next is seconds away. */
     wake?: (() => void) | undefined;
   },
@@ -171,7 +162,7 @@ export function createScheduleService(
     }
   }
 
-  async function json(tx: DbOrTx, row: ScheduleRow): Promise<ScheduleJson> {
+  async function json(tx: DbOrTx, row: ScheduleRow, user: JobUser): Promise<ScheduleJson> {
     const [person] = row.setBy
       ? await tx
           .select({ id: schema.users.id, name: schema.users.name })
@@ -193,7 +184,7 @@ export function createScheduleService(
       lastRunAt: row.lastRunAt,
       endedAt: now ? null : row.lastEndedAt,
       lastStatus: now ? "running" : row.lastStatus,
-      lastError: now ? null : row.lastError,
+      lastError: now ? null : await lastErrorOf(tx, row, user),
       failures: row.failures,
       jobId: row.runRequestedAt ? null : row.jobId,
       setBy: person ?? null,
@@ -249,9 +240,9 @@ export function createScheduleService(
   }
 
   return {
-    async get(layerId) {
+    async get(layerId, user) {
       const row = await find(db, layerId);
-      return row ? json(db, row) : null;
+      return row ? json(db, row, user) : null;
     },
 
     async set(layerId, input, user) {
@@ -267,7 +258,10 @@ export function createScheduleService(
           `A remote layer's data is not in ${APP_NAME}: there is nothing to reload.`,
         );
       }
-      const isUpload = layer.sourceType === "upload";
+      // Like a table, it is made again where it is (D-253). One can only stop being that.
+      const made = await hasRecipe(db, layerId);
+      if (made && (input.url || input.header)) throw layerHasRecipe();
+      const isUpload = layer.sourceType === "upload" && !made;
       if (!isUpload && (input.url || input.header)) {
         throw notAllowed("A registered table is refreshed where it is: it has no address.");
       }
@@ -288,6 +282,9 @@ export function createScheduleService(
         return await transact(db, async (tx) => {
           const { isAdmin, layer } = await assertManages(tx, user, layerId);
           const row = await find(tx, layerId, true);
+          if (made && !(await hasRecipe(tx, layerId))) {
+            throw new ApiError(422, "url_required", "Give the address to load the file from.");
+          }
           if (row && isUnderWay(row)) throw running();
           const { every, atMinute, atHour, onWeekday, enabled } = input;
           const timing = { every, atMinute, atHour, onWeekday };
@@ -326,6 +323,12 @@ export function createScheduleService(
           const settled = row?.lastStatus === "failed" && (changed || isStopped(row));
           // Sent to Hatchet, which finds it gone when its turn comes.
           const waited = row !== undefined && row.runId !== null;
+          // Another time or a pause takes nothing back from who asked for a run of a made
+          // layer (D-253). One that a changed source asked for is held by a pause.
+          const asked =
+            made && row && (row.runByHand || enabled)
+              ? (row.runRequestedAt ?? (waited ? new Date() : null))
+              : null;
           const values = {
             ...timing,
             url: wanted?.url ?? null,
@@ -346,8 +349,8 @@ export function createScheduleService(
             runAttempt: null,
             hatchetRunId: null,
             runSeenAt: null,
-            runRequestedAt: null,
-            runByHand: false,
+            runRequestedAt: asked,
+            runByHand: asked !== null && row?.runByHand === true,
           };
           const [saved] = await tx
             .insert(schema.layerSchedules)
@@ -355,7 +358,7 @@ export function createScheduleService(
             .onConflictDoUpdate({ target: schema.layerSchedules.layerId, set: values })
             .returning();
           if (!saved) throw new Error("Saving the schedule returned no row.");
-          return json(tx, saved);
+          return json(tx, saved, user);
         });
       } catch (e) {
         if (e instanceof ApiError) throw e;
@@ -367,6 +370,16 @@ export function createScheduleService(
     async remove(layerId, user) {
       return transact(db, async (tx) => {
         await assertManages(tx, user, layerId);
+        // A made layer keeps its row, which its runs need: only the clock goes (D-253).
+        if (await hasRecipe(tx, layerId)) {
+          const s = schema.layerSchedules;
+          const kept = await tx
+            .update(s)
+            .set({ every: null, nextRunAt: null, updatedAt: new Date() })
+            .where(and(eq(s.layerId, layerId), isNotNull(s.every)))
+            .returning({ layerId: s.layerId });
+          return kept.length > 0;
+        }
         const gone = await tx
           .delete(schema.layerSchedules)
           .where(eq(schema.layerSchedules.layerId, layerId))
@@ -376,6 +389,11 @@ export function createScheduleService(
     },
 
     async requestRun(layerId, user) {
+      if (options.recipes && (await hasRecipe(db, layerId))) {
+        await options.recipes.run(layerId, user);
+        const row = await find(db, layerId);
+        if (row) return json(db, row, user);
+      }
       const asked = await transact(db, async (tx) => {
         const { layer } = await assertManages(tx, user, layerId);
         const row = await find(tx, layerId, true);
@@ -390,7 +408,7 @@ export function createScheduleService(
           .where(eq(schema.layerSchedules.layerId, layerId))
           .returning();
         if (!wanted) throw new Error("Asking for a run returned no row.");
-        return json(tx, wanted);
+        return json(tx, wanted, user);
       });
       options.wake?.();
       return asked;
@@ -403,6 +421,7 @@ export function createScheduleService(
           layer: { id: schema.layers.id, slug: schema.layers.slug, title: schema.layers.title },
           endedAt: s.lastEndedAt,
           error: s.lastError,
+          sees: seesScheduleWordsSql(user),
           failures: s.failures,
           enabled: s.enabled,
           jobId: s.jobId,
@@ -419,9 +438,16 @@ export function createScheduleService(
         )
         .orderBy(desc(s.lastEndedAt), desc(s.layerId))
         .limit(FAILURE_LIST_LIMIT);
-      return rows.flatMap(({ endedAt, enabled, ...rest }) =>
+      return rows.flatMap(({ endedAt, enabled, sees, error, ...rest }) =>
         endedAt
-          ? [{ ...rest, endedAt, stopped: isStopped({ enabled, failures: rest.failures }) }]
+          ? [
+              {
+                ...rest,
+                error: withoutToolWords(error, sees),
+                endedAt,
+                stopped: isStopped({ enabled, failures: rest.failures }),
+              },
+            ]
           : [],
       );
     },

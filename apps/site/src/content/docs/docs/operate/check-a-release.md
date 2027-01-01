@@ -31,6 +31,8 @@ for image in karta-app karta-worker; do
 done
 ```
 
+A [custom tool](/docs/operate/custom-tools/) has releases of its own. Whoever publishes it says how to check them.
+
 Each image also has a signed list of the packages in it (an SBOM). The [operations document](https://github.com/mikoding9/kartacms/blob/release/docs/operations.md) shows how to read it, how to check without a GitHub account, and how to pin the exact image that you checked.
 
 ## What this tells you

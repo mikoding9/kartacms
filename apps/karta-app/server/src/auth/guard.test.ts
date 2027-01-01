@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
-import { type AuthEnv, type CurrentUser, guardApi, type LayerRight } from "./guard.js";
-import { requirementFor } from "./requirements.js";
+import type { ApiKeyService, ResolvedApiKey } from "../keys/service.js";
+import { type AuthEnv, type CurrentUser, guardApi, keyGate, type LayerRight } from "./guard.js";
+import { REQUIREMENTS, requirementFor } from "./requirements.js";
 
 const APP = "http://localhost:5173";
 const ADMIN: CurrentUser = {
@@ -114,5 +115,89 @@ describe("what a route needs (D-171)", () => {
       });
     }
     expect((await request("GET", "/api/maps", ADMIN, "https://evil.example")).status).toBe(200);
+  });
+});
+
+describe("a temporary password (D-259)", () => {
+  const REFUSAL = {
+    error: "password_change_required",
+    message: "Choose your own password before you go on.",
+  };
+  const marked = (user: CurrentUser): CurrentUser => ({ ...user, mustChangePassword: true });
+
+  it("lets a session read who it is, and nothing else", async () => {
+    for (const user of [ADMIN, PUBLISHER, VIEWER].map(marked)) {
+      expect((await request("GET", "/api/me", user)).status).toBe(200);
+      expect((await request("HEAD", "/api/me", user)).status).toBe(200);
+    }
+  });
+
+  it("refuses every other route of the table, to admins too", async () => {
+    const paths = REQUIREMENTS.map(
+      ([method, path]) => [method, `/api${path}`.replace(/:\w+/g, ID)] as const,
+    ).filter(([method, path]) => !(method === "GET" && path === "/api/me"));
+    expect(paths.length).toBeGreaterThan(100);
+    for (const user of [ADMIN, VIEWER].map(marked)) {
+      for (const [method, path] of paths) {
+        const res = await request(method, path, user, APP, async () => "manages");
+        expect(res.status, `${method} ${path}`).toBe(403);
+        expect(await res.json(), `${method} ${path}`).toEqual(REFUSAL);
+      }
+    }
+  });
+
+  it("refuses what the table doesn't name with the same answer", async () => {
+    for (const [method, path] of [
+      ["GET", "/api/brand-new"],
+      ["PATCH", "/api/me"],
+      ["GET", "/api/me/storage"],
+      ["GET", "/api/me/"],
+      ["OPTIONS", "/api/me"],
+    ] as const) {
+      const res = await request(method, path, marked(ADMIN), APP);
+      expect(res.status, path).toBe(403);
+      expect(await res.json(), path).toEqual(REFUSAL);
+    }
+  });
+
+  it("changes nothing for anyone else", async () => {
+    expect(
+      (await request("GET", "/api/users", { ...ADMIN, mustChangePassword: false })).status,
+    ).toBe(200);
+  });
+
+  it("refuses their API key everywhere on /api, the MCP server included", async () => {
+    const key = (user: CurrentUser): ResolvedApiKey => ({
+      id: "k1",
+      name: "Key",
+      prefix: "karta_abc",
+      access: "write",
+      kind: "personal",
+      mapId: null,
+      expiresAt: null,
+      user: { ...user, active: true },
+    });
+    const ask = (method: string, path: string, user: CurrentUser) => {
+      const keys: Pick<ApiKeyService, "resolve"> = { resolve: async () => key(user) };
+      const app = new Hono<AuthEnv>();
+      app.use("*", keyGate(keys));
+      app.all("*", (c) => c.json({ reached: c.var.user.id }));
+      return app.request(path, {
+        method,
+        headers: { authorization: `Bearer karta_${"a".repeat(40)}` },
+      });
+    };
+    for (const [method, path] of [
+      ["GET", "/api/me"],
+      ["GET", "/api/layers"],
+      ["POST", "/api/maps"],
+      ["POST", "/api/mcp"],
+      ["GET", "/api/brand-new"],
+    ] as const) {
+      const res = await ask(method, path, marked(ADMIN));
+      expect(res.status, path).toBe(403);
+      expect(await res.json(), path).toEqual(REFUSAL);
+    }
+    expect((await ask("GET", "/api/me", ADMIN)).status).toBe(200);
   });
 });

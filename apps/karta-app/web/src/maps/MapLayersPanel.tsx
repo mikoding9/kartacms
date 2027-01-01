@@ -15,6 +15,7 @@ import {
   LuArrowUp,
   LuChevronDown,
   LuChevronRight,
+  LuExternalLink,
   LuEye,
   LuEyeOff,
   LuFilter,
@@ -25,10 +26,13 @@ import {
   LuSearch,
   LuTrash2,
   LuUngroup,
+  LuUpload,
   LuX,
   LuZoomIn,
 } from "react-icons/lu";
 import type { Layer, MapGroup, MapLayerInput, Style, StyleLayer } from "../api/types.ts";
+import { canAddData } from "../auth/can.ts";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { conditionCount } from "../layers/filters.ts";
 import { LargeLayerHint } from "../layers/LargeLayerHint.tsx";
 import { isLargeLive } from "../layers/largeLayer.ts";
@@ -40,6 +44,7 @@ import {
   ActionsMenu,
   Badge,
   Button,
+  ButtonLink,
   Checkbox,
   Collapsible,
   FormDialog,
@@ -127,9 +132,11 @@ export function MapLayersPanel({
   disabled = false,
   basemapHasNames = false,
   map = null,
+  mapId,
   openIds,
   onOpenIds,
 }: {
+  mapId: string;
   /** The layers whose settings are shown; kept by the page, as the drawer closes. */
   openIds: ReadonlySet<string>;
   onOpenIds: (ids: ReadonlySet<string>) => void;
@@ -279,31 +286,31 @@ export function MapLayersPanel({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2">
-        <div className="flex gap-2">
-          {layers.length > 0 && (
-            <Button
-              disabled={groupsFull}
-              title={groupsFull ? `A map holds at most ${MAX_MAP_GROUPS} groups.` : undefined}
-              onClick={() => {
-                const id = newGroupId();
-                onChange(addGroup(items, { id, title: NEW_GROUP_TITLE, folded: false }));
-                setAdded(id);
-              }}
-            >
-              <LuFolderPlus className="size-4" aria-hidden />
-              New group
-            </Button>
-          )}
+      <div className="flex gap-2">
+        {layers.length > 0 && (
           <Button
-            onClick={() => setPicking(true)}
-            disabled={full}
-            title={full ? `A map holds at most ${MAX_MAP_LAYERS} layers.` : undefined}
+            className="flex-1"
+            disabled={groupsFull}
+            title={groupsFull ? `A map holds at most ${MAX_MAP_GROUPS} groups.` : undefined}
+            onClick={() => {
+              const id = newGroupId();
+              onChange(addGroup(items, { id, title: NEW_GROUP_TITLE, folded: false }));
+              setAdded(id);
+            }}
           >
-            <LuPlus className="size-4" aria-hidden />
-            Add layers
+            <LuFolderPlus className="size-4" aria-hidden />
+            New group
           </Button>
-        </div>
+        )}
+        <Button
+          className="flex-1"
+          onClick={() => setPicking(true)}
+          disabled={full}
+          title={full ? `A map holds at most ${MAX_MAP_LAYERS} layers.` : undefined}
+        >
+          <LuPlus className="size-4" aria-hidden />
+          Add layers
+        </Button>
       </div>
       {items.length === 0 ? (
         <p className="rounded-md border border-dashed border-neutral-300 p-4 text-center text-sm text-neutral-600">
@@ -351,6 +358,7 @@ export function MapLayersPanel({
       </p>
       {picking && (
         <AddLayersDialog
+          mapId={mapId}
           allLayers={allLayers}
           onMap={new Set(layers.map((layer) => layer.layerId))}
           room={MAX_MAP_LAYERS - layers.length}
@@ -588,6 +596,10 @@ function LayerRow({
   };
 
   const { styleId, style: own, opacity } = layer;
+  // What it draws now; a style of this map's own has its button beside the choice.
+  const chosen = styleId ?? defaultStyle?.id;
+  const stylePage =
+    info?.canManage && !own && `/layers/${info.id}/styles${chosen ? `/${chosen}` : ""}`;
   const legend = useMemo(() => {
     if (!styles) return null;
     return draftLegend({ styleId, style: own, opacity }, styles, startingStyle, info);
@@ -755,6 +767,19 @@ function LayerRow({
               </IconButton>
             )}
           </div>
+          {stylePage && (
+            // In a tab of its own: what is unsaved here stays.
+            <a
+              href={stylePage}
+              target="_blank"
+              rel="noreferrer"
+              className="ml-16 inline-flex items-center gap-1 justify-self-start text-xs text-link hover:underline"
+            >
+              Edit this style, for all maps
+              <LuExternalLink className="size-3" aria-hidden />
+              <span className="sr-only">({title}, opens in a new tab)</span>
+            </a>
+          )}
           <div className="flex items-center gap-2">
             <label htmlFor={`${id}-opacity`} className="w-14 shrink-0 text-xs text-neutral-600">
               Opacity
@@ -826,7 +851,7 @@ function LayerRow({
                 Filter
               </span>
               <Button
-                className="px-2 py-1 text-xs"
+                className="min-w-0 flex-1"
                 aria-label={
                   conditions === 0
                     ? `Filter ${title}`
@@ -836,7 +861,7 @@ function LayerRow({
                 disabled={disabled || !canFilter(info)}
                 onClick={onFilter}
               >
-                <LuFilter className="size-3.5" aria-hidden />
+                <LuFilter className="size-4" aria-hidden />
                 {conditions === 0
                   ? "All rows"
                   : conditions === 1
@@ -874,18 +899,21 @@ function LayerRow({
 }
 
 function AddLayersDialog({
+  mapId,
   allLayers,
   onMap,
   room,
   onClose,
   onAdd,
 }: {
+  mapId: string;
   allLayers: Layer[] | undefined;
   onMap: Set<string>;
   room: number;
   onClose: () => void;
   onAdd: (layerIds: string[]) => void;
 }) {
+  const canUpload = canAddData(useCurrentUser());
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const matches = useMemo(() => {
@@ -975,6 +1003,15 @@ function AddLayersDialog({
             );
           })}
         </ul>
+      )}
+      {canUpload && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-3">
+          <p className="text-sm text-neutral-600">Is your data not here yet?</p>
+          <ButtonLink href={`/layers/new?source=upload&map=${encodeURIComponent(mapId)}`}>
+            <LuUpload className="size-4" aria-hidden />
+            Upload data
+          </ButtonLink>
+        </div>
       )}
       {tooMany && (
         <p className="text-xs text-red-600">

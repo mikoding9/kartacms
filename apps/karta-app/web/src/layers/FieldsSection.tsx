@@ -100,9 +100,12 @@ const SEARCH_AFTER = 12;
 /** How many features the preview can step through. */
 const SAMPLES = 20;
 
-/** Whether the layer's fields can be added, renamed and removed: only an upload's table is ours. */
+/**
+ * Whether the layer's fields can be added, renamed and removed: only an upload's table is
+ * ours, and a recipe makes its layer's fields itself (D-253).
+ */
 export const hasOwnFields = (layer: Layer) =>
-  layer.canManage && layer.sourceType === "upload" && layer.kind === "vector";
+  layer.canManage && layer.sourceType === "upload" && layer.kind === "vector" && !layer.hasRecipe;
 
 /** What a row's menu needs; null on a layer whose fields can't be changed. */
 interface FieldMenu {
@@ -229,7 +232,7 @@ export function FieldsSection({ layer }: { layer: Layer }) {
 
   const own = hasOwnFields(layer);
   // Only an upload's features can be edited (D-125), so only its fields have rules.
-  const takesRules = layer.sourceType === "upload" && layer.kind === "vector";
+  const takesRules = layer.sourceType === "upload" && layer.kind === "vector" && !layer.hasRecipe;
   const wait = changing
     ? "Wait until the field change is done."
     : busy
@@ -344,7 +347,8 @@ export function FieldsSection({ layer }: { layer: Layer }) {
   }
 
   const description =
-    "Give attributes readable names and choose what a popup shows. Hidden fields are still in the tiles, the API and exports.";
+    "Give attributes readable names and choose what a popup shows. Hidden fields are still in the tiles, the API and exports." +
+    (layer.hasRecipe ? " The recipe decides which fields there are." : "");
   const actions = own && (
     <Button
       ref={addRef}

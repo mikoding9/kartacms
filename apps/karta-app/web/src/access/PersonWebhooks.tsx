@@ -54,7 +54,7 @@ export function PersonWebhooks(props: Props) {
     return (
       <Alert tone="warning">
         Their webhooks could not be looked up. Any they set up keep sending. You can turn them off
-        under Settings › Webhooks.
+        under Integrations › Webhooks.
       </Alert>
     );
   }

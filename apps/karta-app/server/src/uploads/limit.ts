@@ -8,6 +8,9 @@
  *   removed them;
  * - pictures on maps' pages (D-203) by `created_by`, unused ones too until they are
  *   cleaned up;
+ * - the tables of layers made from other layers (D-253), by the `owner_id` of the recipe,
+ *   as they were last made: such a layer has no file. After "Keep as it is" they stay with
+ *   that person, in `kept_layers`, until the layer goes or a file replaces its data;
  * - for an import of photos (D-190), beside the photos it has added: what is left of the
  *   zip's size, or the photos still to come when those are more. So an import takes from
  *   its start what it takes at most.
@@ -16,9 +19,14 @@
  * address works. Such late files are not in what a person is shown to use, but together
  * with that they may take LATE_FACTOR times the limit at most.
  *
- * Tables, tiles, exports and the smaller versions of photos don't: Karta makes
+ * Other tables, tiles, exports and the smaller versions of photos don't: Karta makes
  * them, and their size is known only afterwards. Nor do thumbnails, of which each
  * layer and map has one, of at most 512 KiB.
+ *
+ * How much the whole installation may store (D-263): `KARTA_STORAGE_MAX_BYTES`. The same
+ * files count, those of admins and of people who are gone too, and both limits hold
+ * where both are set. It is checked after the person's, under one lock for everyone,
+ * and what comes late may take LATE_FACTOR times that limit as well.
  */
 import { eq, type SQL, sql } from "drizzle-orm";
 import { can } from "../auth/roles.js";
@@ -35,31 +43,60 @@ const MOST_ADDRESSES = 20_000;
 /** What the services take: no limit when it is undefined. */
 export interface StorageLimit {
   userStorageMaxBytes?: number | undefined;
+  /** For the whole installation (D-263): `KARTA_STORAGE_MAX_BYTES`. */
+  storageMaxBytes?: number | undefined;
 }
 
+/** Whose files: one person's, those of each person who has any, or all there are. */
+type Whose = string | "each" | "all";
+
+/** What the bytes that count are, as the metrics and the panel name them. */
+export const KINDS = ["uploads", "attachments", "map_pictures", "made_layers"] as const;
+export type Kind = (typeof KINDS)[number];
+
 /**
- * What each person uses: rows of `person` and `bytes`, without those who use nothing.
+ * Everything that counts: rows of `person`, `kind` and `size`; for all, one row for each
+ * table, with no person.
  *
  * An import's row corrects what its zip counts as an upload, so it can be negative.
  *
  * An aborted upload has no file. One whose job failed still has. An attachment counts
  * as long as its row is there: a refused one goes a day later.
  */
-function usedSql(userId?: string): SQL {
+function countedSql(whose: Whose): SQL {
   const of = (column: SQL) =>
-    userId === undefined ? sql`${column} is not null` : sql`${column} = ${userId}::uuid`;
+    whose === "all"
+      ? sql`true`
+      : whose === "each"
+        ? sql`${column} is not null`
+        : sql`${column} = ${whose}::uuid`;
+  // For all, each table is added up by itself: PostgreSQL then reads the large ones with
+  // several workers, which it doesn't do for rows that pass through the union one by one.
+  const row = (person: SQL, kind: Kind, size: SQL) =>
+    whose === "all"
+      ? sql`null::uuid as person, ${sql.raw(`'${kind}'`)} as kind, coalesce(sum(${size}), 0) as size`
+      : sql`${person} as person, ${sql.raw(`'${kind}'`)} as kind, ${size} as size`;
   return sql`
-    select person, sum(size)::float8 as bytes from (
-      select u.counts_for as person, u.size from ${schema.uploads} u
+      select ${row(sql`u.counts_for`, "uploads", sql`u.size`)} from ${schema.uploads} u
       where ${of(sql`u.counts_for`)} and u.status <> 'aborted'
       union all
-      select a.created_by, a.size from ${schema.attachments} a
+      select ${row(sql`a.created_by`, "attachments", sql`a.size`)} from ${schema.attachments} a
       where ${of(sql`a.created_by`)}
       union all
-      select p.created_by, p.size from ${schema.mapImages} p
+      select ${row(sql`p.created_by`, "map_pictures", sql`p.size`)} from ${schema.mapImages} p
       where ${of(sql`p.created_by`)}
       union all
-      select i.created_by, greatest(zip.size - added.size, coming.size) - zip.size
+      select ${row(sql`r.owner_id`, "made_layers", sql`r.bytes`)} from ${schema.recipes} r
+      where ${of(sql`r.owner_id`)}
+      union all
+      select ${row(sql`k.owner_id`, "made_layers", sql`k.bytes`)} from ${schema.keptLayers} k
+      where ${of(sql`k.owner_id`)}
+      union all
+      select ${row(
+        sql`i.created_by`,
+        "uploads",
+        sql`greatest(zip.size - added.size, coming.size) - zip.size`,
+      )}
       from ${schema.attachmentImports} i
       left join ${schema.uploads} z on z.id = i.upload_id and z.status <> 'aborted'
       cross join lateral (select coalesce(z.size, 0) as size) zip
@@ -69,9 +106,22 @@ function usedSql(userId?: string): SQL {
       cross join lateral (
         select coalesce(sum(f.size), 0) as size from ${schema.attachmentImportFiles} f
         where f.import_id = i.id and i.status = 'importing' and f.status = 'matched') coming
-      where ${of(sql`i.created_by`)} and (z.id is not null or i.status = 'importing')
+      where ${of(sql`i.created_by`)} and (z.id is not null or i.status = 'importing')`;
+}
+
+/** What each person uses: rows of `person` and `bytes`, without those who use nothing. */
+function usedSql(userId?: string): SQL {
+  return sql`
+    select person, sum(size)::float8 as bytes from (${countedSql(userId ?? "each")}
     ) counted group by person`;
 }
+
+/**
+ * What the whole installation uses (D-263): the same files, of admins and of nobody too,
+ * as one number.
+ */
+const installationUsedSql = (): SQL =>
+  sql`(select coalesce(sum(size), 0)::float8 from (${countedSql("all")}) counted)`;
 
 /** What a person may store and does; `late`: see above. */
 export interface Room {
@@ -92,15 +142,42 @@ export async function usedByAll(tx: DbOrTx): Promise<Map<string, number>> {
   return new Map(rows.map(({ person, bytes }) => [person, bytes]));
 }
 
-/** For whom a refusal is written: the person themselves, someone else, or a schedule's layer. */
-export type Reader = "self" | "other" | "schedule";
+/** What the whole installation uses, in bytes (D-263). */
+export async function installationUsed(tx: DbOrTx): Promise<number> {
+  const { rows } = await tx.execute<{ bytes: number }>(
+    sql`select ${installationUsedSql()} as bytes`,
+  );
+  return rows[0]?.bytes ?? 0;
+}
 
-/** As the panel writes sizes. */
+/** The same by what it is; every kind is there. */
+export async function installationUsedByKind(tx: DbOrTx): Promise<Record<Kind, number>> {
+  const { rows } = await tx.execute<{ kind: Kind; bytes: number }>(sql`
+    select kind, sum(size)::float8 as bytes from (${countedSql("all")}) counted group by kind`);
+  const found = new Map(rows.map(({ kind, bytes }) => [kind, bytes]));
+  return Object.fromEntries(KINDS.map((kind) => [kind, found.get(kind) ?? 0])) as Record<
+    Kind,
+    number
+  >;
+}
+
+/**
+ * For whom a refusal is written: the person themselves, someone else, or whoever manages
+ * the layer of a schedule or of a recipe.
+ */
+export type Reader = "self" | "other" | "schedule" | "recipe";
+
+/** As the panel writes sizes (`web/src/fields/bytes.ts`): "512 B", "1.5 KB", "200 MB". */
 export function sizeText(bytes: number): string {
-  const units = ["bytes", "KB", "MB", "GB", "TB"];
-  const unit = bytes < 1 ? 0 : Math.min(Math.floor(Math.log2(bytes) / 10), units.length - 1);
-  const value = bytes / 1024 ** unit;
-  return `${Number(value.toFixed(unit > 0 && value < 10 ? 1 : 0))} ${units[unit]}`;
+  if (bytes < 1024) return `${Math.max(0, Math.floor(bytes))} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(value < 10 ? 1 : 0).replace(/\.0$/, "")} ${units[unit]}`;
 }
 
 const wait = "still take room for a while. Try again in about an hour and a half.";
@@ -128,11 +205,13 @@ export function refusal(room: Room, adding: number, reader: Reader): ApiError | 
     self: LATE_FOR_SELF,
     other: `Files that the person it counts for deleted a moment ago ${wait}`,
     schedule: `Files that the person who set this schedule deleted a moment ago ${wait}`,
+    recipe: `Files that the person whose rights the recipe uses deleted a moment ago ${wait}`,
   };
   const over = {
     self: `There is not enough room for this: you use ${sizeText(used)} of ${sizeText(limit)}. Delete files you no longer need, then try again.`,
     other: `There is not enough room for this in the storage of the person it counts for. ${most}`,
     schedule: `The file does not fit in the storage of the person who set this schedule. ${most}`,
+    recipe: `The new data does not fit in the storage of the person whose rights the recipe uses. ${most}`,
   };
   // What someone else uses is theirs to know.
   return new ApiError(
@@ -143,8 +222,62 @@ export function refusal(room: Room, adding: number, reader: Reader): ApiError | 
   );
 }
 
+/**
+ * 409 installation_storage_limit when the whole installation has too much (D-263). The
+ * same for everyone: what an installation uses is no secret among its people.
+ */
+export function installationRefusal(
+  room: Room,
+  adding: number,
+  reader: Reader,
+  /** `data`: what a layer made from others would hold, where no file is sent. */
+  thing: "file" | "data" = "file",
+): ApiError | undefined {
+  const { limit } = room;
+  const late = room.used <= limit;
+  if (late && room.used + room.late <= LATE_FACTOR * limit) return undefined;
+  const used = room.used - adding;
+  const what =
+    thing === "data"
+      ? "The new data does not fit"
+      : {
+          self: "This file does not fit",
+          other: "This file does not fit",
+          schedule: "The file does not fit",
+          recipe: "The new data does not fit",
+        }[reader];
+  const left = limit - used;
+  const makeRoom = "Deleting files that are no longer needed makes room.";
+  // Full only when nothing is left: otherwise a smaller file still fits, and the words say so.
+  const over =
+    left > 0
+      ? `${what}: the installation has ${sizeText(left)} left of its ${sizeText(limit)}. ${makeRoom}`
+      : `${what}: the installation is full. All its people together can store ${sizeText(limit)}. ${makeRoom}`;
+  return new ApiError(
+    409,
+    "installation_storage_limit",
+    late ? `Files that were deleted a moment ago ${wait}` : over,
+    { limit, used },
+  );
+}
+
+/** What a person and the installation may store and do; a part is left out where no limit holds. */
+export interface Rooms {
+  person?: Room;
+  installation?: Room;
+}
+
+/** Why `adding` more bytes than the rooms say are used is too much, if it is. */
+export function refusalOf(rooms: Rooms, adding: number, reader: Reader): ApiError | undefined {
+  const more = (room: Room) => ({ ...room, used: room.used + adding });
+  return (
+    (rooms.person && refusal(more(rooms.person), adding, reader)) ??
+    (rooms.installation && installationRefusal(more(rooms.installation), adding, reader))
+  );
+}
+
 /** The limit that holds for a person now, by their role in the database; undefined for none. */
-async function limitOf(
+export async function limitOf(
   tx: DbOrTx,
   userId: string | null,
   { userStorageMaxBytes }: StorageLimit,
@@ -178,13 +311,35 @@ export async function assertRoom(
   }: { userId: string | null; adding: number; reader: Reader; agreed?: boolean },
 ): Promise<void> {
   const limit = await limitOf(tx, userId, storage);
-  if (limit === undefined || userId === null) return;
-  // Its own statement: the sum below then sees what the one before has committed.
-  await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`karta.storage:${userId}`}::text, 0))`,
-  );
-  const now = agreed ? { used: await used(tx, userId), late: 0 } : await usedAndLate(tx, userId);
-  const refused = refusal({ limit, ...now }, adding, reader);
+  if (limit !== undefined && userId !== null) {
+    // Its own statement: the sum below then sees what the one before has committed.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`karta.storage:${userId}`}::text, 0))`,
+    );
+    const now = agreed ? { used: await used(tx, userId), late: 0 } : await usedAndLate(tx, userId);
+    const refused = refusal({ limit, ...now }, adding, reader);
+    if (refused) throw refused;
+  }
+  await assertInstallationRoom(tx, storage, { adding, reader, agreed });
+}
+
+/**
+ * The same for the whole installation (D-263), after the person's: one lock for everyone,
+ * taken only where the setting is on, and held from here to the end of the transaction.
+ * That is the sum below and the commit, so those who send files at the same moment wait
+ * for each other for that long and no longer.
+ */
+async function assertInstallationRoom(
+  tx: DbOrTx,
+  { storageMaxBytes: limit }: StorageLimit,
+  { adding, reader, agreed }: { adding: number; reader: Reader; agreed: boolean },
+): Promise<void> {
+  if (limit === undefined) return;
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('karta.storage', 0))`);
+  const now = agreed
+    ? { used: await installationUsed(tx), late: 0 }
+    : await installationUsedAndLate(tx);
+  const refused = installationRefusal({ limit, ...now }, adding, reader);
   if (refused) throw refused;
 }
 
@@ -196,14 +351,32 @@ async function usedAndLate(tx: DbOrTx, userId: string): Promise<{ used: number; 
   return rows[0] ?? { used: 0, late: 0 };
 }
 
-/** Before a download of unknown size; undefined for no limit. */
-export async function roomOf(
+async function installationUsedAndLate(tx: DbOrTx): Promise<{ used: number; late: number }> {
+  const { rows } = await tx.execute<{ used: number; late: number }>(
+    sql`select ${installationUsedSql()} as used, ${lateSql()} as late`,
+  );
+  return rows[0] ?? { used: 0, late: 0 };
+}
+
+/**
+ * Before a download of unknown size, or a layer that is made: what is used now, without a
+ * lock. Undefined where no limit holds.
+ */
+export async function roomsOf(
   tx: DbOrTx,
   storage: StorageLimit,
   userId: string | null,
-): Promise<Room | undefined> {
+): Promise<Rooms | undefined> {
   const limit = await limitOf(tx, userId, storage);
-  return limit === undefined || userId === null
-    ? undefined
-    : { limit, ...(await usedAndLate(tx, userId)) };
+  const rooms: Rooms = {};
+  if (limit !== undefined && userId !== null) {
+    rooms.person = { limit, ...(await usedAndLate(tx, userId)) };
+  }
+  if (storage.storageMaxBytes !== undefined) {
+    rooms.installation = {
+      limit: storage.storageMaxBytes,
+      ...(await installationUsedAndLate(tx)),
+    };
+  }
+  return rooms.person || rooms.installation ? rooms : undefined;
 }

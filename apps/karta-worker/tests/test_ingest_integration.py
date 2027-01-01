@@ -40,6 +40,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from attempts import overtaken
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
@@ -608,7 +609,7 @@ def test_retry_drops_what_an_earlier_attempt_left(env: Env) -> None:
     assert (job["status"], job["attempts"]) == ("succeeded", 2)
 
 
-def test_same_job_gets_the_same_table_name(env: Env) -> None:
+def test_a_retry_gets_a_table_name_of_its_own(env: Env) -> None:
     upload_id, job_id = env.upload("districts.fgb")
     # First attempt: Hatchet stops the run (its timeout) while the row is running.
     first = env.ingest(upload_id, job_id, stop=lambda: True)
@@ -622,7 +623,7 @@ def test_same_job_gets_the_same_table_name(env: Env) -> None:
     )
     env.q("UPDATE karta.uploads SET status = 'uploaded', error = NULL WHERE id = %s", upload_id)
     second = env.ingest(upload_id, job_id)
-    assert second["tables"] == [vector_ingest.table_name("districts", job_id, 0)]
+    assert second["tables"] == [vector_ingest.table_name("districts", f"{job_id}#2", 0)]
     assert re.fullmatch(r"districts_[0-9a-f]{12}", second["tables"][0])
 
 
@@ -684,6 +685,46 @@ def test_a_second_run_of_the_job_changes_nothing(env: Env) -> None:
     assert env.tables_of(upload_id) == result["tables"]
 
 
+@pytest.mark.parametrize("ended", [True, False], ids=["after", "during"])
+def test_an_old_attempt_leaves_the_new_ones_data(
+    env: Env, monkeypatch: pytest.MonkeyPatch, ended: bool
+) -> None:
+    # Hatchet gave the run to another worker, and the first one was only asleep.
+    upload_id, job_id = env.upload("points.geojson")
+    old, new = overtaken(
+        monkeypatch,
+        vector_ingest._Ingest,
+        "_complete",
+        lambda: env.ingest(upload_id, job_id, run_id="run-1"),
+        ended=ended,
+    )
+    assert old == {"status": "cancelled"}
+    job = env.job(job_id)
+    assert (job["status"], job["attempts"], job["error"]) == ("succeeded", 2, None)
+    assert env.upload_row(upload_id)["status"] == "done"
+    assert env.tables_of(upload_id) == new["tables"]
+    assert [str(r["id"]) for r in layer_rows(env, upload_id)] == new["layer_ids"]
+
+
+def test_a_table_an_old_attempt_still_writes_to_is_left_to_the_cleanup(env: Env) -> None:
+    upload_id, job_id = env.upload("points.geojson")
+    leftover = f"leftover_{secrets.token_hex(3)}"
+    env.tables.add(leftover)
+    ident = sql.Identifier(env.schema, leftover)
+    with env.db.connect() as conn:
+        conn.execute(sql.SQL("CREATE TABLE {} (id int)").format(ident))
+        comment = sql.Literal(vector_ingest.table_comment(upload_id, job_id))
+        conn.execute(sql.SQL("COMMENT ON TABLE {} IS {}").format(ident, comment))
+    with env.db.transaction() as writing:
+        writing.execute(sql.SQL("INSERT INTO {} VALUES (1)").format(ident))
+        result = env.ingest(upload_id, job_id)
+    assert env.job(job_id)["status"] == "succeeded"
+    assert leftover not in result["tables"]
+    retired = env.q("SELECT job_id FROM karta.retired_tables WHERE table_name = %s", leftover)
+    env.q("DELETE FROM karta.retired_tables WHERE table_name = %s", leftover)
+    assert [str(r["job_id"]) for r in retired] == [job_id]
+
+
 def losing_run(env: Env, upload_id: str, job_id: str, table: str) -> Any:
     """A run of the same job that has created the same table, about to clean up."""
     payload = VectorIngestJob(job_id=uuid.UUID(job_id), upload_id=uuid.UUID(upload_id))
@@ -695,11 +736,11 @@ def losing_run(env: Env, upload_id: str, job_id: str, table: str) -> Any:
 def test_cleaning_up_keeps_a_table_a_layer_points_at(env: Env) -> None:
     upload_id, job_id = env.upload("points.geojson")
     [table] = env.ingest(upload_id, job_id)["tables"]
-    losing_run(env, upload_id, job_id, table)._cleanup()
+    losing_run(env, upload_id, job_id, table).discard()
     assert env.table_exists(table)
     # Without the layer it is only a leftover.
     env.q("DELETE FROM karta.layers WHERE upload_id = %s", upload_id)
-    losing_run(env, upload_id, job_id, table)._cleanup()
+    losing_run(env, upload_id, job_id, table).discard()
     assert not env.table_exists(table)
 
 
@@ -722,7 +763,7 @@ def test_cleaning_up_waits_for_a_run_that_is_registering_the_table(env: Env) -> 
                 "%s::jsonb, %s)",
                 (env.schema, table, json.dumps(load_starting_styles()), upload_id),
             )
-            cleaning = pool.submit(loser._cleanup)  # sees no layer yet: not committed
+            cleaning = pool.submit(loser.discard)  # sees no layer yet: not committed
             deadline = time.monotonic() + 5
             while env.one(waiting, name) is None:
                 assert time.monotonic() < deadline, "the cleanup did not wait for the table"
@@ -815,6 +856,29 @@ def test_the_defaults_of_a_files_fields_are_plain(env: Env, tmp_path: Path) -> N
     db.close()
     layer = load_points(env, path.read_bytes(), "defaults.gpkg")
     assert {"a", "b", "c", "d", "e", "g"} <= set(names(layer["attributes"]))
+
+
+def test_a_boolean_field_with_a_default_loads(env: Env, tmp_path: Path) -> None:
+    path = tmp_path / "flags.gpkg"
+    source = tmp_path / "sites.geojson"
+    source.write_bytes(points(2))
+    subprocess.run(  # noqa: S603
+        ["ogr2ogr", "-f", "GPKG", str(path), str(source)],  # noqa: S607
+        check=True,
+    )
+    with sqlite3.connect(path) as db:
+        [name] = db.execute("SELECT table_name FROM gpkg_contents").fetchone()
+        db.execute(f'ALTER TABLE "{name}" ADD COLUMN open BOOLEAN DEFAULT 1')
+        db.execute(f'ALTER TABLE "{name}" ADD COLUMN shut BOOLEAN NOT NULL DEFAULT 0')
+    db.close()
+    layer = load_points(env, path.read_bytes(), "flags.gpkg")
+    with env.db.connect() as conn:
+        rows = conn.execute(
+            sql.SQL("SELECT open, shut FROM {}").format(
+                sql.Identifier(env.schema, layer["source_table"])
+            )
+        ).fetchall()
+    assert [(row["open"], row["shut"]) for row in rows] == [(True, False)] * 2
 
 
 # --- drop_uploaded_table -----------------------------------------------------------------
@@ -988,6 +1052,35 @@ def test_replace_with_the_same_columns(env: Env) -> None:
     )
     assert retired is not None
     assert (str(retired["layer_id"]), str(retired["job_id"])) == (layer_id, job_id)
+
+
+def test_a_kept_layer_no_longer_counts_after_a_replace(env: Env) -> None:
+    """A made layer that was kept counts on whoever kept it, until a file takes its place
+    (D-253). A replace that fails changes nothing."""
+    layer = load_points(env, points(3))
+    layer_id = str(layer["id"])
+    kept = "SELECT bytes FROM karta.kept_layers WHERE layer_id = %s"
+    user_id = str(uuid.uuid4())
+    env.q(
+        "INSERT INTO karta.users (id, name, email, role) "
+        "VALUES (%s, 'K', %s, (enum_range(NULL::karta.user_role))[1])",
+        user_id,
+        f"{user_id}@example.org",
+    )
+    env.q(
+        "INSERT INTO karta.kept_layers (layer_id, owner_id, bytes) VALUES (%s, %s, 5)",
+        layer_id,
+        user_id,
+    )
+    assert env.one(kept, layer_id) is not None
+    area = {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]}
+    upload_id = env.upload_data(geojson([({"name": "A"}, area)]), "a.geojson")
+    with pytest.raises(IngestError):
+        env.replace(layer_id, upload_id)
+    assert env.one(kept, layer_id) is not None
+    env.replace(layer_id, env.upload_data(points(5), "sites v2.geojson"))
+    assert env.one(kept, layer_id) is None
+    env.q("DELETE FROM karta.users WHERE id = %s", user_id)
 
 
 def test_replace_with_an_added_column(env: Env) -> None:
@@ -1599,6 +1692,76 @@ def test_csv_with_wkt(env: Env) -> None:
     data = b'wkt\n"POINT (106.8 -6.2)"\n"LINESTRING (106.8 -6.2, 106.9 -6.1)"\n'
     _upload, _job, result = load_file(env, data, "mixed.csv")
     assert_table_shape(env, result["tables"][0], "Geometry", 4326)
+
+
+SQUARE = [[[106.8, -6.2], [106.9, -6.2], [106.9, -6.1], [106.8, -6.2]]]
+SQUARE_Z = [[[*p, 5.0] for p in SQUARE[0]]]
+
+
+@pytest.mark.parametrize(
+    ("geometries", "type_"),
+    [
+        (
+            [
+                {"type": "Polygon", "coordinates": SQUARE},
+                {"type": "MultiPolygon", "coordinates": [SQUARE]},
+                None,
+            ],
+            "MultiPolygon",
+        ),
+        (
+            [
+                {"type": "LineString", "coordinates": SQUARE[0]},
+                {"type": "MultiLineString", "coordinates": SQUARE},
+            ],
+            "MultiLineString",
+        ),
+        (
+            [
+                {"type": "Point", "coordinates": [106.8, -6.2]},
+                {"type": "Polygon", "coordinates": SQUARE},
+            ],
+            "Geometry",
+        ),
+    ],
+)
+def test_single_and_multi_parts_are_one_kind(
+    env: Env, geometries: list[dict[str, Any] | None], type_: str
+) -> None:
+    data = geojson([({"n": n}, g) for n, g in enumerate(geometries)])
+    upload_id, _job, result = load_file(env, data, "parts.geojson")
+    (table,) = result["tables"]
+    assert_table_shape(env, table, type_, 4326)
+    assert len(rows(env, table)) == len(geometries)
+    (layer,) = layer_rows(env, upload_id)
+    styles = {"MultiPolygon": "polygon", "MultiLineString": "line"}
+    assert layer["style"] == load_starting_styles()[styles.get(type_, "geometry")]
+
+
+def test_one_kind_keeps_its_heights(env: Env, tmp_path: Path) -> None:
+    shapes = [("Polygon", SQUARE_Z), ("MultiPolygon", [SQUARE_Z])]
+    (tmp_path / "in.geojson").write_bytes(
+        geojson([({}, {"type": t, "coordinates": c}) for t, c in shapes])
+    )
+    made = tmp_path / "heights.gpkg"
+    subprocess.run(  # noqa: S603
+        ["ogr2ogr", str(made), str(tmp_path / "in.geojson"), "-nlt", "GEOMETRYZ"],  # noqa: S607
+        check=True,
+    )
+    _upload, _job, result = load_file(env, made.read_bytes(), "heights.gpkg")
+    assert_table_shape(env, result["tables"][0], "MultiPolygonZ", 4326)
+
+
+def test_a_mixed_layer_takes_new_data_of_any_kind(env: Env) -> None:
+    square = {"type": "Polygon", "coordinates": SQUARE}
+    spot = {"type": "Point", "coordinates": [106.8, -6.2]}
+    _upload, _job, first = load_file(env, geojson([({}, square), ({}, spot)]), "any.geojson")
+    layer_id = first["layer_ids"][0]
+    parts = {"type": "MultiPolygon", "coordinates": [SQUARE]}
+    for shapes in ([square, parts], [square, spot]):
+        other = env.upload_data(geojson([({}, g) for g in shapes]), "any.geojson")
+        _job, result = env.replace(layer_id, other)
+        assert_table_shape(env, result["tables"][0], "Geometry", 4326)
 
 
 def test_csv_without_coordinate_columns_is_refused(env: Env) -> None:

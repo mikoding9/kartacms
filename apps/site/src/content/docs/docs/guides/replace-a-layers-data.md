@@ -29,6 +29,8 @@ If a style uses a column that is gone, Karta replaces the data and tells you whi
 
 The layer lists the files its data came from. To go back, upload the earlier file again.
 
+Karta keeps the present file and the one before it. An older file of the layer is deleted by itself a day after the replace that pushed it out, unless another layer uses it. In **Files**, **Uploads**, these files say **Earlier file of** and the layer's name, and an older one says when it is deleted.
+
 ## Do it regularly
 
 - [Let the layer reload](/docs/guides/keep-a-layer-up-to-date/) from a web address on a schedule.

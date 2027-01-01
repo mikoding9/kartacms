@@ -15,7 +15,7 @@ A layer is one set of data on a map, such as roads or parks. It comes from one o
 | **A file** that you upload | Loads it into the database, in a schema of its own | Yes, if it is vector data |
 | **A remote source**, such as a tile server | Shows it on your maps, directly or through Karta's proxy | No |
 
-You can also start with an empty layer and draw its features yourself.
+You can also start with an empty layer and draw its features yourself, or [make a layer from other layers](/docs/guides/make-a-layer-from-other-layers/), such as the schools near a flood zone. Karta makes that one again when its sources change.
 
 There are two kinds of data. **Vector** data is points, lines and polygons, each with values such as a name. One of them is called a **feature**. **Raster** data is a grid of cells, such as an aerial photo or an elevation model.
 

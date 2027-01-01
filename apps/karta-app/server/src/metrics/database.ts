@@ -5,7 +5,8 @@
  */
 import { type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { MAX_FAILURES } from "../schedules/service.js";
+import { MAX_FAILURES } from "../schedules/state.js";
+import { storageUse } from "../stats/storage.js";
 import type { Family } from "./text.js";
 
 /** For the query itself, and for it with the wait for a connection. */
@@ -27,8 +28,42 @@ async function query(db: Db, text: SQL): Promise<Record<string, unknown>[]> {
   });
 }
 
-/** The jobs, schedules, background work and webhooks: the same numbers from every replica that asks. */
-export function databaseSources(db: Db): Source[] {
+/**
+ * How long what the installation stores is kept between scrapes (D-263). Its sums read
+ * whole tables, so a scrape every 15 seconds must not start them each time.
+ */
+const STORAGE_REFRESH_MS = 60_000;
+
+/** The last answer, for so long. A failure is not kept: the next scrape asks again. */
+function kept<T>(read: () => Promise<T>, ms: number): () => Promise<T> {
+  let last: { at: number; value: T } | undefined;
+  return async () => {
+    if (last && Date.now() - last.at < ms) return last.value;
+    const value = await read();
+    last = { at: Date.now(), value };
+    return value;
+  };
+}
+
+export interface DatabaseSourceOptions {
+  /** KARTA_STORAGE_MAX_BYTES (D-263); undefined: no limit. */
+  storageMaxBytes?: number | undefined;
+  storageRefreshMs?: number | undefined;
+}
+
+/**
+ * The jobs, schedules, background work, webhooks and what is stored: the same numbers
+ * from every replica that asks.
+ */
+export function databaseSources(db: Db, options: DatabaseSourceOptions = {}): Source[] {
+  const readStorage = kept(
+    () =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql.raw(`set local statement_timeout = ${STATEMENT_TIMEOUT_MS}`));
+        return storageUse(tx);
+      }),
+    options.storageRefreshMs ?? STORAGE_REFRESH_MS,
+  );
   return [
     {
       name: "jobs",
@@ -104,6 +139,41 @@ export function databaseSources(db: Db): Source[] {
             help: "Webhook messages not delivered yet, those to be tried again included.",
             type: "gauge",
             samples: [{ value: count(row?.n) }],
+          },
+        ];
+      },
+    },
+    {
+      name: "storage",
+      read: async () => {
+        const use = await readStorage();
+        const byKind = (bytes: Record<string, number>) =>
+          Object.entries(bytes).map(([kind, value]) => ({ labels: { kind }, value }));
+        return [
+          {
+            name: "karta_storage_limit_bytes",
+            help: "KARTA_STORAGE_MAX_BYTES: the most the installation may store of what karta_storage_counted_bytes counts. Nothing without a limit.",
+            type: "gauge",
+            samples:
+              options.storageMaxBytes === undefined ? [] : [{ value: options.storageMaxBytes }],
+          },
+          {
+            name: "karta_storage_counted_bytes",
+            help: "Exact. What counts against the storage limits, of everyone together, by kind: the files people sent that still exist, uploads under way by their announced size, and the tables of layers made from other layers. The sum over the kinds is what KARTA_STORAGE_MAX_BYTES limits. Read once a minute.",
+            type: "gauge",
+            samples: byKind(use.counted),
+          },
+          {
+            name: "karta_database_size_bytes",
+            help: "Exact. The size of this installation's database as PostgreSQL gives it, with indexes, the tile cache and the tables of loaded data. Read once a minute.",
+            type: "gauge",
+            samples: [{ value: use.database }],
+          },
+          {
+            name: "karta_storage_objects_bytes",
+            help: "An estimate. What lies in object storage as the records say, by kind; the bucket is not listed. Files without a record, parts of uploads that were not completed, thumbnails, sprites and fonts are not in it. Read once a minute.",
+            type: "gauge",
+            samples: byKind(use.objects),
           },
         ];
       },

@@ -46,7 +46,8 @@ export function formatField(
 ): Formatted {
   if (value === null || value === undefined) return { text: "—", isNull: true };
   const stored = typeof value === "object" ? JSON.stringify(value) : String(value);
-  const plain = { text: stored, isNull: false };
+  const written = typeof value === "number" ? String(withoutNoise(value)) : stored;
+  const plain = { text: written, isNull: false };
   if (!field || stored.trim() === "") return plain;
   const { kind, format, display, template } = field;
   const label = choiceLabel(stored, value, field);
@@ -62,7 +63,7 @@ export function formatField(
   if (kind === "number") {
     const address = addressOf(value, stored, field);
     if (!format) return { ...plain, ...address };
-    const number = formatNumber(stored, format, options.locale);
+    const number = formatNumber(written, format, options.locale);
     return {
       ...plain,
       ...number,
@@ -78,6 +79,20 @@ export function formatField(
 }
 
 /** The value in one line, for a title or a legend: Markdown without its marks. */
+/**
+ * A 4-byte number (`real`) arrives as an 8-byte one: 5.2 as 5.199999809265137. This gives back
+ * the shortest number that is the same one in 4 bytes. Others, and those of few digits, stay.
+ */
+export function withoutNoise(value: number): number {
+  if (Number.isInteger(value) || Math.fround(value) !== value) return value;
+  if (String(value).replace(/\D/g, "").length <= 12) return value;
+  for (let digits = 1; digits <= 9; digits += 1) {
+    const short = Number(value.toPrecision(digits));
+    if (Math.fround(short) === value) return short;
+  }
+  return value;
+}
+
 export function formatLine(
   value: unknown,
   field: FieldView | undefined,

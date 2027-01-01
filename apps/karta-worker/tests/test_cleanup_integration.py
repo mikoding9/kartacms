@@ -157,10 +157,13 @@ def test_cleanup_deletes_old_superseded_builds_and_orphans(env: Env) -> None:
     assert job["layer_id"] is None
     assert job["payload"] == {"job_id": result["job_id"]}
     assert job["result"] == {
+        "deleted_tiles": 0,
         "deleted_builds": 1,
         "deleted_orphans": 0,
+        "build_errors": 0,
         "deleted_exports": 0,
         "deleted_export_orphans": 0,
+        "export_errors": 0,
         "dropped_tables": 0,
         "deleted_thumbnails": 0,
         "thumbnail_errors": 0,
@@ -212,6 +215,24 @@ def test_cancel_stops_the_run(env: Env) -> None:
     job = env.q("SELECT status, error FROM karta.jobs WHERE id = %s", result["job_id"])[0]
     assert job["status"] == "failed"
     assert "stopped" in job["error"]
+
+
+def test_a_file_that_cannot_be_deleted_does_not_hold_up_the_others(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (_, stuck), (_, other) = env.file(), env.file()
+    delete = Storage.delete
+
+    def refused(self: Storage, key: str) -> None:
+        if key == stuck:
+            raise OSError("no")
+        delete(self, key)
+
+    with monkeypatch.context() as m:
+        m.setattr(Storage, "delete", refused)
+        result = env.run(timedelta(0))
+    assert (result["deleted_orphans"], result["build_errors"]) == (1, 1)
+    assert env.storage.exists(stuck) and not env.storage.exists(other)
 
 
 def test_detached_builds_start_their_grace_when_first_seen(env: Env) -> None:

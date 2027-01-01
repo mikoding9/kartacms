@@ -1,6 +1,6 @@
 # Status
 
-What kartaCMS does today, and what is known to be missing or limited, sorted by what happens to it: fixed before 1.0, done after 1.0, or staying as it is. Release `0.10.3`, December 2026. The API is not stable before 1.0.0.
+What kartaCMS does today, and what is known to be missing or limited, sorted by what happens to it: fixed before 1.0, done after 1.0, or staying as it is. Release `0.17.0`, January 2027. The API is not stable before 1.0.0.
 
 The design and its reasons are in [`architecture/`](architecture/README.md) and the [decision log](decisions/decision-log.md). What each release changed is in the [changelog](../CHANGELOG.md), and what comes next in the [roadmap](roadmap.md). This page is updated when a milestone ends.
 
@@ -14,6 +14,9 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - Upload rasters: GeoTIFF, JPEG 2000, Erdas Imagine, ASCII grid. The worker builds a Web Mercator COG and raster tiles (D-102 to D-107).
 - Replace a layer's data with a new file; styles, permissions, maps and addresses stay (D-116). Reload it from a web address on a schedule, and refresh registered tables on the same schedules (D-176).
 - Remote layers: raster XYZ, WMS, vector tiles, TileJSON and PMTiles, as they are or through a guarded proxy with an encrypted secret (D-091 to D-096).
+- Make a layer from other layers with a recipe of up to 10 steps: filter, select by place, join, buffer, clip, erase, dissolve. Karta makes it again when a source changes. Its API is experimental (D-253, D-254).
+- Start a recipe from a raster of values: work out the slope, draw areas or lines at certain values, and add numbers from a raster to areas (D-261). Save a recipe as a file and open it in another Karta (D-262).
+- Custom tools: an operator can add calculations of their own as steps of a recipe. Karta has an example and a template for them. The first real one, `available-land`, is in [karta-energy](https://github.com/mikoding9/karta-energy) (D-260, D-268).
 - Sample data: one click makes a finished map, one click removes it (D-219).
 
 **Layers and their fields**
@@ -49,8 +52,10 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - Row rules are compiled into the tile and data SQL, in live mode (D-043, D-084). Before a rule is stored, the panel names the public maps that show the layer whole and offers to make them private (D-225).
 - Publishers upload into their teams and manage those layers without being admins (D-169 to D-171).
 - Personal API keys read, or read and write, with their person's rights ([`automation.md`](automation.md), D-172, D-173). Map keys open one map.
-- Sign-in with email and password, and with one provider: OpenID Connect, GitHub or plain OAuth 2.0 (D-137, D-194). Invitations and reset links, by email when SMTP is set (D-120).
+- AI agents work with a personal API key over MCP at `/api/mcp`: they read layers, write styles, upload, make layers from other layers, and make and check private maps. They delete nothing, open nothing and change nothing that is public (D-245). Sign-in is with a key in a header only, so ChatGPT's app can't connect yet.
+- Sign-in with email and password, and with one provider: OpenID Connect, GitHub or plain OAuth 2.0 (D-137, D-194). Invitations and reset links, by email when SMTP is set (D-120). The first admin's password can be temporary: they must choose their own at their first sign-in (D-259).
 - A storage limit per person, and deleting a person with their data (D-196, D-197).
+- A storage limit for the whole installation, admins included, and figures for what it stores: in `/api/metrics`, and on the dashboard for admins (D-263).
 - An audit log for admins.
 
 **The panel**
@@ -59,12 +64,12 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - An API reference at `/docs/api`, generated from the routes (D-108 to D-110).
 
 **Running it**
-- Two images, `karta-app` and `karta-worker`, on PostgreSQL with PostGIS, an S3-compatible store and Hatchet. Compose presets for one machine or for services elsewhere, and a deploy bundle with each release (D-144, D-147).
+- Two images, `karta-app` and `karta-worker` (a third, for a custom tool, is optional), on PostgreSQL with PostGIS, an S3-compatible store and Hatchet. Compose presets for one machine or for services elsewhere, and a deploy bundle with each release (D-144, D-147).
 - `KARTA_SERVER_ROLE` splits tiles, API and background work over replicas (D-185).
 - Backup, restore and upgrade scripts ([`operations.md`](operations.md), D-130, D-131). Metrics for Prometheus (D-183).
-- Several instances can share one PostgreSQL server (D-209, D-210).
+- Several instances can share one PostgreSQL server (D-209, D-210), and one can be removed from it (D-255). They can share one Hatchet Lite too, each in a tenant of its own (D-256).
 - Images and deploy bundles are signed from 0.9.0, and the storage keys of the app, the worker and the backup can be separate (D-221, D-222).
-- How much memory it needs is measured in [`benchmarks.md`](benchmarks.md), and how fast it is in [`speed.md`](speed.md). CI upgrades a 0.6.0 database to the current version for every change.
+- How much memory it needs is measured in [`benchmarks.md`](benchmarks.md), and how fast it is in [`speed.md`](speed.md). CI upgrades a 0.13.0 database, the oldest that can be upgraded (D-270), to the current version for every change.
 - A new installation gets its `KARTA_SECRETS_KEY` from `scripts/fill-secrets.sh`.
 
 ## Known limitations and open items
@@ -92,6 +97,11 @@ Twelve more were on this list in December 2026 and are done in 0.9.0: the Back b
 - A CSV upload has no encoding option. One that is not UTF-8 and has no byte order mark is read as Windows-1252, so a file in another code page (Windows-1250, Shift JIS…) loads with wrong letters until it is saved as UTF-8. UTF-16 without a byte order mark is not recognised. [D-119; `worker/tasks/vector_ingest.py`]
 - KML uploads keep only each placemark's name, description and shape: `ExtendedData`, styles and altitudes are not read, and NetworkLinks are not followed. [D-119]
 - A file with several tables needs the table's name when it replaces a layer's data, and the panel asks for it as text, not from a list. What doesn't depend on the file's contents is refused before the file is sent. Nothing looks into the file before the upload, so a replace refused for its contents fails its job, and the layer is untouched. So does a publisher's replace that would drop a row rule. [D-116, D-117, D-169]
+- A recipe shows no preview of its result: only the fields and the kind of shape, before it runs. [D-253]
+- A recipe can't end in a raster, so the slope can't be a layer of its own, and a custom tool can't give one back. [D-260, D-261]
+- When a raster has no unit for its heights, slope takes them for metres. When areas are too small to hold the centre of a cell, they get no number. Both are in the job's result, and the panel doesn't show them. [D-261]
+- An optional list setting of a custom tool that has a default can't be made empty in the panel: left empty, it takes the default. [D-260; `web/recipes/ToolForm.tsx`]
+- "Made from" shows the version of a custom tool that made the data, and doesn't say when a newer one is installed. A new version doesn't make the layer again. [D-260]
 - One layer per export; a whole map in one file is not built. [D-097]
 - Raster exports are the build's COG only: no clipping, reprojection or other formats. [D-105]
 - Raster uploads refuse NetCDF, HDF and other subdatasets. [D-106]
@@ -101,7 +111,7 @@ Twelve more were on this list in December 2026 and are done in 0.9.0: the Back b
 - A map filter can't use a shape. [D-175]
 - A map's legend, "Fit to layers" and a start view worked out from the layers don't follow a map filter: they cover the whole layer. [D-175]
 - A view over an unlocked table shows old map tiles until its own refresh or maximum age. [D-126]
-- A job cancelled and retried at once can briefly overlap with its old run, because the old run checks only that the job is running. If Hatchet was slow to confirm the first run, the retried job can instead stay queued until maintenance fails it, about 15 minutes later; retrying again works. [D-155; `worker/jobs.py`, `server/jobs/service.ts`]
+- A job cancelled and retried at once can stay queued until maintenance fails it, about 15 minutes later, if Hatchet was slow to confirm the first run; retrying again works. [D-155; `server/jobs/service.ts`]
 - An upload's team can't be changed afterwards. [D-169]
 - A view's key is checked for at most 3 seconds, at registration and at refresh only: a large view is registered unchecked (`keyCheck: "not_checked"`), and values that start to repeat between refreshes are not noticed until the next one. [`server/registry/key-check.ts`]
 
@@ -120,8 +130,7 @@ Twelve more were on this list in December 2026 and are done in 0.9.0: the Back b
 - Several people can't edit one draft of a map together. [D-207]
 - Pictures (raster images, remote WMS and raster layers) have no legend, and a colour rule the legend cannot read shows as one neutral swatch. A category that the style's own filter leaves out still has a row. [D-160, D-161]
 - A row rule's description in words uses column names, not labels, and shows a time as it is stored, in UTC, where the builder shows it in the browser's zone. A field's description in a popup shows only on hover. [D-158; `web/permissions/ruleDraft.ts`]
-- In the viewer, a popup's close button lies over a short text. [`web/viewer`]
-- On the dashboard, the labels of the tiles are cut off in a window 1280 px wide, and the page asks twice for `/api/stats` and for the failed jobs. [`web/dashboard`]
+- The dashboard asks twice for `/api/stats` and for the failed jobs. [`web/dashboard`]
 - Remote vector starting styles with several source layers are JSON-only in the style editor. [`web/styles/model.ts`]
 - The style form can't choose an icon by a field, or write a number in a label with separators. A style with colours or sizes by a field can't be read back from edited JSON. [D-229, D-231, D-233]
 - The legend shows neither what the height of raised shapes means nor a line's blur and offset. The downloaded picture names 20 rows of a legend at most. [D-232, D-234]
@@ -134,9 +143,10 @@ Twelve more were on this list in December 2026 and are done in 0.9.0: the Back b
 
 **Operations and deployment**
 - Backup and restore script only the bundled PostgreSQL; a PostgreSQL someone else runs is backed up with their tools, and the script says so and stops. The scripts do not upload, rotate or encrypt backups, and there is no point-in-time recovery. [D-130, D-144; `scripts/backup-lib.sh`]
+- Nothing looks for objects under `uploads/` that have no record. A crash between two steps of an upload or a delete can leave one, and it stays until someone removes it in the bucket. The other prefixes are swept by the worker's clean-up. [D-258; `worker/tasks/cleanup.py`]
 - Rate limits are per replica: with several replicas a client gets each limit at each one. [D-121; `server/net/rate-limit.ts`]
 - Email is sent inline without a retry: when the mail server is down, the admin copies the link, and a forgot-password request is lost (the user asks again). Only invite and reset emails exist. [D-120]
-- Several instances can share a PostgreSQL server and a storage server: nothing here creates, upgrades or backs up instances as a group. No figure for how many fit on a machine is published here, and the defaults of the limits are not tuned. [D-209, D-210]
+- Several instances can share a PostgreSQL server and a storage server: nothing here creates, upgrades or backs up instances as a group. One instance's database and logins are removed with `scripts/db-setup.sh --remove-instance`; its files in storage and its Hatchet tenant are removed by hand. No figure for how many fit on a machine is published here, and the defaults of the limits are not tuned. [D-209, D-210, D-255]
 - The SBOM doesn't name tippecanoe, spreet, build_pbf_glyphs or the libraries inside the panel's JavaScript. Images and deploy bundles before 0.9.0 are not signed. [D-222; `.github/workflows/release.yml`]
 - The storage policies for AWS were tested against RustFS only. [D-221]
 - A download for a schedule that moves to another replica starts from the beginning. [D-185]
@@ -152,6 +162,14 @@ By design. The reason is at the end of each item.
 - While another program holds rows of a registered table, saves of them each wait up to 2 seconds with a database connection. *Karta never waits long on someone else's lock (D-193).*
 - A scheduled reload takes the file as it is: edits made in Karta are lost when the file at the address changes, and the panel warns of it. A file with several tables must be replaced by hand once, to choose the table. An address whose server gives neither a length nor chunks is refused. *The file is the source; a cut-off file would look complete (D-176).*
 - Replacing or reloading a layer's data removes its photos and PDFs, after asking. A layer has either attachments or a schedule that loads a file. *They belong to features of the old table (D-186).*
+- A layer made from others keeps every row when a source gets a row rule later. The admin is told before saving, with the names of the layers. The recipes that read the source stop, and the layers stay as they are until someone deletes them or changes who may see them. *Karta doesn't empty a layer that maps may show (D-253).*
+- A layer with a row rule for any team can't be the source of a recipe, for admins either. *The copy has no rule, and would show the rows to others (D-253).*
+- A field that is renamed or removed in a source stops the recipe that names it: the run fails with the step, and after ten failures in a row Karta tries no more. The layer keeps its data. *Guessing which field was meant could give wrong numbers (D-253).*
+- A made layer follows changes made in Karta. A change that another program makes in a registered table is seen after the source was refreshed, by hand or on its schedule. *Karta puts no triggers in the user's tables (rule 1, D-253).*
+- A made layer's features can't be edited, and its fields can't be changed, until its recipe is taken off. *The next run would overwrite them (D-253).*
+- Areas made from a raster have stepped edges, which follow its cells. Lines are smooth. *Smooth areas take minutes on a raster of 2,000 by 2,000 cells (D-261).*
+- A raster of classes, such as land cover, has no slope, contours or averages in a recipe, and one that is wider or higher than 20 degrees has no slope. *Classes are no measurements, and directions are stretched too much over such a width (D-261).*
+- Karta can't tell whether the numbers of a custom tool are right. It checks only the form of the result. *The operator chooses what to trust (D-260).*
 - Photos from a zip find their features by name only, by one field for the whole zip; not by the place they were taken, and without captions. One import runs at a time in the whole instance. *Kept simple, and bounded in memory (D-190).*
 - Form rules are not database constraints: a file, a scheduled reload and a restore can bring values that break them. Fields of other types (lists, JSON, times) can only be required. "Breaks a rule" reads the whole table, so on a very large one it can stop at the statement timeout. *Rules guide the form; they never change the table (D-180).*
 - Editing a published layer rebuilds the whole file; one build runs and at most one more waits. An edit from before the data was replaced can't be restored. *A PMTiles file is written whole (D-126, D-128, D-181).*
@@ -163,8 +181,12 @@ By design. The reason is at the end of each item.
 - Remote and raster layers have no cached mode, and remote layers cannot be exported. *Their data is not in PostgreSQL (D-074, D-097).*
 - KML exports: readers skip placemarks without geometry. Timestamps in exports are written as UTC text. *What the formats hold.* [`worker/tasks/export.py`]
 - MapLibre's hillshade has no notion of nodata, so it draws a false cliff along nodata edges. *MapLibre's (D-107).*
-- The storage limit counts what people send: uploads, files their schedules fetch, photos, PDFs and pictures on maps' pages. Tables, tiles, exports, the smaller versions of photos and thumbnails come on top: roughly, plan for 3 to 5 times the files. *Only what a person chooses is counted (D-196).*
+- The storage limits count what people send: uploads, files their schedules fetch, photos, PDFs and pictures on maps' pages. The tables of layers made from others count too (D-253). Other tables, tiles, exports, the smaller versions of photos and thumbnails come on top: roughly, plan for 3 to 5 times the files. That holds for the limit per person and for the limit of the whole installation, which counts the same files of everyone, admins too. *Only what a person chooses is counted (D-196, D-263).*
+- The limit of a whole installation is not a limit on the disk, and it can be passed. Files sent again after they were aborted or deleted can take up to 3 times the limit in the bucket, with what is used, for about an hour and a half. Layers made from other layers for several people at the same moment can each take the room that was left when they began, so the limit is passed by at most that much for each run beyond the first. An upload under way is refused at its end when the room has gone meanwhile, and waits until some is made. *One lock for everyone guards uploads, and a made layer's size is known only at its end (D-263).*
+- The figure for object storage in the metrics and on the dashboard is an estimate from kartaCMS's records. A file without a record, the parts of an upload that was never completed, files that came late, thumbnails, sprites and fonts are not in it. *The bucket is never listed (rule 6, D-263).*
+- A file that no layer uses is kept for ever, and counts against its person's limit, until someone deletes it: the file of a layer deleted without it, and a file whose load failed. The file before the present one after a replace is kept on purpose while its layer is there, and is not one of them. `KARTA_UNUSED_UPLOAD_DAYS` deletes them after so many days, and is off by default. Files › Uploads lists them. *An upgrade must not delete what people stored, so the operator turns it on (D-258).*
 - Around the limit: files sent again after they were aborted or deleted are not in the number people see until the clean-up removes them, within about an hour and a half, and with them someone can store up to 3 times the limit for that time. A schedule keeps the present file and the one before, and needs room for a third while it fetches; near the limit a run can fail although the file hasn't changed, when the server sends no `ETag` or `Last-Modified`. A broken-off upload or refused photo counts for about a day. A file whose person was deleted counts for nobody, and a file in a team that someone has left still counts for them. *The limit is checked without locking storage (D-196).*
+- A person with a storage limit can pass it once, by at most one made layer. *A run may take the room that was left when it began, whatever is sent meanwhile (D-253).*
 - A file held open for more than a day after its sending began could stay in storage with nothing that names it. *Only a store that lets a request run that long makes it possible (D-196).*
 - Live tiles are queries: with the default of 10 database connections, about 150 a second on a fast laptop, whatever the load. *Cached and published modes are the answer, and `KARTA_DB_POOL_MAX` the setting.* [[`speed.md`](speed.md#tiles-under-load)]
 - A large live layer seen whole is slow, and from about a million features its low-zoom tiles are stopped after 15 seconds and the map stays empty there. From 32 MB of table the panel says so and offers Publish; nothing changes without a click. *A live tile is read from the table each time.* [[`speed.md`](speed.md#an-upload-of-1-gb); `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS`]
@@ -222,7 +244,13 @@ By design. The reason is at the end of each item.
 - An installation from before 0.9.0 has a `KARTA_SECRETS_KEY` only if its operator set it, and answers 409 `secrets_key_missing` for remote layers with a secret, schedules with a header and webhooks until then. *Karta never writes `.env` of a running installation.* [`.env.example`, `server/config.ts`]
 - Database passwords in `.env` take effect only when the Postgres volume is first created; changing one later needs `ALTER ROLE` as well as `.env` ([`operations.md`](operations.md#replace-a-secret)). *PostgreSQL's way.*
 - An install from before D-221 goes on using RustFS's root key for everything until its operator [moves it over](operations.md#move-an-existing-install-to-limited-keys). Cloudflare R2 can't limit a key to a prefix or to single actions. *Karta never changes keys by itself (D-221).*
-- Each of several instances needs its own Hatchet tenant, and its own bucket or its own prefix and keys. [D-209, D-221]
+- A custom tool can fill the disk of its machine: Docker sets no limit on its volume. *The operator chooses which tools to run (D-260).*
+- A worker started without `KARTA_TOOLS` beside one that has it empties the list of tools, and stops the recipes it runs that need one. *Each worker writes down what it knows; give all of them the same setting (D-260).*
+- A custom tool must be able to reach the worker, because it fetches its files there. Behind a firewall or an address translation between the two it can't, and there is no setting for it. *They belong in one network (D-266).*
+- Custom tools need Docker 28, and don't run beside the development worker with the Compose file that comes with Karta. *Before it, a closed network still reached the machine itself (D-260).*
+- Each of several instances needs its own Hatchet tenant, and its own bucket or its own prefix and keys. `create-token.sh --tenant` makes the tenant on a shared Hatchet Lite. Hatchet has no removal of a tenant: `--remove-tenant` revokes its tokens and runs Hatchet's own statement in its database, which must be checked against Hatchet's source at each new version of the image. Tenants have no limits of their own unless Hatchet's `SERVER_ENFORCE_LIMITS` is set, Hatchet's admin sees them all, and Hatchet Lite has no TLS. [D-209, D-221, D-256]
+- Over HTTPS the sign-in cookies are bound to the exact host, so a site under the same parent domain cannot replace a session. It can still fill the browser's cookie jar and sign people out, unless the parent domain is on the Public Suffix List. *No cookie name stops that.* [D-257, [`operations.md`](operations.md#several-installations-under-one-parent-domain)]
+- A temporary first password is known to whoever set Karta up until the admin signs in and chooses their own, and its value stays in `.env` until it is removed. Only the first admin can be given one. *An account made without a password needs email (D-259).* [`operations.md`](operations.md#replace-a-secret)
 - Limits exist where guessing or load is cheap: sign-in, the other auth endpoints, wrong passwords for one person, bad API keys, invitations, forgotten passwords, and on `/pub` the viewer's search, place search, attachment lists and a map's numbers. Tiles, `/ogc` and the rest of `/api` rely on what sits in front of kartaCMS. Behind a proxy `KARTA_TRUST_PROXY` must be on, and it must be off when `karta-app` is exposed directly. [D-121, D-223]
 - Single sign-on: one provider; GitHub organisations and teams give no role or team; someone whose address is gone from the provider, or has letters beyond ASCII, cannot sign in; roles and teams from the provider are re-read only at sign-in; a team the map names must be made in Karta first, or it is skipped with a line in the log; signing out of Karta does not sign out of the provider; a user removed from the provider keeps an open Karta session until it ends, and their API keys (disable them in Karta to stop both at once). Users who also have a password can still use it. *One provider is version 1's scope (D-137, D-167, D-194).*
 - The OGC conformance images are amd64-only; on arm64 they run under emulation. *They are OGC's.* [`scripts/ogc-conformance.sh`]

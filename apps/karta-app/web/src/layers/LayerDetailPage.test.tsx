@@ -79,6 +79,8 @@ function renderDetail(routes: Parameters<typeof stubFetch>[0] = {}, tab: LayerTa
         timeAttribute: null,
         effectiveFeatureId: "id",
         idCandidates: ["id"],
+        searchAttributes: [],
+        searchCandidates: [],
         timeCandidates: [],
       },
     },
@@ -811,7 +813,7 @@ describe("LayerDetailPage", () => {
   });
 });
 
-describe("Deleting an upload layer and its file (D-156)", () => {
+describe("Deleting an upload layer and its file (D-156, D-258)", () => {
   const uploaded = makeLayer({
     sourceType: "upload",
     sourceSchema: "karta_data",
@@ -820,7 +822,7 @@ describe("Deleting an upload layer and its file (D-156)", () => {
   });
   const self: LayerRef = { id: uploaded.id, slug: uploaded.slug, title: uploaded.title };
   const parks: LayerRef = { id: "l2", slug: "parks", title: "Parks" };
-  const uploadReply = (layers: LayerRef[], id = "up1", filename = "roads.gpkg") => ({
+  const uploadReply = (layers: LayerRef[], id = "up1", filename = "roads.gpkg", mine = true) => ({
     body: {
       upload: {
         id,
@@ -832,6 +834,13 @@ describe("Deleting an upload layer and its file (D-156)", () => {
         createdAt: "2026-12-21T10:00:00Z",
         updatedAt: "2026-12-21T10:00:00Z",
         uploadedBy: { id: "u1", name: "Ada" },
+        team: null,
+        canDownload: true,
+        inUse: "layer",
+        mine,
+        layers,
+        layerCount: layers.length,
+        earlierOf: null,
       },
       jobs: [],
       layers,
@@ -856,24 +865,110 @@ describe("Deleting an upload layer and its file (D-156)", () => {
   }
   const OPTION = "Also delete the uploaded file (roads.gpkg, 2 KB)";
 
-  it("keeps the file by default", async () => {
+  it("deletes the file too by default", async () => {
+    const { dialog, submit, deletes, location } = await openDelete({
+      [`DELETE ${PATH}`]: { body: { uploadDeleted: true } },
+    });
+    const box = await within(dialog).findByRole("checkbox", { name: OPTION });
+    expect(box).toBeChecked();
+    expect(box).toHaveAccessibleDescription(
+      "Untick to keep the file. A kept file stays in Files › Uploads and goes on counting towards your storage.",
+    );
+    // As while the file is looked up: the dialog starts on Cancel.
+    await vi.waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus(),
+    );
+    expect(dialog).toHaveTextContent("The uploaded file is deleted too.");
+    expect(dialog).not.toHaveTextContent("The uploaded file stays");
+    await submit();
+    await findToast("Country borders and its file roads.gpkg were deleted.");
+    expect(location.history.at(-1)).toBe("/layers");
+    expect(deletes()).toEqual([`${PATH}?deleteUpload=up1`]);
+  });
+
+  it("keeps the file when unticked", async () => {
     const { dialog, submit, deletes, location } = await openDelete({
       [`DELETE ${PATH}`]: { body: { uploadDeleted: null } },
     });
-    expect(await within(dialog).findByRole("checkbox", { name: OPTION })).not.toBeChecked();
+    await userEvent.click(await within(dialog).findByRole("checkbox", { name: OPTION }));
+    expect(within(dialog).getByRole("checkbox", { name: OPTION })).not.toBeChecked();
     expect(dialog).toHaveTextContent("The uploaded file stays in Files › Uploads.");
+    expect(dialog).not.toHaveTextContent("is deleted too");
     await submit();
     await vi.waitFor(() => expect(location.history.at(-1)).toBe("/layers"));
     expect(deletes()).toEqual([PATH]);
   });
 
-  it("deletes the file too when ticked", async () => {
+  it("says whose storage a kept file counts for, and that kept files are deleted after some days", async () => {
+    const { dialog } = await openDelete({
+      "GET /api/uploads/up1": uploadReply([self], "up1", "roads.gpkg", false),
+      "GET /api/me/storage": { body: { used: 0, unused: 0, limit: null, unusedDays: 1 } },
+    });
+    const box = await within(dialog).findByRole("checkbox", { name: OPTION });
+    expect(box).toHaveAccessibleDescription(
+      "Untick to keep the file. A kept file stays in Files › Uploads for 1 day and counts towards the storage of the person who uploaded it until then.",
+    );
+    await userEvent.click(box);
+    expect(dialog).toHaveTextContent("The uploaded file stays in Files › Uploads for 1 day.");
+  });
+
+  it("waits for the file to be known before it can delete", async () => {
+    let answer: (() => void) | undefined;
+    const waiting = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const { calls } = renderDetail({
+      [`GET ${PATH}`]: { body: { layer: uploaded } },
+      [`GET ${PATH}/files`]: { body: { files: [] } },
+      "GET /api/uploads/up1": uploadReply([self]),
+      [`DELETE ${PATH}`]: { body: { uploadDeleted: true } },
+    });
+    // The file's answer is held back.
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+      if (String(args[0]).includes("/api/uploads/up1")) await waiting;
+      return stubbed(...args);
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete layer" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const button = within(dialog).getByRole("button", { name: "Delete layer" });
+    expect(button).toBeDisabled();
+    // The box and its sentence hold their room unseen; what is seen says why Delete is off.
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    expect(within(dialog).getByText("The uploaded file is deleted too.")).toHaveClass("invisible");
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Looking up the uploaded file…");
+    await vi.waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus(),
+    );
+    answer?.();
+    await vi.waitFor(() => expect(within(dialog).queryByRole("status")).toBeNull());
+    expect(await within(dialog).findByRole("checkbox", { name: OPTION })).toBeChecked();
+    await vi.waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    await vi.waitFor(() =>
+      expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual([
+        `${PATH}?deleteUpload=up1`,
+      ]),
+    );
+  });
+
+  it("ticks again when the dialog is opened again", async () => {
+    const { dialog } = await openDelete();
+    await userEvent.click(await within(dialog).findByRole("checkbox", { name: OPTION }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete layer" }));
+    const again = await screen.findByRole("alertdialog");
+    expect(await within(again).findByRole("checkbox", { name: OPTION })).toBeChecked();
+  });
+
+  it("names the file in the toast", async () => {
     const { dialog, submit, deletes, location } = await openDelete({
       [`DELETE ${PATH}`]: { body: { uploadDeleted: true } },
     });
-    await userEvent.click(await within(dialog).findByRole("checkbox", { name: OPTION }));
-    expect(dialog).toHaveTextContent("The uploaded file is deleted too.");
-    expect(dialog).not.toHaveTextContent("stays in Files");
+    await within(dialog).findByRole("checkbox", { name: OPTION });
     await submit();
     await findToast("Country borders and its file roads.gpkg were deleted.");
     expect(location.history.at(-1)).toBe("/layers");
@@ -884,7 +979,7 @@ describe("Deleting an upload layer and its file (D-156)", () => {
     const { dialog, submit, location } = await openDelete({
       [`DELETE ${PATH}`]: { body: { uploadDeleted: false } },
     });
-    await userEvent.click(await within(dialog).findByRole("checkbox", { name: OPTION }));
+    await within(dialog).findByRole("checkbox", { name: OPTION });
     await submit();
     await findToast(/could not be deleted and was kept/);
     const toasts = within(screen.getByRole("region", { name: "Notifications" }));
@@ -923,7 +1018,7 @@ describe("Deleting an upload layer and its file (D-156)", () => {
         };
       },
     });
-    await userEvent.click(await within(dialog).findByRole("checkbox", { name: OPTION }));
+    await within(dialog).findByRole("checkbox", { name: OPTION });
     await submit();
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Another layer uses it. Used by: Parks",
@@ -940,32 +1035,32 @@ describe("Deleting an upload layer and its file (D-156)", () => {
   const NEW_OPTION = "Also delete the uploaded file (new.gpkg, 2 KB)";
   const replaced = { ...uploaded, uploadId: "up2", sourceTable: "roads_cd34" };
 
-  it("names the new file, unticked, when the data was replaced meanwhile", async () => {
+  it("names the new file, and asks again, when the data was replaced meanwhile", async () => {
+    // Replaced as the delete arrives: the panel may read the file again until then.
     let current = uploaded;
     const { dialog, submit, deletes, location } = await openDelete({
       [`GET ${PATH}`]: () => ({ body: { layer: current } }),
       "GET /api/uploads/up1": () => uploadReply(current === uploaded ? [self] : []),
       "GET /api/uploads/up2": uploadReply([self], "up2", "new.gpkg"),
-      [`DELETE ${PATH}`]: ({ url }) =>
-        url.endsWith("=up2")
-          ? { body: { uploadDeleted: true } }
-          : {
-              status: 409,
-              body: { error: "upload_changed", message: "The layer's data has been replaced." },
-            },
+      [`DELETE ${PATH}`]: ({ url }) => {
+        if (url.endsWith("=up2")) return { body: { uploadDeleted: true } };
+        current = replaced;
+        return {
+          status: 409,
+          body: { error: "upload_changed", message: "The layer's data has been replaced." },
+        };
+      },
     });
-    await userEvent.click(await within(dialog).findByRole("checkbox", { name: OPTION }));
-    current = replaced;
+    await within(dialog).findByRole("checkbox", { name: OPTION });
     await submit();
+    // Nothing was deleted: the dialog stays, and names the file that would go now.
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("has been replaced");
     const box = await within(dialog).findByRole("checkbox", { name: NEW_OPTION });
-    expect(box).not.toBeChecked();
+    expect(box).toBeChecked();
     expect(within(dialog).queryByRole("checkbox", { name: OPTION })).toBeNull();
-    expect(dialog).toHaveTextContent("The uploaded file stays in Files › Uploads.");
     expect(dialog).toHaveTextContent("karta_data.roads_cd34");
     expect(location.history.at(-1)).toBe(`/layers/${layer.id}`);
 
-    await userEvent.click(box);
     await submit();
     await findToast("Country borders and its file new.gpkg were deleted.");
     expect(deletes()).toEqual([`${PATH}?deleteUpload=up1`, `${PATH}?deleteUpload=up2`]);
@@ -977,7 +1072,7 @@ describe("Deleting an upload layer and its file (D-156)", () => {
       [`GET ${PATH}`]: () => ({ body: { layer: reads++ === 0 ? uploaded : replaced } }),
       "GET /api/uploads/up2": uploadReply([self], "up2", "new.gpkg"),
     });
-    expect(await within(dialog).findByRole("checkbox", { name: NEW_OPTION })).not.toBeChecked();
+    expect(await within(dialog).findByRole("checkbox", { name: NEW_OPTION })).toBeChecked();
   });
 
   it("keeps the dialog when reading the layer again fails", async () => {

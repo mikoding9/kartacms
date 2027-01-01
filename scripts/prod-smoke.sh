@@ -3,6 +3,11 @@
 # behind Caddy, and RustFS behind Caddy. Checks the SPA, the three route groups,
 # session auth, tile delivery and storage through the public URLs.
 #
+# It deletes what it makes, the uploaded files too (D-258): every file it uploads has a
+# name that starts with `smoke_`, and at the end it checks that none of this run is left.
+# Files that earlier versions of this script left behind are not touched: find them in
+# Files › Uploads with the filter "No layer uses it".
+#
 # Usage:
 #   scripts/prod-smoke.sh <app-url> <storage-url>
 #   e.g. scripts/prod-smoke.sh http://app.localhost http://storage.localhost
@@ -231,6 +236,55 @@ why() {
   fi
 }
 
+# delete_layer LAYER_ID [JAR]: deletes a layer together with the file its data came from
+# (D-156, D-258), as the panel does by default. When the file can't go with it, because
+# another layer came from it or it isn't the user's to delete, the layer is deleted alone
+# and the sweep at the end takes the file. Prints the status, like req.
+delete_layer() {
+  local layer="$1" by="${2:-$jar}" code file
+  code="$(req GET "$app/api/layers/$layer" -b "$by")"
+  file="$(json 'd["layer"].get("uploadId") or ""' || true)"
+  if [[ "$code" == 200 && -n "$file" ]]; then
+    code="$(req DELETE "$app/api/layers/$layer?deleteUpload=$file" -b "$by" -H "Origin: $app")"
+    case "$code" in 403 | 404 | 409) ;; *)
+      echo "$code"
+      return
+      ;;
+    esac
+  fi
+  req DELETE "$app/api/layers/$layer" -b "$by" -H "Origin: $app"
+}
+
+# Every file this script uploads has a name that starts with this, so that the end can
+# check that none is left (D-258).
+upload_prefix="smoke_"
+run_started="" # the server's time at sign-in: files made since are this run's
+uploads_swept=false
+
+# sweep_uploads: deletes this run's uploaded files that no layer uses any more: those of
+# layers deleted without their file, earlier files of replaced data, and files whose load
+# failed. Prints how many are left, and their names; an aborted upload has no file.
+sweep_uploads() {
+  local code id status ids
+  [[ -n "$run_started" ]] || return 0
+  code="$(req GET "$app/api/uploads?q=$upload_prefix&sort=-created&limit=200" -b "$jar")"
+  [[ "$code" == 200 ]] || { echo "unknown (HTTP $code)"; return 0; }
+  ids="$(json '" ".join(u["id"] + ":" + u["status"] for u in d["uploads"] if u["filename"].startswith(a[0]) and u["createdAt"] >= a[1])' "$upload_prefix" "$run_started" || true)"
+  for id in $ids; do
+    status="${id#*:}"
+    id="${id%%:*}"
+    [[ "$status" == aborted ]] && continue
+    if [[ "$status" == pending ]]; then
+      req POST "$app/api/uploads/$id/abort" -b "$jar" -H "Origin: $app" >/dev/null
+      continue
+    fi
+    req DELETE "$app/api/uploads/$id" -b "$jar" -H "Origin: $app" >/dev/null
+  done
+  code="$(req GET "$app/api/uploads?q=$upload_prefix&sort=-created&limit=200" -b "$jar")"
+  [[ "$code" == 200 ]] || { echo "unknown (HTTP $code)"; return 0; }
+  json '(lambda left: str(len(left)) + (" (" + ", ".join(left[:5]) + ")" if left else ""))([u["filename"] for u in d["uploads"] if u["filename"].startswith(a[0]) and u["createdAt"] >= a[1] and u["status"] != "aborted"])' "$upload_prefix" "$run_started" || echo "unknown"
+}
+
 layer_id=""
 layer_deleted=false
 map_id="" # the map made by the map check
@@ -259,8 +313,7 @@ cleanup() {
   fi
   for id in "${upload_layers[@]+"${upload_layers[@]}"}"; do
     [[ -n "$id" ]] || continue
-    curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
-      "$app/api/layers/$id" || true
+    delete_layer "$id" >/dev/null || true
     echo "info  cleanup: attempted to delete upload layer $id"
   done
   if [[ -n "$map_id" ]]; then
@@ -275,8 +328,7 @@ cleanup() {
   fi
   for id in "${raster_layers[@]+"${raster_layers[@]}"}"; do
     [[ -n "$id" ]] || continue
-    curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
-      "$app/api/layers/$id" || true
+    delete_layer "$id" >/dev/null || true
     echo "info  cleanup: attempted to delete raster layer $id"
   done
   for id in "${export_ids[@]+"${export_ids[@]}"}"; do
@@ -314,6 +366,10 @@ cleanup() {
     echo "info  cleanup: attempted to delete a smoke-test team"
   done
   if [[ "$signed_in" == true ]]; then
+    # Fallback when the script stopped before its own sweep: the layers are gone by now.
+    if [[ "$uploads_swept" != true ]]; then
+      echo "info  cleanup: uploaded files of this run left: $(sweep_uploads || true)"
+    fi
     curl -sS -o /dev/null -X POST -b "$jar" -c "$jar" -H "Origin: $app" \
       -H 'Content-Type: application/json' -d '{}' --max-time 20 \
       "$app/api/auth/sign-out" || true
@@ -477,6 +533,11 @@ code="$(req POST "$app/api/auth/sign-in/email" -c "$jar" -b "$jar" -H "Origin: $
 unset credentials
 if [[ "$code" == 200 ]]; then
   signed_in=true
+  # The server's own clock, a minute early: what it records as uploaded from now on is ours.
+  run_started="$(python3 -I -c 'import sys
+from datetime import timedelta
+from email.utils import parsedate_to_datetime
+print((parsedate_to_datetime(sys.argv[1]) - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%S"))' "$(header date)" 2>/dev/null || true)"
   ok "auth: sign-in 200"
 else
   # The body of a failed sign-in holds an error message only, never the password.
@@ -723,7 +784,9 @@ fi
 for path in /health /rustfs/admin/v3/info /rustfs/rpc/ /; do
   code="$(req GET "$storage$path")"
   s3_code="$(grep -oE '<Code>[^<]*</Code>' "$body" | head -n 1 | sed -E 's#</?Code>##g' || true)"
-  if [[ "$code" == 404 && -z "$s3_code" ]]; then
+  if [[ "$storage" == https://s3.*.amazonaws.com ]]; then
+    info "storage: $storage$path is AWS's own ($code), nothing of ours to check"
+  elif [[ "$code" == 404 && -z "$s3_code" ]]; then
     ok "storage: nothing at $storage$path (404)"
   elif [[ "$code" =~ ^4 && -n "$s3_code" && "$(req GET "$storage/health")" != 200 ]]; then
     ok "storage: $storage$path is refused by the provider ($code $s3_code)"
@@ -899,8 +962,10 @@ PY
   [[ "$mode" == single && "$smoke_replace" == true ]] && replace_check "$layer" "$slug"
 
   # After a replace (M16) the layer's data, and its drop job, belong to the newer upload.
+  local first_upload="$upload_id"
   code="$(req GET "$app/api/layers/$layer" -b "$jar")"
   upload_id="$(json 'd["layer"]["uploadId"] or a[0]' "$upload_id" || echo "$upload_id")"
+  # Without its file: the upload's page is where the job that drops the table is found.
   code="$(req DELETE "$app/api/layers/$layer" -b "$jar" -H "Origin: $app")"
   if [[ "$code" != 200 ]]; then
     fail "delete ($mode): layer ($(why "$code"))"
@@ -914,6 +979,16 @@ PY
     ok "delete ($mode): layer deleted and its table dropped by the worker"
   else
     fail "delete ($mode): drop_uploaded_table job ${drop_job:-missing} did not succeed"
+  fi
+  # Its files go too (D-258): the present one, and the one a replace left behind.
+  code="$(req DELETE "$app/api/uploads/$upload_id" -b "$jar" -H "Origin: $app")"
+  if [[ "$code" == 204 && "$first_upload" != "$upload_id" ]]; then
+    code="$(req DELETE "$app/api/uploads/$first_upload" -b "$jar" -H "Origin: $app")"
+  fi
+  if [[ "$code" == 204 ]]; then
+    ok "delete ($mode): the uploaded file was deleted"
+  else
+    fail "delete ($mode): the uploaded file ($(why "$code"))"
   fi
 }
 
@@ -1382,7 +1457,7 @@ KML
   fi
 
   for id in $layer $ids; do
-    code="$(req DELETE "$app/api/layers/$id" -b "$jar" -H "Origin: $app")"
+    code="$(delete_layer "$id")"
     if [[ "$code" == 200 ]]; then
       upload_layers=("${upload_layers[@]/$id/}")
     else
@@ -1551,7 +1626,7 @@ raster_check() {
   fi
 
   for id in "${raster_layers[@]+"${raster_layers[@]}"}"; do
-    code="$(req DELETE "$app/api/layers/$id" -b "$jar" -H "Origin: $app")"
+    code="$(delete_layer "$id")"
     [[ "$code" == 200 ]] || fail "rasters: delete layer $id ($(why "$code"))"
   done
   raster_layers=()
@@ -2225,7 +2300,7 @@ publisher_check() {
     fail "publishers: permissions HTTP $code, people HTTP $r, expected 403 and 403"
   fi
 
-  code="$(req DELETE "$app/api/layers/$own" -b "$pjar" -H "Origin: $app")"
+  code="$(delete_layer "$own" "$pjar")"
   if [[ "$code" == 200 ]]; then
     upload_layers=("${upload_layers[@]/$own/}")
     ok "publishers: they delete the layer they uploaded"
@@ -2255,7 +2330,7 @@ automation_check() {
   # shellcheck disable=SC2016 # expanded by the script
   printf '%s\n' 'printf "header = \"Authorization: Bearer %s\"\n" "$KARTA_KEY" >"$KEY_FILE"' \
     'printf "%s" "$layer" >"$LAYER_FILE"' >>"$script"
-  python3 -I - "$tmp/automation-1.geojson" "$tmp/automation-2.geojson" <<'PY'
+  python3 -I - "$tmp/smoke_automation_1.geojson" "$tmp/smoke_automation_2.geojson" <<'PY'
 import json, sys
 for path, count, extra in ((sys.argv[1], 2, {}), (sys.argv[2], 3, {"checked": "yes"})):
     features = [{"type": "Feature", "properties": {"n": i, **extra},
@@ -2269,7 +2344,7 @@ PY
   # With a time limit, since the page's wait has none, and in a process group of
   # their own, so that nothing they started outlives it.
   KARTA_URL="$app" KARTA_TEAM="$team" KEY_FILE="$key_file" LAYER_FILE="$tmp/automation-layer" \
-    KARTA_FILE="$tmp/automation-1.geojson" KARTA_NEW_FILE="$tmp/automation-2.geojson" \
+    KARTA_FILE="$tmp/smoke_automation_1.geojson" KARTA_NEW_FILE="$tmp/smoke_automation_2.geojson" \
     python3 -I -c 'import os, signal, subprocess, sys
 run = subprocess.Popen(["bash", sys.argv[1]], start_new_session=True)
 try:
@@ -2325,7 +2400,7 @@ sys.exit(code)' "$script" "$((job_timeout * 2))" \
   fi
   rm -f "$key_file"
 
-  code="$(req DELETE "$app/api/layers/$own" -b "$jar" -H "Origin: $app")"
+  code="$(delete_layer "$own")"
   if [[ "$code" == 200 ]]; then
     upload_layers=("${upload_layers[@]/$own/}")
   else
@@ -3099,6 +3174,17 @@ if [[ -n "$sprite_set_id" ]]; then
   fi
 fi
 if [[ "$signed_in" == true ]]; then
+  # The files this run uploaded (D-258). Its layers are deleted by now, most with their
+  # file; what is left is swept: earlier files of replaced data and files that failed.
+  left="$(sweep_uploads)"
+  uploads_swept=true
+  if [[ -z "$run_started" ]]; then
+    info "uploads: the server's time at sign-in is unknown, so this run's files were not looked for"
+  elif [[ "$left" == 0 ]]; then
+    ok "uploads: none of this run's files ($upload_prefix*) is left"
+  else
+    fail "uploads: files of this run are left: $left"
+  fi
   code="$(req POST "$app/api/auth/sign-out" -b "$jar" -c "$jar" -H "Origin: $app" \
     -H 'Content-Type: application/json' -d '{}')"
   if [[ "$code" == 200 ]]; then

@@ -18,6 +18,7 @@
  *   request asks to turn them off, in the same transaction (D-224).
  */
 import { createHash, randomBytes } from "node:crypto";
+import { verifyPassword } from "better-auth/crypto";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { AuditService } from "../audit/service.js";
 import { can, type UserRole } from "../auth/roles.js";
@@ -31,11 +32,12 @@ import { ApiError, notThere } from "../errors.js";
 import type { Mailer } from "../mail/mailer.js";
 import { inviteMail, type MailContent, resetMail } from "../mail/templates.js";
 import { replaceTeams, UUID } from "../teams/members.js";
-import { type StorageLimit, used, usedByAll } from "../uploads/limit.js";
+import { installationUsed, type StorageLimit, used, usedByAll } from "../uploads/limit.js";
+import { unusedBytes } from "../uploads/unused.js";
 import { type TurningOff, turnOffWebhooksOf } from "../webhooks/turn-off.js";
 import { forgetApproval } from "./approval.js";
 import { lockUser } from "./lock.js";
-import { endAccess } from "./password.js";
+import { endAccess, SAME_PASSWORD } from "./password.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -67,8 +69,14 @@ export interface UserJson {
 
 export interface StorageJson {
   used: number;
+  /** Of `used`: uploaded files that no layer uses (D-258). */
+  unused: number;
+  /** After how many days such a file is deleted; null: never. */
+  unusedDays: number | null;
   /** Null: none. */
   limit: number | null;
+  /** What everyone stores together, and the most that may be (D-263); left out: no such limit. */
+  installation?: { used: number; limit: number };
 }
 
 export interface LinkJson {
@@ -158,6 +166,8 @@ export interface UserServiceOptions extends StorageLimit {
   audit: Pick<AuditService, "record">;
   /** Emails new links (D-120); without one, email is off and `delivery` is null. */
   mailer?: Mailer | null | undefined;
+  /** KARTA_UNUSED_UPLOAD_DAYS (D-258), for what the panel says. */
+  unusedUploadDays?: number | undefined;
   now?: () => Date;
 }
 
@@ -349,7 +359,15 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
     storageLimit,
     storage: async (user) => ({
       used: await used(db, user.id),
+      unused: await unusedBytes(db, user.id),
       limit: user.isAdmin ? null : storageLimit(),
+      // Left out without the setting: then nothing is asked or said.
+      ...(options.storageMaxBytes === undefined
+        ? {}
+        : {
+            installation: { used: await installationUsed(db), limit: options.storageMaxBytes },
+          }),
+      unusedDays: options.unusedUploadDays || null,
     }),
 
     async create(input, actorId) {
@@ -526,12 +544,35 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
           .returning({ userId: schema.invitations.userId, kind: schema.invitations.kind });
         if (!link) throw invalidLink();
         const [user] = await tx
-          .select({ status: schema.users.status })
+          .select({
+            status: schema.users.status,
+            mustChangePassword: schema.users.mustChangePassword,
+          })
           .from(schema.users)
           .where(eq(schema.users.id, link.userId))
           .for("update");
         // Thrown inside the transaction: the link stays unused.
         if (user?.status !== "active") throw invalidLink();
+        // The password they were given was temporary (D-259): a link replaces it
+        // too, but not with the same one.
+        if (user.mustChangePassword) {
+          const [account] = await tx
+            .select({ password: schema.accounts.password })
+            .from(schema.accounts)
+            .where(
+              and(
+                eq(schema.accounts.userId, link.userId),
+                eq(schema.accounts.providerId, "credential"),
+              ),
+            );
+          if (account?.password && (await verifyPassword({ hash: account.password, password }))) {
+            throw new ApiError(400, SAME_PASSWORD.code, SAME_PASSWORD.message);
+          }
+          await tx
+            .update(schema.users)
+            .set({ mustChangePassword: false })
+            .where(eq(schema.users.id, link.userId));
+        }
 
         const updated = await tx
           .update(schema.accounts)

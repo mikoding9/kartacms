@@ -14,7 +14,6 @@ NEW_EXPORT = "Start a new export."
 ADD_AGAIN = "Add the file again."
 SEND_ZIP_AGAIN = "Send the zip again."
 NEXT_CLEANUP = "The next cleanup runs on schedule."
-NEXT_SWEEP = "The next sweep runs on schedule."
 
 TABLE_GONE = (
     "The layer's table is not in the database any more. Ask an admin: the table must be put "
@@ -54,8 +53,8 @@ def more_time(setting: str) -> str:
 
 
 def size_text(size: float) -> str:
-    """As the panel writes sizes: ``2.4 GB``."""
-    units = ("bytes", "KB", "MB", "GB", "TB")
+    """As the panel writes sizes: ``512 B``, ``2.4 GB``."""
+    units = ("B", "KB", "MB", "GB", "TB")
     unit = 0
     while size >= 1024 and unit < len(units) - 1:
         size /= 1024

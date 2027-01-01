@@ -91,9 +91,12 @@ export function TeamField({
   onChange,
   onError,
   what,
+  made = false,
 }: ReturnType<typeof useTeamChoice>["field"] & {
   /** What the team gets, e.g. "the new layers". */
   what: "the new layer" | "the new layers";
+  /** Made from other layers (D-253): nobody edits its features. */
+  made?: boolean;
 }) {
   if (!required && teams.length === 0) return null;
   const them = what === "the new layer" ? "it" : "them";
@@ -102,7 +105,7 @@ export function TeamField({
       label="Team"
       className="max-w-sm"
       description={
-        `The team reads, exports and edits ${what}, and its publishers manage ${them}.` +
+        `The team ${made ? "reads and exports" : "reads, exports and edits"} ${what}, and its publishers manage ${them}.` +
         (required ? "" : " Without one, only admins do.")
       }
       value={value}

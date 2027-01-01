@@ -7,7 +7,7 @@
 import { type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { LuFileUp } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { ApiError, NO_DATA } from "../api/client.ts";
 import type { UploadSettings } from "../api/types.ts";
 import { can } from "../auth/can.ts";
@@ -16,7 +16,7 @@ import { APP_NAME } from "../brand/name.ts";
 import { Card, cx } from "../layers/shared.tsx";
 import { Alert, Button, Fieldset, ProgressBar, Radio, RadioGroup, Spinner } from "../ui/index.tsx";
 import { CsvOptions, parseSrid, SRID_INVALID } from "./CsvOptions.tsx";
-import { roomLeft, roomProblem, StorageLine, useStorage } from "./storage.tsx";
+import { roomProblem, StorageLine, useStorage } from "./storage.tsx";
 import { TeamField, type TeamOptions, useTeamChoice, WithTeams } from "./TeamField.tsx";
 import {
   acceptedExtensions,
@@ -65,6 +65,8 @@ export function UploadPanel() {
 
 function Uploader({ settings, options }: { settings: UploadSettings; options: TeamOptions }) {
   const [, navigate] = useLocation();
+  /** The map whose editor sent the person here: the job's page leads back to it (D-267). */
+  const forMap = new URLSearchParams(useSearch()).get("map");
   const { mutate } = useSWRConfig();
   const inputId = useId();
   const helpId = useId();
@@ -75,7 +77,7 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
   const [srid, setSrid] = useState("");
   const [sridError, setSridError] = useState<string | null>(null);
   const teamChoice = useTeamChoice(options);
-  const { storage, reload: reloadStorage } = useStorage();
+  const { storage, admin, reload: reloadStorage, fresh: freshStorage } = useStorage();
 
   // Leaving the page cancels an upload in progress.
   useEffect(() => () => controller.current?.abort(), []);
@@ -88,11 +90,10 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
     return () => window.removeEventListener("beforeunload", warn);
   }, [uploading]);
 
-  function choose(file: File | undefined) {
+  async function choose(file: File | undefined) {
     if (!file || uploading) return;
-    const tooMuch = roomProblem(file, roomLeft(storage));
-    // Perhaps they made room elsewhere: choosing it again then works.
-    if (tooMuch) reloadStorage();
+    // Asked again first: a page left open must not judge by an old number.
+    const tooMuch = roomProblem(file, await freshStorage(), { admin });
     const problem = checkFile(file, settings) ?? tooMuch;
     setSrid("");
     setSridError(null);
@@ -146,7 +147,7 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
         mutate(`/api/uploads/${upload.id}`),
       ]);
       reloadStorage();
-      navigate(`/jobs/${job.id}`);
+      navigate(`/jobs/${job.id}${forMap ? `?map=${encodeURIComponent(forMap)}` : ""}`);
     } catch (error) {
       controller.current = null;
       reloadStorage();
@@ -194,12 +195,12 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
       setState({ phase: "idle", notice: { tone: "error", text: "Drop one file at a time." } });
       return;
     }
-    choose(files[0]);
+    void choose(files[0]);
   }
 
   const accepted = acceptedExtensions(settings);
   const formats = accepted.join(", ");
-  const rasters = (settings.rasterExtensions?.length ?? 0) > 0;
+  const rasters = settings.rasterExtensions.length > 0;
   // A .zip is vector unless the user says it holds a raster.
   const askKind = (file: File) => rasters && extensionOf(file.name) === ".zip";
 
@@ -267,7 +268,7 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
               aria-label="Choose a file to upload"
               aria-describedby={helpId}
               className="sr-only"
-              onChange={(event) => choose(event.target.files?.[0])}
+              onChange={(event) => void choose(event.target.files?.[0])}
             />
           </label>
           <StorageLine storage={storage} />

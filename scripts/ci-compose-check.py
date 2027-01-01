@@ -10,6 +10,8 @@ Usage: docker compose config --format json | python3 -I scripts/ci-compose-check
 - Nobody can make an account in Hatchet by themselves (D-223).
 - PostgreSQL is not the first process of its container (D-223).
 - scripts/restore.sh refuses to run beside each of kartaCMS's own services.
+- A custom tool (D-260) runs with the fewest rights, gets no secret, and is only in a network
+  of its own, without a way out.
 - With `bundle`: no service builds an image (the deploy bundle only pulls).
 """
 
@@ -54,6 +56,27 @@ def worker_problems(name: str, service: dict) -> list[str]:
     return problems
 
 
+def tool_problems(name: str, services: dict, networks: dict) -> list[str]:
+    service = services[name]
+    problems = worker_problems(name, service)
+    for setting in service.get("environment", {}):
+        if not setting.startswith("KARTA_TOOL_"):
+            problems.append(f"{name} gets {setting}")
+    if service.get("ports") or service.get("network_mode"):
+        problems.append(f"{name} publishes a port or uses the machine's network")
+    for network in service.get("networks", {}):
+        options = networks[network].get("driver_opts", {})
+        modes = [options.get(f"com.docker.network.bridge.gateway_mode_ipv{v}") for v in (4, 6)]
+        if not networks[network].get("internal") or modes != ["isolated", "isolated"]:
+            problems.append(f"{name} is in the network {network}, which has a way out")
+        for other, one in services.items():
+            if network in one.get("networks", {}) and other not in (name, "karta-worker"):
+                problems.append(f"{name} shares the network {network} with {other}")
+    if not service.get("mem_limit"):
+        problems.append(f"{name} has no limit on memory")
+    return problems
+
+
 def key_problems(services: dict) -> list[str]:
     """The storage keys: which service holds which. Never prints one."""
     problems: list[str] = []
@@ -79,7 +102,8 @@ def key_problems(services: dict) -> list[str]:
 def main(where: str) -> int:
     problems: list[str] = []
     refused = refused_by_restore()
-    services = json.load(sys.stdin)["services"]
+    config = json.load(sys.stdin)
+    services = config["services"]
     problems += key_problems(services)
     for name, service in services.items():
         for volume in service.get("volumes", []):
@@ -91,12 +115,16 @@ def main(where: str) -> int:
             problems.append(f"scripts/restore.sh would run while {name} does")
         if name == "postgres" and not service.get("init"):
             problems.append("postgres has no init: a stray program could make it restart")
+        if name == "postgres" and "/karta/start.sh" not in (service.get("entrypoint") or []):
+            problems.append("postgres starts without start.sh: one statement could restart it")
         if name == "hatchet-lite" and service["environment"].get("SERVER_ALLOW_SIGNUP") != "false":
             problems.append("Hatchet lets anyone who reaches it make an account")
         if name == "karta-background":
             problems += background_problems(service)
         if name.startswith("karta-worker"):
             problems += worker_problems(name, service)
+        if name.startswith("tool-"):
+            problems += tool_problems(name, services, config["networks"])
     for problem in problems:
         print(f"::error::{problem}")
     return 1 if problems else 0

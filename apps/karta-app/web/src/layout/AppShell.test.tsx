@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route, Switch } from "wouter";
 import { RequireSession } from "../auth/RequireSession.tsx";
+import { useLastMap } from "../maps/lastMap.ts";
 import { ADMIN, EDITOR, PUBLISHER, renderAt, stubFetch } from "../test/utils.tsx";
 import { useTheme } from "../theme/theme.ts";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
@@ -14,6 +15,7 @@ beforeEach(() => {
   localStorage.clear();
   act(() => useSidebar.setState({ collapsed: false, editorCollapsed: true }));
   act(() => useTheme.setState({ choice: "system" }));
+  act(() => useLastMap.setState({ last: null }));
 });
 
 const app = (
@@ -94,13 +96,39 @@ describe("AppShell", () => {
       "Audit log",
       "API keys",
       "Catalogue",
-      "Webhooks",
+      "Integrations",
       "Account",
       "API reference",
     ]);
     expect(within(nav).getByRole("link", { name: "Jobs" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).queryByRole("list", { name: "Activity" })).toBeNull();
     expect(within(nav).getByRole("link", { name: "Layers" })).not.toHaveAttribute("aria-current");
+  });
+
+  it.each([
+    ["/layers/new", ADMIN.id, "/maps/m1"],
+    // On the pages of Maps it leads to the list, and it knows nobody else's map.
+    ["/maps/m1", ADMIN.id, "/maps"],
+    ["/maps", ADMIN.id, "/maps"],
+    ["/layers/new", "someone-else", "/maps"],
+  ])("from %s, with the last map of %s, Maps leads to %s (D-267)", async (path, userId, href) => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
+    act(() => useLastMap.setState({ last: { userId, mapId: "m1" } }));
+    renderAt(path, app, { toaster: false });
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Maps" })).toHaveAttribute("href", href);
+  });
+
+  it("forgets the last map at sign-out (D-267)", async () => {
+    stubFetch({
+      "GET /api/me": { status: 200, body: { user: ADMIN } },
+      "POST /api/auth/sign-out": { status: 200, body: { success: true } },
+    });
+    act(() => useLastMap.setState({ last: { userId: ADMIN.id, mapId: "m1" } }));
+    renderAt("/layers", app, { toaster: false });
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(await screen.findByText("Login screen")).toBeInTheDocument();
+    expect(useLastMap.getState().last).toBeNull();
   });
 
   it("marks Files active on both its tabs", async () => {
@@ -254,7 +282,7 @@ describe("AppShell", () => {
     await waitFor(() => expect(signedOut()).toBe(true));
   });
 
-  it("puts Webhooks and Account under Settings, after Catalogue, for admins", async () => {
+  it("puts Webhooks, Tools and Account under Settings, after Catalogue, for admins", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
     renderAt("/account", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });
@@ -263,7 +291,7 @@ describe("AppShell", () => {
       within(settings)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Catalogue", "Webhooks", "Account"]);
+    ).toEqual(["Catalogue", "Integrations", "Account"]);
   });
 
   it("gives other users a Settings section with Account only", async () => {

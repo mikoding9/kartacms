@@ -9,6 +9,7 @@ import { useLocation } from "wouter";
 import { ApiError, api, statusMessage } from "../api/client.ts";
 import type { CurrentUser } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
+import { forgetLastMap } from "../maps/lastMap.ts";
 
 /** SWR key of the current user. Its data is `null` when nobody is signed in. */
 export const SESSION_KEY = "/api/me";
@@ -49,11 +50,17 @@ export function safeNextPath(next: string | null | undefined): string {
   return next;
 }
 
-/** `/login?next=<path>` for the given path (and search, without "?"). */
-export function loginPath(path?: string, search?: string): string {
-  if (!path || path === "/") return "/login";
-  const next = search ? `${path}?${search}` : path;
-  return `/login?next=${encodeURIComponent(next)}`;
+/** What the sign-in page says first: `?notice=` of /login. */
+export type LoginNotice = "password-set" | "password-changed";
+
+/** `/login?next=<path>` for the given path (and search, without "?"), with a notice to show there. */
+export function loginPath(path?: string, search?: string, notice?: LoginNotice): string {
+  const params: string[] = [];
+  if (path && path !== "/") {
+    params.push(`next=${encodeURIComponent(search ? `${path}?${search}` : path)}`);
+  }
+  if (notice) params.push(`notice=${notice}`);
+  return params.length > 0 ? `/login?${params.join("&")}` : "/login";
 }
 
 export interface Session {
@@ -96,6 +103,7 @@ export function useSession(): Session {
 
   const signOut = useCallback(async () => {
     await api("/api/auth/sign-out", { method: "POST", body: {} });
+    forgetLastMap();
     endSession("/login");
   }, [endSession]);
 

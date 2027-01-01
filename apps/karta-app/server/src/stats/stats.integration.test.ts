@@ -7,6 +7,7 @@ import { setupDatabase } from "../db/setup.js";
 import { startingStyle } from "../registry/starting-styles.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createStatsService } from "./service.js";
+import { storageUse } from "./storage.js";
 
 describe.skipIf(!adminUrl)("stats service (integration)", () => {
   let testDb: TestDatabase;
@@ -26,9 +27,10 @@ describe.skipIf(!adminUrl)("stats service (integration)", () => {
     await testDb?.drop();
   });
 
-  it("counts storage, running jobs and failures of the last day", async () => {
+  it("counts running jobs and failures of the last day, and what is stored", async () => {
     const stats = createStatsService(db);
     const before = await stats.admin();
+    const stored = await storageUse(db);
     const now = new Date();
     const old = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
 
@@ -60,7 +62,11 @@ describe.skipIf(!adminUrl)("stats service (integration)", () => {
       .values([job("running", null), job("failed", now), job("failed", old)]);
 
     const after = await stats.admin(now);
-    expect(after.storageBytes - before.storageBytes).toBe(1250);
+    // What the dashboard's Storage card and the metrics read (D-263).
+    const now_ = await storageUse(db);
+    expect(now_.objects.uploads - stored.objects.uploads).toBe(1000);
+    expect(now_.objects.exports - stored.objects.exports).toBe(250);
+    expect(now_.counted.uploads - stored.counted.uploads).toBe(1000);
     expect(after.jobs.running - before.jobs.running).toBe(1);
     expect(after.jobs.failed24h - before.jobs.failed24h).toBe(1);
     expect(after.users).toBe(before.users);

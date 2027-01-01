@@ -45,8 +45,6 @@ services:
       KARTA_SSO_ROLE_CLAIM: ${KARTA_SSO_ROLE_CLAIM:-}
       KARTA_SSO_ROLE_MAP: ${KARTA_SSO_ROLE_MAP:-}
       KARTA_SSO_TEAM_MAP: ${KARTA_SSO_TEAM_MAP:-}
-      # Its name before 0.6.0, passed on so that karta-app refuses to start and says the new ones.
-      KARTA_OIDC_ISSUER: ${KARTA_OIDC_ISSUER:-}
       KARTA_STORAGE_ENDPOINT: ${KARTA_STORAGE_ENDPOINT:-http://rustfs:9000}
       KARTA_STORAGE_BUCKET: ${KARTA_STORAGE_BUCKET}
       KARTA_STORAGE_PREFIX: ${KARTA_STORAGE_PREFIX}
@@ -88,9 +86,17 @@ services:
       KARTA_PROXY_QUEUE_TIMEOUT_MS:
       KARTA_ADMIN_EMAIL:
       KARTA_ADMIN_PASSWORD:
+      # The first admin must choose their own password at first sign-in (D-259).
+      KARTA_ADMIN_PASSWORD_TEMPORARY: ${KARTA_ADMIN_PASSWORD_TEMPORARY:-false}
       KARTA_UPLOAD_MAX_BYTES:
       # The most each person may store (D-196). Empty counts as unset: no limit.
       KARTA_USER_STORAGE_MAX_BYTES: ${KARTA_USER_STORAGE_MAX_BYTES:-}
+      KARTA_STORAGE_MAX_BYTES: ${KARTA_STORAGE_MAX_BYTES:-}
+      # Days a file that no layer uses is kept (D-258). Empty counts as unset: for ever.
+      KARTA_UNUSED_UPLOAD_DAYS: ${KARTA_UNUSED_UPLOAD_DAYS:-}
+      # The worker's grace period for replaced builds: an earlier file of replaced data
+      # waits as long (D-258).
+      KARTA_BUILD_GRACE_PERIOD: ${KARTA_BUILD_GRACE_PERIOD:-24h}
       # Files of one person that can wait or load at once (D-223).
       KARTA_USER_UNFINISHED_LOADS: ${KARTA_USER_UNFINISHED_LOADS:-100}
       KARTA_ATTACHMENT_MAX_BYTES:

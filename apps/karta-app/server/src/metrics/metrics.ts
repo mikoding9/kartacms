@@ -32,6 +32,8 @@ export interface MetricsOptions {
   publicDb?: Db | undefined;
   publicQueueMetrics?: ReturnType<typeof createPublicQueueMetrics> | undefined;
   catalog: Pick<CatalogCache, "ageMs" | "listening">;
+  /** KARTA_STORAGE_MAX_BYTES (D-263). */
+  storageMaxBytes?: number | undefined;
   log: (message: string) => void;
 }
 
@@ -53,7 +55,9 @@ export function createMetrics(options: MetricsOptions): Metrics {
   // webhooks; a tiles replica leaves their numbers to them, and its pool to the tiles.
   const readDatabase =
     role.api || role.background
-      ? createSourceReader(databaseSources(db), { log: options.log })
+      ? createSourceReader(databaseSources(db, { storageMaxBytes: options.storageMaxBytes }), {
+          log: options.log,
+        })
       : async () => [];
 
   function own(): Family[] {

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
+import { madeByRecipe } from "../openapi/recipe-error.js";
 import { named, Person, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import {
@@ -20,6 +21,14 @@ import { anyOf, Limit, Offset, parseListQuery, Search, sortParam, Total } from "
 const ListQuery = z.strictObject({
   status: anyOf(UPLOAD_STATUSES, "uploads with this status").optional(),
   q: Search("the filename").optional(),
+  unused: z
+    .enum(["true", "false"])
+    .transform((v) => v === "true")
+    .optional()
+    .meta({
+      description:
+        "`true`: only stored files that no layer uses and no job reads (D-258), which can be deleted. Files that a schedule fetched and the sample data are never among them. `false`: the others.",
+    }),
   sort: sortParam(UPLOAD_SORTS, "-created").optional(),
   limit: Limit.optional(),
   offset: Offset.optional(),
@@ -230,6 +239,31 @@ const ShownUploadSchema = named(
       description:
         "What keeps it from being deleted: a layer made from it, or a job that reads it and is queued or running.",
     }),
+    mine: z.boolean().meta({
+      description: "It counts for the caller's own storage (`GET /api/me/storage`).",
+    }),
+    layers: z.array(LayerRefSchema).meta({
+      description:
+        "The first two layers that use it, of those the caller reads. `GET /api/uploads/{id}` lists them all.",
+    }),
+    layerCount: z.number().int().meta({
+      description: "How many layers use it, whether or not the caller reads them.",
+    }),
+    earlierOf: z
+      .strictObject({
+        layer: LayerRefSchema.nullable().meta({
+          description: "The layer. Null: one the caller doesn't read.",
+        }),
+        deletedAfter: Timestamp.nullable().meta({
+          description:
+            "When the clean-up deletes the file at the earliest. Null: it is the file before the present one, which is kept while the layer is there.",
+        }),
+      })
+      .nullable()
+      .meta({
+        description:
+          "Set when the file is an earlier file of a layer whose data was replaced since (D-258). The present file and the one before are kept; older ones are deleted after `KARTA_BUILD_GRACE_PERIOD`. Such a file is not counted as one that no layer uses, and it can be deleted by hand.",
+      }),
   }),
 );
 
@@ -265,6 +299,12 @@ export const storageLimitDoc = (when: string): ErrorDoc => ({
   code: "storage_limit",
   when: `${when} \`limit\` says how much a person may store, in bytes, and \`used\` how much you do; \`used\` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without \`limit\`, for admins too): try again in about an hour and a half.`,
 });
+/** Beside it on the same routes: the limit of the whole installation (D-263). */
+export const installationLimitDoc: ErrorDoc = {
+  status: 409,
+  code: "installation_storage_limit",
+  when: "The file fits in no room that is left in the whole installation (`KARTA_STORAGE_MAX_BYTES`), for admins too. `limit` says how much the installation may store, in bytes, and `used` how much it does, without this file. Deleting files makes room. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit: try again in about an hour and a half.",
+};
 export const STILL_OVER =
   "The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room.";
 const UPLOAD_ID = { id: "The upload's id." };
@@ -316,6 +356,7 @@ const replaceRefusals = [
   replaceLayerNotReplaceable,
   replaceReplaceActive,
   replaceLayerBusy,
+  madeByRecipe,
   replaceAttachmentsLost,
   replaceImportActive,
   replaceLayerNotFound,
@@ -368,7 +409,17 @@ export const uploadDocs: RouteDoc[] = [
     responses: {
       200: {
         description: "The page of uploads, and how many match.",
-        schema: z.strictObject({ uploads: z.array(ShownUploadSchema), total: Total }),
+        schema: z.strictObject({
+          uploads: z.array(ShownUploadSchema),
+          total: Total,
+          totalSize: z.number().int().meta({
+            description:
+              "Bytes of the files that match, before paging. An aborted upload has no file and adds nothing.",
+          }),
+          ownSize: z.number().int().meta({
+            description: "Of `totalSize`: the bytes that count for the caller's own storage.",
+          }),
+        }),
       },
     },
   },
@@ -422,6 +473,7 @@ export const uploadDocs: RouteDoc[] = [
       },
       ...replaceRefusals,
       storageLimitDoc("`size` is more than you may still store."),
+      installationLimitDoc,
       tooManyLoads,
       { status: 413, code: "file_too_large", when: "`size` is above the limit." },
       {
@@ -533,6 +585,7 @@ export const uploadDocs: RouteDoc[] = [
       ...notYours,
       replaceManageRequired,
       storageLimitDoc(STILL_OVER),
+      installationLimitDoc,
       tooManyLoads,
       { status: 400, code: "invalid_kind", when: "`kind` does not fit the file's extension." },
       replaceKindMismatch,
@@ -541,6 +594,7 @@ export const uploadDocs: RouteDoc[] = [
       replaceLayerNotReplaceable,
       replaceReplaceActive,
       replaceLayerBusy,
+      madeByRecipe,
       replaceAttachmentsLost,
       replaceImportActive,
       {
