@@ -1,0 +1,40 @@
+# kartaCMS on one machine with the storage of a provider, such as AWS S3
+# (D-271): deploy/compose.yaml without RustFS. Set the storage settings in .env
+# and make the bucket first: docs/architecture/05-deployment.md, "A provider's S3".
+
+name: kartacms
+
+include:
+  - path: compose/compose.postgres.yaml
+    project_directory: ..
+  - path: compose/compose.hatchet.yaml
+    project_directory: ..
+  - path: compose/compose.worker.yaml
+    project_directory: ..
+  - path: compose/compose.app.yaml
+    project_directory: ..
+  - path: compose/compose.caddy.yaml
+    project_directory: ..
+
+# Start-up order inside this preset.
+services:
+  hatchet-lite:
+    depends_on:
+      postgres:
+        condition: service_healthy
+  karta-worker:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      hatchet-lite:
+        condition: service_started
+  karta-app:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      hatchet-lite:
+        condition: service_started
+  caddy:
+    depends_on:
+      karta-app:
+        condition: service_healthy

@@ -12,7 +12,7 @@ The file `.env.example` that comes with each release has the others too, with co
 | Setting | What it is |
 |---|---|
 | `KARTA_PUBLIC_APP_URL` | The address of Karta, such as `https://maps.example.org`. No path, no slash at the end |
-| `KARTA_PUBLIC_STORAGE_URL` | The address where browsers reach the storage |
+| `KARTA_PUBLIC_STORAGE_URL` | The address where browsers reach the storage, without the bucket. For AWS: `https://s3.REGION.amazonaws.com` |
 | `KARTA_STORAGE_CORS_ORIGINS` | Which sites may read the storage from a browser. It must include the address of Karta |
 | `KARTA_ACME_EMAIL` | Where Let's Encrypt writes to about certificates. Optional |
 | `KARTA_HSTS_SECONDS` | How long browsers use only HTTPS for these addresses after a visit (HSTS). A year by default. `0` turns it off. Only for the included Caddy, and only with `https://` |

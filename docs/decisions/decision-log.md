@@ -3058,3 +3058,15 @@ Reason: the owner asked for it, and the sidebar is shorter by an item that is em
 - **The API of recipes and tools stays `experimental`** (D-254) until 1.0: that mark is about the promise not to change it.
 
 Reason: Karta had no users before the launch, so nothing needs these paths. Every one of them is code to read and to test. From the launch on, others upgrade, so the upgrade test stays.
+
+<a id="d-271"></a>
+**D-271. A preset for one machine with a provider's S3, and the bucket stays out of the public storage URL.**
+
+Found by installing 0.17.0 on a small AWS server with S3, with the public guide.
+
+- **`deploy/compose.external-s3.yaml`** is `deploy/compose.yaml` without RustFS: PostgreSQL, Hatchet Lite, karta-app, the worker and Caddy, with the same start-up order. Before, no combination of presets gave this, and Hatchet Lite started without its database.
+- **`KARTA_PUBLIC_STORAGE_URL` has no bucket in it.** karta-app and the worker sign path-style addresses (`host/bucket/key`), so for AWS it is `https://s3.<region>.amazonaws.com`. `.env.example` and the deployment document named `https://<bucket>.s3.<region>.amazonaws.com`, with which AWS refused every upload. karta-app now refuses to start with such an address, and says what to write.
+- **Not chosen: signing addresses with the bucket in the host.** It needs a second way to build every address, for no gain: path-style works with every store that Karta was tried with.
+- **The policies in `deploy/storage/`** work on AWS as they are, as managed policies. As an inline policy, karta-app's nearly fills the limit of 2,048 characters.
+
+Reason: a small server with S3 is the first thing that people on AWS will try.

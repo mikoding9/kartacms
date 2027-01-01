@@ -6,6 +6,14 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Added
+
+- **A preset for one machine with the storage of a provider, such as AWS S3** (D-271): `deploy/compose.external-s3.yaml`.
+
+### Fixed
+
+- **The storage address for AWS in `.env.example` and the guide was wrong,** and every upload failed with it. `KARTA_PUBLIC_STORAGE_URL` is `https://s3.<region>.amazonaws.com`, without the bucket. `karta-app` now says so at the start, instead of letting uploads fail (D-271).
+
 ## [0.17.0] - 2027-01-01
 
 Small fixes on the map, newer parts, and less old code.

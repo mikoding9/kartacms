@@ -23,6 +23,16 @@ In the last two rows, PostgreSQL and storage run somewhere else.
 
 **Turn swap on.** Swap is disk space that the server uses when its memory is full. Publishing a large layer or processing a large raster needs a lot of memory for a short time. Without swap, those jobs can fail on a small server.
 
+A rented server often has none: `free -h` shows it. To add 2 GB on Ubuntu or Debian, also after a restart:
+
+```sh
+sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+```
+
 We measured this with Karta 0.7.0, two processor cores, a layer of 200,000 polygons and a 100-megapixel image. It was a test on a Mac with memory limits, not on a rented server. Larger data needs more memory. [The full results and the method](https://github.com/mikoding9/kartacms/blob/release/docs/benchmarks.md) are in the repository.
 
 ## Three services

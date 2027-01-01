@@ -113,7 +113,7 @@ jobs:
             COMPOSE_FILE=$1 docker compose config --format json \
               | python3 -I "$GITHUB_WORKSPACE/scripts/ci-compose-check.py" "$2"
           }
-          presets="deploy/compose.yaml deploy/compose.utils.yaml deploy/compose.hatchet.yaml
+          presets="deploy/compose.yaml deploy/compose.external-s3.yaml deploy/compose.utils.yaml deploy/compose.hatchet.yaml
             deploy/compose.storage.yaml deploy/compose.worker.yaml deploy/compose.app.yaml
             deploy/compose.full.yaml
             deploy/compose.full.yaml:deploy/compose.hatchet.yaml

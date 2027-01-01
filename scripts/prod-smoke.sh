@@ -784,7 +784,9 @@ fi
 for path in /health /rustfs/admin/v3/info /rustfs/rpc/ /; do
   code="$(req GET "$storage$path")"
   s3_code="$(grep -oE '<Code>[^<]*</Code>' "$body" | head -n 1 | sed -E 's#</?Code>##g' || true)"
-  if [[ "$code" == 404 && -z "$s3_code" ]]; then
+  if [[ "$storage" == https://s3.*.amazonaws.com ]]; then
+    info "storage: $storage$path is AWS's own ($code), nothing of ours to check"
+  elif [[ "$code" == 404 && -z "$s3_code" ]]; then
     ok "storage: nothing at $storage$path (404)"
   elif [[ "$code" =~ ^4 && -n "$s3_code" && "$(req GET "$storage/health")" != 200 ]]; then
     ok "storage: $storage$path is refused by the provider ($code $s3_code)"

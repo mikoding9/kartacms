@@ -826,6 +826,14 @@ const EnvSchema = z
     message: "set both KARTA_SMTP_URL and KARTA_MAIL_FROM to send email, or neither (D-120)",
     path: ["KARTA_MAIL_FROM"],
   })
+  .refine(
+    (e) => !new URL(e.KARTA_PUBLIC_STORAGE_URL).hostname.startsWith(`${e.KARTA_STORAGE_BUCKET}.s3`),
+    {
+      message:
+        "leave the bucket out: Karta adds it after the host, so for AWS this is https://s3.<region>.amazonaws.com (D-271)",
+      path: ["KARTA_PUBLIC_STORAGE_URL"],
+    },
+  )
   .superRefine(checkSsoType)
   .refine(
     (e) =>

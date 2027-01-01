@@ -195,6 +195,15 @@ describe("loadConfig", () => {
     expect(() => loadConfig(rest)).toThrow(/KARTA_PUBLIC_STORAGE_URL/);
   });
 
+  it("refuses a public storage URL with the bucket in the host, as AWS shows it (D-271)", () => {
+    const at = (url: string) =>
+      loadConfig({ ...base, KARTA_STORAGE_BUCKET: "maps", KARTA_PUBLIC_STORAGE_URL: url });
+    expect(() => at("https://maps.s3.eu-central-1.amazonaws.com")).toThrow(/leave the bucket out/);
+    expect(() => at("https://s3.eu-central-1.amazonaws.com")).not.toThrow();
+    // A host of one's own may start with the bucket's name.
+    expect(() => at("https://maps.example.org")).not.toThrow();
+  });
+
   it("reads the Hatchet settings and the upload limit (D-060, D-061)", () => {
     const config = loadConfig({ ...base, HATCHET_CLIENT_TLS_STRATEGY: "none" });
     expect(config.hatchet).toEqual({
