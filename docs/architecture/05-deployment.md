@@ -24,6 +24,7 @@ A **preset** in `deploy/` includes blocks and declares the start-up order betwee
 | Preset | Holds | For |
 |---|---|---|
 | `deploy/compose.yaml` | every block but `background.yaml` and `dev.yaml` | One machine (option A). |
+| `deploy/compose.external-s3.yaml` | the same without storage | One machine, with the storage of a provider such as AWS S3 (D-271). |
 | `deploy/compose.dev.yaml` | PostgreSQL, storage, Hatchet and `dev.yaml` | Development; the `karta-app` dev servers run on the host. |
 | `deploy/compose.utils.yaml` | PostgreSQL and storage | Backing services, when no provider gives them. |
 | `deploy/compose.hatchet.yaml` | Hatchet Lite | Hatchet on its own. |
@@ -120,6 +121,7 @@ The same images, with some parts on other machines or from a provider (D-144). S
 
 | Shape | `COMPOSE_FILE` on the Karta machine | Elsewhere |
 |---|---|---|
+| A provider's S3, the rest here | `deploy/compose.external-s3.yaml` | The provider's S3 |
 | Managed PostgreSQL and S3 | `deploy/compose.full.yaml:deploy/compose.hatchet.yaml` | The provider's PostgreSQL (with `HATCHET_DATABASE_URL` for Hatchet Lite's database) and S3 |
 | Managed PostgreSQL and S3, Hatchet Cloud | `deploy/compose.full.yaml` | The same, and Hatchet Cloud |
 | Managed PostgreSQL, bundled storage | `deploy/compose.full.yaml:deploy/compose.hatchet.yaml:deploy/compose.storage.yaml` | The provider's PostgreSQL; `KARTA_CADDY_STORAGE=on` |
@@ -143,6 +145,10 @@ The same images, with some parts on other machines or from a provider (D-144). S
 
 - kartaCMS's roles and databases, as the bundled image makes them: `KARTA_DB_ADMIN_URL=postgresql://admin:…@host:5432/postgres?sslmode=require scripts/db-setup.sh` runs `deploy/postgres/setup.sql` with the passwords from `.env`, as a role that may create roles and databases (the provider's admin). It changes nothing that exists, so it can run again. `--no-hatchet` leaves out Hatchet Lite's database. Then set the three URLs (and `HATCHET_DATABASE_URL`), with `?sslmode=require` for a managed server; or
 - one URL in `KARTA_DATABASE_URL` alone, whose role may create the `karta` and `karta_data` schemas (D-050).
+
+`sslmode=require` encrypts, and doesn't check who signed the server's certificate, as in PostgreSQL's own tools. `verify-full` checks it, where a public authority signed it. Amazon RDS signs its own, so it takes `require` (D-272).
+
+**A small managed server allows few connections:** an Amazon RDS `db.t4g.micro` some 80. Set `HATCHET_DB_MAX_CONNECTIONS=15` there, or use Hatchet Cloud. It works, and is slow with Hatchet Lite's data on it: take a larger size for real use. The number counts for each of Hatchet's pools: with 15 it opens some 44. With Hatchet's own 50, such a server didn't answer karta-app in time.
 
 **Several instances on one PostgreSQL server** (D-209): for each, `scripts/db-setup.sh --instance NAME`, with that instance's `.env`.
 
@@ -170,7 +176,7 @@ The same images, with some parts on other machines or from a provider (D-144). S
 
 `KARTA_LISTEN_DATABASE_URL` must reach PostgreSQL directly when the other URLs go through a transaction-mode pooler.
 
-**A provider's S3:** `KARTA_STORAGE_ENDPOINT`, the bucket, region and keys, and `KARTA_PUBLIC_STORAGE_URL` set to the address browsers use (for AWS, `https://<bucket>.s3.<region>.amazonaws.com`, or the provider's CDN). The bucket needs CORS rules for the public app URL: set them in the provider's console, or run `scripts/storage-setup.sh`, which does `rustfs-init`'s work against `KARTA_STORAGE_ENDPOINT` (`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the environment replace `.env`'s key for this one run). [Storage keys](../operations.md#storage-keys) has the policies for a key for each part, and what R2 can do.
+**A provider's S3:** `KARTA_STORAGE_ENDPOINT`, the bucket, region and keys, and `KARTA_PUBLIC_STORAGE_URL` set to the address browsers use (for AWS, `https://s3.<region>.amazonaws.com`, the same as the endpoint). Leave the bucket out of it: Karta always puts the bucket after the host (D-271). The bucket needs CORS rules for the public app URL: set them in the provider's console, or run `scripts/storage-setup.sh`, which does `rustfs-init`'s work against `KARTA_STORAGE_ENDPOINT` (`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the environment replace `.env`'s key for this one run). [Storage keys](../operations.md#storage-keys) has the policies for a key for each part, and what R2 can do.
 
 **Hatchet elsewhere:** `HATCHET_CLIENT_TOKEN` from its dashboard, `HATCHET_CLIENT_HOST_PORT` and `HATCHET_CLIENT_SERVER_URL` as its token names them, and `HATCHET_CLIENT_TLS_STRATEGY=tls`. For Hatchet Lite on another machine, `create-token.sh` runs there, and the token goes into each `.env`. Several instances on it get [a tenant each](#several-instances-on-one-hatchet-lite).
 

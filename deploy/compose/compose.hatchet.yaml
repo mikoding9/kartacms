@@ -29,6 +29,9 @@ services:
       # The server drops the tables by this setting alone. The first tenant still says 720h
       # in Hatchet's database (dataRetentionPeriod): that number drops nothing.
       SERVER_LIMITS_DEFAULT_TENANT_RETENTION_PERIOD: 168h
+      # The most connections of each of its pools; it has several, so the total is
+      # higher: some 44 with 15. Hatchet's own default is 50 (D-272).
+      DATABASE_MAX_CONNS: ${HATCHET_DB_MAX_CONNECTIONS:-50}
       ADMIN_EMAIL: ${HATCHET_ADMIN_EMAIL}
       ADMIN_PASSWORD: ${HATCHET_ADMIN_PASSWORD}
     volumes:

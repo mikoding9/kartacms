@@ -106,16 +106,24 @@ Only Caddy is reachable from outside. The other ports are bound to `127.0.0.1`.
 | You have | `COMPOSE_FILE` |
 |---|---|
 | Nothing yet | `deploy/compose.yaml` |
+| Your own S3 | `deploy/compose.external-s3.yaml` |
 | Your own PostgreSQL and S3 | `deploy/compose.full.yaml:deploy/compose.hatchet.yaml` |
 | Your own PostgreSQL, S3 and Hatchet | `deploy/compose.full.yaml` |
 | Your own web server in place of Caddy | `deploy/compose.worker.yaml:deploy/compose.app.yaml`, and the services you need |
 
-- **PostgreSQL:** needs PostGIS. `scripts/db-setup.sh` makes Karta's databases and roles, once. Then set the three [database addresses](/docs/operate/settings/#database).
-- **S3:** set the [storage settings](/docs/operate/settings/#storage). The bucket must allow your Karta address (CORS). `scripts/storage-setup.sh` can make the bucket and set this.
+- **PostgreSQL:** needs PostGIS. `scripts/db-setup.sh` makes Karta's databases and roles, once. Then set the three [database addresses](/docs/operate/settings/#database). See [which one to choose](#postgresql-here-or-from-a-provider).
+- **S3:** set the [storage settings](/docs/operate/settings/#storage). The bucket must allow your Karta address (CORS). `scripts/storage-setup.sh` can make the bucket and set this. For AWS, `KARTA_STORAGE_ENDPOINT` and `KARTA_PUBLIC_STORAGE_URL` are both `https://s3.REGION.amazonaws.com`, without the bucket's name. You then need only one host name, the one for Karta.
 - **Hatchet:** set its token and addresses.
 - **Your own web server:** it must pass on the `Host` header, and must not limit the size of uploads to the storage.
 
 If your PostgreSQL goes through a pooler in transaction mode, set `KARTA_LISTEN_DATABASE_URL` to an address that reaches it directly.
+
+### PostgreSQL here, or from a provider?
+
+- **One small server:** keep PostgreSQL on it, as `deploy/compose.yaml` and `deploy/compose.external-s3.yaml` do, and run the [backup script](/docs/operate/backup-restore-and-upgrade/) every day. It costs less, and in our test it was faster than the smallest PostgreSQL of Amazon RDS.
+- **Important data, or many users:** a provider's PostgreSQL gives you automatic backups, restoring to a point in time, and a standby if you pay for one. Take more than the smallest size, and preferably keep Hatchet's data somewhere else, for example with Hatchet Cloud.
+
+We tested Karta 0.17.0 on an AWS server with 2 GB of memory and files on S3. With PostgreSQL on that server, our set of checks took under 2 minutes. With the data of Karta and Hatchet on Amazon RDS `db.t4g.micro`, it took 9 minutes, and one map tile answered that the server was busy. We haven't tested larger sizes of RDS, or RDS together with Hatchet Cloud.
 
 ## Storage keys
 
@@ -123,7 +131,7 @@ If your PostgreSQL goes through a pooler in transaction mode, set `KARTA_LISTEN_
 
 With another storage service, make the keys yourself:
 
-- **AWS and services with the same kind of policies:** use the three [policy files](https://github.com/mikoding9/kartacms/blob/release/deploy/storage). Replace `BUCKET` and `PREFIX` in them. The prefix ends in `/`. They were tested with RustFS, not with AWS itself.
+- **AWS and services with the same kind of policies:** use the three [policy files](https://github.com/mikoding9/kartacms/blob/release/deploy/storage). Replace `BUCKET` and `PREFIX` in them. The prefix ends in `/`. They were tested with AWS S3 and with RustFS. In AWS, add each one as a policy of its own (a managed policy) and attach it to a user.
 - **Cloudflare R2:** a token works for a whole bucket. It cannot be limited to a folder, or to single actions such as deleting. Give Karta a bucket of its own, and make an "Object Read & Write" token for it.
 
 One key for everything works too: set only `KARTA_STORAGE_ACCESS_KEY` and `KARTA_STORAGE_SECRET_KEY`.

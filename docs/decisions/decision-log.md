@@ -3058,3 +3058,27 @@ Reason: the owner asked for it, and the sidebar is shorter by an item that is em
 - **The API of recipes and tools stays `experimental`** (D-254) until 1.0: that mark is about the promise not to change it.
 
 Reason: Karta had no users before the launch, so nothing needs these paths. Every one of them is code to read and to test. From the launch on, others upgrade, so the upgrade test stays.
+
+<a id="d-271"></a>
+**D-271. A preset for one machine with a provider's S3, and the bucket stays out of the public storage URL.**
+
+Found by installing 0.17.0 on a small AWS server with S3, with the public guide.
+
+- **`deploy/compose.external-s3.yaml`** is `deploy/compose.yaml` without RustFS: PostgreSQL, Hatchet Lite, karta-app, the worker and Caddy, with the same start-up order. Before, no combination of presets gave this, and Hatchet Lite started without its database.
+- **`KARTA_PUBLIC_STORAGE_URL` has no bucket in it.** karta-app and the worker sign path-style addresses (`host/bucket/key`), so for AWS it is `https://s3.<region>.amazonaws.com`. `.env.example` and the deployment document named `https://<bucket>.s3.<region>.amazonaws.com`, with which AWS refused every upload. karta-app now refuses to start with such an address, and says what to write.
+- **Not chosen: signing addresses with the bucket in the host.** It needs a second way to build every address, for no gain: path-style works with every store that Karta was tried with.
+- **The policies in `deploy/storage/`** work on AWS as they are, as managed policies. As an inline policy, karta-app's nearly fills the limit of 2,048 characters.
+
+Reason: a small server with S3 is the first thing that people on AWS will try.
+
+<a id="d-272"></a>
+**D-272. `sslmode=require` means the same in karta-app as elsewhere, and Hatchet's connections can be limited.**
+
+Found by running 0.17.0 against Amazon RDS (`db.t4g.micro`, PostgreSQL 18).
+
+- **karta-app reads `sslmode=require` as PostgreSQL's own tools and the worker do:** encrypted, without a check of who signed the certificate. node-postgres takes it for `verify-full`. RDS signs its certificates with an authority of its own, so karta-app didn't start with the address that the guides name, while the worker and `db-setup.sh` connected.
+- **`verify-full` still checks the certificate,** and is what to use where a public authority signed it. An installation that relied on `require` for that check has to change the word.
+- **`HATCHET_DB_MAX_CONNECTIONS`** (50, Hatchet's own default). A `db.t4g.micro` allows some 80 connections, Hatchet Lite took 65 of them, and the server took many seconds to answer. With 15, which counts for each of Hatchet's pools, it opened some 44 and karta-app started. That size stays too small for both: the smoke test took five times as long as with PostgreSQL on the same machine, one tile answered 503, and Hatchet logged timeouts. The guides say so.
+- **Not chosen: Amazon's authorities in the image.** They would be one provider's, and would need updates.
+
+Reason: PostgreSQL from AWS is a common choice, and the guides said that it works.

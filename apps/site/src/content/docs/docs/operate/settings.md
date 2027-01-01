@@ -12,7 +12,7 @@ The file `.env.example` that comes with each release has the others too, with co
 | Setting | What it is |
 |---|---|
 | `KARTA_PUBLIC_APP_URL` | The address of Karta, such as `https://maps.example.org`. No path, no slash at the end |
-| `KARTA_PUBLIC_STORAGE_URL` | The address where browsers reach the storage |
+| `KARTA_PUBLIC_STORAGE_URL` | The address where browsers reach the storage, without the bucket. For AWS: `https://s3.REGION.amazonaws.com` |
 | `KARTA_STORAGE_CORS_ORIGINS` | Which sites may read the storage from a browser. It must include the address of Karta |
 | `KARTA_ACME_EMAIL` | Where Let's Encrypt writes to about certificates. Optional |
 | `KARTA_HSTS_SECONDS` | How long browsers use only HTTPS for these addresses after a visit (HSTS). A year by default. `0` turns it off. Only for the included Caddy, and only with `https://` |
@@ -54,7 +54,7 @@ Leave these out to use the included PostgreSQL.
 | `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS` | How long a query for a visitor may take, for tiles, features and search, and how long it may wait for its turn, 1 to 300 seconds. 15 by default |
 | `KARTA_TOTALS_TIMEOUT_SECONDS` | How long a number or a chart on a map's page may take to work out, 1 to 60 seconds. 3 by default |
 
-Add `?sslmode=require` for a managed server. One address in `KARTA_DATABASE_URL` is enough if its role may create Karta's schemas.
+Add `?sslmode=require` for a managed server, such as Amazon RDS. It encrypts the connection, and doesn't check the server's certificate. `sslmode=verify-full` checks it too, if a public authority signed it. One address in `KARTA_DATABASE_URL` is enough if its role may create Karta's schemas.
 
 ## Storage
 
@@ -76,6 +76,7 @@ See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key
 |---|---|
 | `HATCHET_CLIENT_TOKEN` | The access token. `create-token.sh` fills it in for the included Hatchet Lite, for 5 years |
 | `HATCHET_ALLOW_SIGNUP` | `true` lets people make accounts in the dashboard of the included Hatchet. Off by default |
+| `HATCHET_DB_MAX_CONNECTIONS` | How many connections to its database the included Hatchet may open in each of its groups. 50 by default. Use 15, which makes about 44 in total, if your PostgreSQL allows fewer than 100 |
 | `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_SERVER_URL`, `HATCHET_CLIENT_TLS_STRATEGY` | Only for a Hatchet elsewhere |
 
 ## Uploads and files
