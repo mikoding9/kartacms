@@ -146,7 +146,9 @@ class _LayerFields:
         self.name = payload.name
         self.new_name = payload.new_name or ""
         self.field_type = payload.type.value if payload.type is not None else ""
-        self.job = JobRecord(payload.job_id, lambda: deps.db.connect())
+        self.job = JobRecord(
+            payload.job_id, lambda: deps.db.connect(), quick=lambda: deps.db.connect(quick=True)
+        )
         self.stop = stop
         self.run_id = run_id
 
@@ -223,12 +225,12 @@ class _LayerFields:
     def _pause(self, seconds: float) -> None:
         left = seconds
         while left > 0:
-            if self.stop() or not self.job.is_running():
+            if self.stop() or not self.job.still_running():
                 raise _Stopped
             step = min(left, 2.0)
             self.deps.sleep(step)
             left -= step
-        if self.stop() or not self.job.is_running():
+        if self.stop() or not self.job.still_running():
             raise _Stopped
 
     # --- The transaction ---

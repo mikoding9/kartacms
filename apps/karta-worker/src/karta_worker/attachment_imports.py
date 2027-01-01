@@ -159,7 +159,7 @@ class ImportRun:
         self.run_id = run_id
         self.stop = stop
         self.last_try = last_try
-        self.job = JobRecord(job_id, lambda: db.connect())
+        self.job = JobRecord(job_id, lambda: db.connect(), quick=lambda: db.connect(quick=True))
         self.layer_id: str | None = None
         self.upload_id: str | None = None
         self.zip_key: str | None = None

@@ -57,6 +57,7 @@ Loads (`vector_ingest`, `raster_build`, `recipe_run`) have a fair share (`loads.
 - `karta_worker/jobs.py` writes the job record with the guarded updates of the M2 contract:
   - start: `running` and one more attempt, only from `queued` or `running`. No row means the job was cancelled or finished, and the task returns at once. It also stores its own Hatchet run id when the row has none, so karta-app can ask Hatchet about the job (D-155).
   - progress: at most every 2 s or 5 %; the row is also checked every 5 s, so a cancel is noticed while a tool runs.
+    - When the database is slow or away, these checks and writes are tried again every 5 s and the work goes on (D-273). Each gives up after 10 s. After 10 minutes without an answer, the job fails. The start and the end of a job are not tried again.
   - complete: in the caller's transaction, after the catalog writes. If the job is no longer `running`, the whole transaction rolls back.
   - fail: a short message for people, without credentials, at most 500 characters.
 - The worker never overwrites a `cancelled` job.
