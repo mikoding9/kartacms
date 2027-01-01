@@ -9,6 +9,9 @@ import { outer } from "../permissions/managed.js";
 
 const u = schema.uploads;
 
+/** The grace period of replaced builds (rule 7), for earlier files of replaced data (D-258). */
+export const REPLACED_GRACE_SECONDS = 24 * 60 * 60;
+
 /** The jobs that load a file into a layer. */
 export const LOAD_JOB_TYPES = ["vector_ingest", "raster_build"];
 
