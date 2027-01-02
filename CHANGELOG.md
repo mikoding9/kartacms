@@ -6,6 +6,49 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+**0.19.0 is a breaking release for whoever runs Karta.** Hatchet is gone. The job queue is now in Karta's own PostgreSQL, with [Workhorse](https://github.com/stablemates/workhorse), an open-source library (Apache-2.0). Karta needs two services instead of three: PostgreSQL with PostGIS, and an S3-compatible store.
+
+### Upgrading from 0.18.0
+
+Also from 0.13.0 or later. `docker compose up -d` alone is not enough this time. Each step is explained in [From Hatchet to the queue in PostgreSQL](docs/operations.md#from-hatchet-to-the-queue-in-postgresql).
+
+1. **Wait until no job is queued or running.** Those that are not finished are marked as failed after the upgrade, and can be retried.
+2. **Back up** with the version you have: `scripts/backup.sh`. There is no other way back.
+3. **Stop everything:** `docker compose stop karta-app karta-worker`, and `karta-background` where you have one, on every machine.
+4. **Give one right** in the database. With the bundled PostgreSQL:
+
+   ```sh
+   docker compose exec postgres psql -U postgres -d karta -c 'GRANT TEMPORARY ON DATABASE karta TO karta_owner'
+   ```
+
+   With another PostgreSQL, run the new `scripts/db-setup.sh` again. Without the right, `karta-app` doesn't start, changes nothing, and says what to run.
+5. **Take the new files,** set `KARTA_VERSION`, and take `deploy/compose.hatchet.yaml` out of `COMPOSE_FILE` if it is there.
+6. **Start:** `docker compose pull`, then `docker compose up -d --remove-orphans`, which also removes Hatchet's container.
+
+- **If `KARTA_WORKER_DATABASE_URL` or `KARTA_LISTEN_DATABASE_URL` goes through a pooler in transaction mode,** change it to an address that reaches PostgreSQL directly. Jobs start late otherwise.
+- **Scripts that read `GET /api/health`:** `hatchetToken` is gone from the answer.
+- There is no new setting. Migration 0075 renames a column and removes one.
+
+### Changed
+
+- **A new installation starts with fewer steps.** There is no token to make: fill in `.env`, then `docker compose up -d`. One machine runs five containers, not six.
+- **Karta asks much less of PostgreSQL while nothing happens.** In tests of the two queues alone, with limits like ours, PostgreSQL went from 47 to 50 transactions a second to about 1, and from 4.4 to 5.1% of one processor core to under 0.4%. The queue has 7 connections to the database instead of 25 to 62, and no process of its own: Hatchet's took 66 to 95 MB of memory in the same tests. We haven't measured the whole of Karta again yet.
+- **A job and its record are written together.** A job can no longer be recorded without being queued. A job that was cancelled and retried at once no longer hangs.
+- **A job behind a limit starts sooner** once its place is free: after some 35 milliseconds instead of 0.7 seconds. Any other job starts a little later than before, after 41 to 53 milliseconds instead of 16.
+- **Loads and builds of several people take turns,** so that one person's long list doesn't hold up everyone else.
+- **Jobs survive a restart of PostgreSQL.** One that is at work waits for it, or begins again. A planned restart of the worker costs a job no attempt.
+- **A worker that dies** is noticed after about a minute, not half a minute. Its jobs then go to another.
+- Several instances on one PostgreSQL server have a job queue each, without a tenant or a token.
+- **A backup leaves the job queue out,** as before. After a restore, jobs that were not finished are marked as failed about a minute after the start.
+
+### Removed
+
+- **Hatchet:** its container, its database and its dashboard. What people need to know of a job is on the Jobs page. For the queue itself there are [queries](docs/operations.md#look-into-the-job-queue).
+- `deploy/compose.hatchet.yaml` and `deploy/hatchet/create-token.sh`.
+- **Settings:** `HATCHET_CLIENT_TOKEN`, `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_TLS_STRATEGY`, `HATCHET_CLIENT_SERVER_URL`, `HATCHET_ADMIN_EMAIL`, `HATCHET_ADMIN_PASSWORD`, `HATCHET_ALLOW_SIGNUP`, `HATCHET_DB_PASSWORD`, `HATCHET_DATABASE_URL`, `HATCHET_DB_MAX_CONNECTIONS`, `KARTA_HATCHET_PORT` and `KARTA_HATCHET_GRPC_PORT`. Lines that are still in `.env` do no harm.
+
+Decisions: D-279, D-280.
+
 ## [0.18.0] - 2027-01-02
 
 Karta works on AWS, and asks much less of a server while nothing happens.
