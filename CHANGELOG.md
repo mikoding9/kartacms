@@ -13,7 +13,7 @@ Loading files: you can say which coordinate system a file uses, and one more kin
 ### Added
 
 - **Choose the coordinate system of any vector file,** by name or EPSG number, when you upload it or replace a layer's data. Until now only a CSV had this choice. It says how to read the coordinates and converts nothing. Leave it alone when the file names its system (D-281).
-- **A file that doesn't say which system it uses can be loaded after all.** That was the end for a Shapefile without `.prj` and for some GeoPackages. Now the failed job asks for the system and loads the same file again, without a second upload.
+- **A file that doesn't say which system it uses can be loaded after all.** That was the end for a Shapefile without `.prj`, for some GeoPackages, and for a file with a system that PostGIS doesn't know. Now the failed job asks for the system and loads the same file again, without a second upload.
 - **API:** `POST /api/uploads/{id}/complete` takes `sourceSrid` for every vector file but KML, and `POST /api/jobs/{id}/retry` takes it too. A job that failed for want of the system has `result.problem` `coordinate_system`.
 
 ### Changed
