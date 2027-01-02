@@ -36,10 +36,12 @@ Reason: RustFS is Apache-2.0 and reached general availability in September 2026.
 <a id="d-007"></a>
 **D-007. Hatchet is a hard dependency, with Hatchet Lite as the default. There is no orchestrator abstraction.**
 Reason: it suits a TypeScript API handing jobs to Python workers and can run on Postgres alone. An abstraction layer brought no real benefit. Temporal was rejected as too heavy a model for this kind of job.
+*Superseded by [D-279](#d-279): Workhorse, a library on Karta's own PostgreSQL, is the job queue. There is still no orchestrator abstraction.*
 
 <a id="d-008"></a>
 **D-008. kartaCMS keeps its own `jobs` table as the record of what happened; Hatchet runs the work.**
 Reason: the admin panel needs job history tied to layers, users and permissions, and Hatchet's own run history is retention-limited.
+*Partly superseded by [D-279](#d-279): Workhorse hands out the work. The `jobs` table stays the record.*
 
 <a id="d-009"></a>
 **D-009. The tile path is built into `karta-app`, not delegated to a separate tile server.**
@@ -282,6 +284,7 @@ Reason: OpenFreeMap needs no key and allows commercial use. Other candidates wer
 
 Reason: each process gets only the rights it needs. The tables belong to the user, so access to them is the user's decision.
 *Partly superseded by [D-049](#d-049) (the worker also writes `layers`, `styles` and `uploads`) and [D-050](#d-050) (`statement_timeout` is set per connection; grants go only to roles that exist).*
+*Partly superseded by [D-279](#d-279): there is no role and no database for Hatchet. Refined by [D-280](#d-280): who owns the job queue.*
 
 <a id="d-048"></a>
 **D-048. Datasets loaded from uploads go into their own schema, `karta_data`, in the same database. The name is configurable.**
@@ -406,6 +409,7 @@ Reason: file bytes never pass through `karta-app`, and the limits keep one uploa
 - Re-ingest (replacing a layer's data from a new file) is left for a later milestone. The ingest payload can already carry a target layer.
 
 Reason: the `jobs` table is the source of truth (rule 8), so it must exist before any work starts. An outbox with a sweeper is more robust, but enqueueing right after commit is enough at this scale.
+*Partly superseded by [D-279](#d-279): the job and its run are added in one transaction.*
 
 ## Decisions from the Milestone 3 plan
 
@@ -930,6 +934,7 @@ Reason: a stable API (D-110) needs predictable codes and shapes. Inconsistencies
 - Checked against Hatchet Lite: registering a workflow again with no cron removes the cron declared in code, but not a cron made through the API, and not runs already queued.
 
 Reason: `off` must mean no more runs, not "no more runs after whatever Hatchet still holds".
+*Partly superseded by [D-279](#d-279): the schedule is in Workhorse. `off` still means no more runs.*
 
 <a id="d-113"></a>
 **D-113. Fixes from the access-control review before the first public release. Refines [D-085](#d-085), [D-100](#d-100) and [D-111](#d-111).**
@@ -1000,6 +1005,7 @@ Reason: loading beside the old table keeps the layer serving until the new data 
 - **Live layer:** nothing more; tiles read the new table at once.
 
 Reason: a published layer that silently kept serving last month's file after a replace would be worse than no replace at all. Enqueueing from the worker is the smallest change that keeps the job record first (rule 8).
+*Partly superseded by [D-279](#d-279): the build is added to the queue in the transaction of the replace, not after it.*
 
 ## Decisions from the Milestone 17 plan
 
@@ -1126,6 +1132,7 @@ Reason: one place to find and fix a row, with the table and the map side by side
 - **Point-in-time recovery** (WAL archiving) is left to operators of large deployments, with a pointer to PostgreSQL's documentation; it is not scripted.
 
 Reason: these three hold all state that cannot be rebuilt. Rule 7 makes a consistent backup possible without stopping the app.
+*Partly superseded by [D-279](#d-279): the job queue is in the same database, and the backup leaves its schema out. There is no token.*
 
 <a id="d-131"></a>
 **D-131. Restore is a script that replaces the database and fills an empty storage prefix on a stopped stack; upgrades only go forward.**
@@ -1314,6 +1321,7 @@ Reason: jobs past the 50th were unreachable, and the other lists returned everyt
 Reason: most operators already have managed PostgreSQL and S3, and some want Hatchet Cloud or workers on more machines. With every address hardcoded to a bundled service and profiles that can only add services, none of that worked without editing the file.
 
 *Amended by [D-147](#d-147): the presets moved to `deploy/`, the blocks pull the published images, and the bundled PostgreSQL is `imresamu/postgis`.*
+*Partly superseded by [D-279](#d-279): there is no block and no preset for Hatchet.*
 
 ## Decisions from the enterprise UI pass
 
@@ -1446,6 +1454,7 @@ Reason: RustFS never compresses, so this only showed on the first deployment to 
 - Aborts and deletes hold a database connection while storage answers, so each replica runs two at a time.
 
 Reason: a job that waits for ever blocks the layer it replaces and keeps its export from being cleaned up, and nobody can tell it from a slow one. Restoring a backup starts a fresh Hatchet, which loses every run at once.
+*Partly superseded by [D-279](#d-279): a job is lost when the queue doesn't have its run, whatever its age, and no job is without one.*
 
 <a id="d-156"></a>
 
@@ -1772,6 +1781,7 @@ Reason: a change to the product and to its documentation can go in one pull requ
 - **When nothing runs in the background,** admins get a warning in the panel, and `karta_background_last_round_timestamp_seconds` tells Prometheus. The round itself writes the time, so it proves that Hatchet, the worker and the database work together.
 
 Reason: Hatchet is a hard dependency, and D-176 had added a second scheduler beside it. A long download in a replica that answers requests starts again whenever that replica is stopped, which an orchestrator does often. Letting the Python worker download, or call an endpoint that does, would double the guard or still send the bytes through a web replica.
+*Partly superseded by [D-279](#d-279): the worker of the role `background` runs on Workhorse. The roles and what runs where stay.*
 
 <a id="d-191"></a>
 **D-191. Hatchet runs karta-app's downloads; what only looks for work is a timer. Refines [D-185](#d-185).**
@@ -1782,6 +1792,7 @@ Reason: Hatchet is a hard dependency, and D-176 had added a second scheduler bes
 - **What gets slower:** where another replica answers the request, "Reload now" starts within 15 seconds and not at once, and so does a run that a stopping replica hands back.
 
 Reason: the two tasks made about 47,500 runs a month in every Karta, nearly all of which found nothing to do. Hatchet Cloud counts runs, and one Hatchet shared by many instances would do mostly this. A timer costs one small query, and a Hatchet that is away no longer stops the clean-up.
+*Partly superseded by [D-279](#d-279): the downloads run on Workhorse, and the status is read from its tables.*
 
 ## Decisions from the Milestone 37 plan
 
@@ -2115,6 +2126,7 @@ Reason: where anyone can sign up, anyone can put a page under the operator's add
 - **The script doesn't need a superuser,** only a role that may create roles, databases and the PostGIS extension, as managed servers give. It makes that role a member of the owner and worker logins.
 
 Reason: PostgreSQL's roles belong to the whole server, so with fixed names a second instance would have used the first one's logins. Names from the environment would have changed every migration with a grant; a server for each instance costs memory and doesn't fit a managed one.
+*Partly superseded by [D-279](#d-279): an instance's job queue is in its own database, so it needs no tenant.*
 
 <a id="d-210"></a>
 **D-210. The limits of one instance are settings, with defaults that change nothing. Extends [D-144](#d-144).**
@@ -2124,6 +2136,7 @@ Reason: PostgreSQL's roles belong to the whole server, so with fixed names a sec
 - `--connection-limit` of `db-setup.sh`: the most connections of an instance's app and worker logins, each.
 
 Reason: instances that share a machine and a server must not use up each other's memory and connections. Better defaults wait for measurements.
+*Partly superseded by [D-279](#d-279): each queue has its own number of places, and `KARTA_WORKER_SLOTS` has no effect.*
 
 ## Decisions on charts, numbers and filters on a map's page (2026-12-26)
 
@@ -2172,6 +2185,7 @@ Reason: the viewer stays small, and six kinds of chart are less code than fittin
 - After 24 hours Hatchet drops the run, and the check for lost jobs marks the job as failed.
 
 Reason: Hatchet drops a run that hasn't started after 5 minutes unless its task says otherwise. Found in the measurements for Milestone 44: with one slot, the third of three large rasters never ran, and stayed "queued". The same happens to every job sent while the worker is away for longer than that.
+*Partly superseded by [D-279](#d-279): Karta's own check ends a job that waited too long.*
 
 <a id="d-218"></a>
 **D-218. karta-app gzips vector tiles itself. Refines [D-014](#d-014) and [D-079](#d-079).**
@@ -2395,6 +2409,7 @@ Reason: comparing domains instead of asking would need a list of who owns which 
 - **The bundled Caddy sends HSTS,** for a year, on `https://` addresses only and never for `localhost`. No `includeSubDomains` and no `preload`: the other names of the domain aren't Karta's to decide on, and a preload can hardly be taken back. `KARTA_HSTS_SECONDS=0` turns it off. karta-app doesn't send it itself, because only the proxy knows about HTTPS.
 
 Reason: a check at the start reaches every operator, and a page of instructions only those who look for it. Where Karta can't know, it changes nothing and says so.
+*Partly superseded by [D-279](#d-279): Hatchet's token, sign-up and password are gone. The fair share stays.*
 
 ## Decisions on webhooks of former admins (2026-12-26)
 
@@ -2639,6 +2654,7 @@ Reason: on a slow phone, a visitor looked at an empty page for 3.4 seconds.
 - **The replica that does the background work also looks for a `karta-worker`** when it asks Hatchet about itself, once a minute, and writes down when it saw one. After five minutes without, admins see "The worker has stopped" on the Dashboard and in the bell. Before, jobs stayed "Queued" for a day, and nothing said why.
 
 Reason: a small server should not run out of memory because of work that can wait, and a job that waits should say what for.
+*Partly superseded by [D-279](#d-279): heavy jobs have a queue of their own, two at a time for each worker. The warning stays.*
 
 <a id="d-240"></a>
 **D-240. Less on a small server: smaller images, shorter logs and history, and quicker loads. Extends [D-222](#d-222) and [D-223](#d-223).**
@@ -2655,6 +2671,7 @@ Reason: a small server should not run out of memory because of work that can wai
 - **The Compose blocks are called `compose.<part>.yaml`,** and the oldest uv allowed is the one Dependabot has: it finds only files with `compose` in the name, and had proposed no updates for PostgreSQL, Caddy, RustFS, Hatchet or Python for weeks.
 
 Reason: the review measured what an installation costs at rest, and most of the waste was on the disk.
+*Partly superseded by [D-279](#d-279): what it says of Hatchet no longer applies.*
 
 <a id="d-241"></a>
 **D-241. A large layer of polygons is thinned when seen from far.**
@@ -2726,6 +2743,7 @@ Reason: people ask their own AI agent for a map, and Karta should let it make on
 - **Not covered:** the scheduled tasks. A second start of a cleanup makes a job of its own, and deleting twice does no harm.
 
 Reason: a job that a slow machine takes back could lose data that was already loaded.
+*Partly superseded by [D-279](#d-279): a run goes to another worker after about a minute. The rule stays.*
 
 <a id="d-247"></a>
 **D-247. The cleanup also purges the tile cache, and old housekeeping records go. Changes [D-076](#d-076); refines [D-081](#d-081).**
@@ -2737,6 +2755,7 @@ Reason: a job that a slow machine takes back could lose data that was already lo
 - **One function deletes the files that nothing points at,** instead of five loops. A storage error on a build's or an export's file is now counted like the others, and the run goes on.
 
 Reason: on the development stack none of 544 sweeps in a week found anything, and each left a run in Hatchet and a record that nobody reads.
+*Partly superseded by [D-279](#d-279): nothing has to remove an old schedule from Hatchet.*
 
 <a id="d-249"></a>
 **D-249. Cached tiles are kept gzipped. Refines [D-074](#d-074) and [D-218](#d-218).**
@@ -2854,6 +2873,7 @@ Reason: removing an instance by hand means typing `DROP DATABASE` and `DROP ROLE
 - **Hatchet Cloud and other Hatchet servers.** They make tenants and tokens in their own dashboard.
 
 Reason: one Hatchet Lite for each instance costs memory and a database each. Inside one tenant, instances would see and start each other's jobs.
+*Superseded by [D-279](#d-279): each instance has its job queue in its own database.*
 
 <a id="d-257"></a>
 **D-257. Sign-in cookies are bound to the exact host. Refines [D-045](#d-045).**
@@ -3106,6 +3126,7 @@ Found by running 0.17.0 against Amazon RDS (`db.t4g.micro`, PostgreSQL 18).
 - **Not chosen: Amazon's authorities in the image.** They would be one provider's, and would need updates.
 
 Reason: PostgreSQL from AWS is a common choice, and the guides said that it works.
+*Partly superseded by [D-279](#d-279): `HATCHET_DB_MAX_CONNECTIONS` is gone. What it says of `sslmode` stays.*
 
 <a id="d-273"></a>
 **D-273. A database that is slow for a moment does not fail a job that is at work.**
@@ -3153,6 +3174,7 @@ Measured with Hatchet Lite 0.126.8 and workers with limits like ours, two or thr
 - **Not chosen: looks every 2 to 10 seconds.** They saved 21 to 31% of PostgreSQL's time. Only a lost notification would be noticed sooner.
 
 Reason: a small server pays for this all day, also when there is no job.
+*Superseded by [D-279](#d-279): there is no Hatchet.*
 
 <a id="d-276"></a>
 **D-276. While job events reach the panel, it doesn't ask on a short timer, and it takes a job's progress from the events. Changes [D-145](#d-145).**
@@ -3189,3 +3211,61 @@ Reason: some 600 lines repeated by hand what the server says of itself, and noth
 - **The timer of 5 minutes stays as a safety net,** and a minute without the stream. Two others are gone: asking for schedules 2 seconds after each job, and every minute while the work stands still.
 
 Reason: these notices could come up to 5 minutes late, and a tab asked for them 36 times an hour all the same.
+
+<a id="d-279"></a>
+**D-279. Workhorse replaces Hatchet: the job queue is in Karta's own PostgreSQL. Supersedes [D-007](#d-007), [D-256](#d-256) and [D-275](#d-275), and changes what [D-061](#d-061), [D-155](#d-155), [D-185](#d-185) and others say of Hatchet.**
+
+[Workhorse](https://github.com/stablemates/workhorse) (Apache-2.0) is a library with the same queue for TypeScript and Python. Its tables and functions are in the schema `workhorse` of the `karta` database. There is no service of its own, no second database, no token and no dashboard.
+
+- **Hard dependencies are two now:** PostgreSQL with PostGIS, and an S3-compatible store. There is no second mode with Hatchet, and still no orchestrator abstraction.
+- **A job and its run are added in one transaction.** So is a cancel, and the build that follows a replace (D-118). A job that was recorded but never queued can't happen any more. `jobs` stays the record that people see (rule 8), and `jobs.run_id` names the run.
+- **How each task runs is written once,** in `packages/schemas/jobs/tasks.json`: its queue, key, limits, attempts and times. karta-app and the worker both read it. The queues are `heavy` (map tiles, images, layers made from others), `loads`, `light` and, for karta-app's own downloads, `downloads`.
+- **Limits:** a worker does two heavy jobs at once, without a setting for slots ([D-210](#d-210), [D-239](#d-239)). One build for each layer, a fair share for each person ([D-223](#d-223)) and the limit for exports are kept by the queue, over all workers. Loads and heavy jobs of several people take turns.
+- **How long a job may wait is checked by Karta** ([D-215](#d-215)), 24 or 72 hours as before. The check for lost jobs also finds every job whose run the queue doesn't have, whatever its age.
+- **A worker that died** loses its jobs to another after about a minute, not half a minute. That costs an attempt. A planned stop gives them back without one. Only the latest attempt writes to a job, as before ([D-246](#d-246)).
+- **A restart of PostgreSQL stops the queue too.** Jobs at work go on, and the processes connect again by themselves. In tests with small workers in both languages, PostgreSQL was away for 3 seconds, 30 seconds and 5 minutes, was killed, and was frozen for 25 seconds. Every job was done once.
+- **A finished error isn't tried again.** When a task has recorded why it failed, its run ends, with an argument (`-1`) of Workhorse's SQL function that is not in its public interface. We [asked for a public way](https://github.com/stablemates/workhorse/issues/1587).
+- **The clean-up's schedule** is set by the worker from `KARTA_CLEANUP_CRON`. `off` also cancels what waits or runs ([D-112](#d-112)).
+- **Instances that share a PostgreSQL server** have a queue each, in their own database ([D-209](#d-209)). Tenants and tokens are gone.
+- **A backup leaves the schema out,** and a restore makes it new, as with Hatchet before ([D-130](#d-130)).
+- **No upgrade of jobs.** What was unfinished in Hatchet is marked failed and can be retried. 0.19.0 is a breaking release for operators.
+- **The version is pinned, and is the same in both languages.** Dependabot leaves it alone: each new one is read and tried first, as `scripts/README.md` says.
+
+**Measured at rest,** with bare test workers and limits like ours, on one computer, in two separate tests. Compare the size, not the digits.
+
+| | Hatchet Lite, set as in [D-275](#d-275) | Workhorse |
+|---|---|---|
+| Transactions a second in PostgreSQL | 47 to 50 | about 1 |
+| PostgreSQL's processor time, of one core | 4.4 to 5.1% | 0.35 to 0.39% |
+| The queue's own process | 3.2 to 4.0% of a core, 66 to 95 MB | none |
+| Connections to PostgreSQL | 25 to 62 | 7 |
+| A job starts after | 16 ms | 41 to 53 ms |
+| A job behind a limit starts, once its place is free | about 0.7 s | 33 to 36 ms |
+
+**What it costs:**
+
+- **Workhorse is young:** its first release was in September 2026, and most of it is the work of one person. It is a lot of SQL in our database: 67 tables and 352 functions. One module in each language knows it, so another queue could take its place.
+- **No dashboard.** The panel shows the jobs, and `docs/operations.md` has the queries for the rest.
+- **The queue shares PostgreSQL with the maps,** and can't be moved to another server alone.
+
+**Not chosen:**
+
+- **A queue of our own on `jobs`:** the least to run, and one record instead of two. But limits over all workers, leases and the takeover from a dead worker would be ours to write and to prove. Workhorse has them.
+- **DBOS:** 10.5 to 25 transactions a second at rest in our tests, no two limits on one job, and the takeover from a dead worker is part of its paid service.
+- **Procrastinate:** Python only, so karta-app's worker would be ours to write, and it has no limit of several jobs for one key.
+- **Keeping both:** two queues to test at every release, and nearly all the code for Hatchet would stay.
+
+Reason: Hatchet does far more than Karta needs, and a small server paid for it all day: a container, a database and some 50 transactions a second while nothing happened. It was also the part that made an installation hardest, with a token to create before the first start.
+
+<a id="d-280"></a>
+**D-280. The job queue belongs to the migration role, and two of its functions run with that role's rights. Refines [D-047](#d-047) and [D-050](#d-050).**
+
+- **`karta-app` installs the queue's schema at start,** as `karta_owner`, after its own migrations and under the same lock. Rights and limits are set again at every such start, so one that was interrupted is made good by the next.
+- **No worker owns anything.** `karta_app` and `karta_worker` may read and write the rows of the schema `workhorse`, and can't change its structure.
+- **Two functions are `SECURITY DEFINER`:** `create_history_day_v1` and `retire_history_partitions_v1`. Workhorse keeps its history in a table for each day, which its workers make and drop. The two functions do only that. They have a fixed search path, and only the two roles may call them.
+- **The roles are trusted alike here.** Either could change a row of the queue, and so start or stop a job. Both could do that to `jobs` already.
+- **`karta_owner` needs the right `TEMPORARY` on the database,** because installing the queue and the first of those functions use a temporary table ([reported](https://github.com/stablemates/workhorse/issues/1586)). PostgreSQL gives it to everyone, and our `setup.sql` takes it away. A new database gets it back for this role alone. In an older one the database's owner grants it once. Karta looks before it changes anything, and its message has the command.
+- **With one address for everything** ([D-050](#d-050)) its role owns the queue too, and nothing has to be granted.
+- **Not chosen: making `karta_worker` the owner of the schema.** It would bring the right to change the structure of what both processes rely on, for two functions.
+
+Reason: rule 14 says that Karta needs no superuser and that only migrations change the structure of its own tables. The queue shouldn't be the exception.
