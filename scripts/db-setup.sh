@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Sets up kartaCMS's database on a PostgreSQL someone else runs (a provider's,
 # or your own), as the bundled one does at its first start (D-144): the roles
-# karta_owner, karta_app and karta_worker with the passwords from .env, the
-# karta database with PostGIS and the two schemas, and the hatchet role and
-# database for Hatchet Lite. It runs deploy/postgres/setup.sql, which changes
-# nothing that exists, so running it again is safe.
+# karta_owner, karta_app and karta_worker with the passwords from .env, and
+# the karta database with PostGIS and the two schemas. It runs
+# deploy/postgres/setup.sql, which changes nothing that exists, so running it
+# again is safe.
 #
 # Usage: KARTA_DB_ADMIN_URL=postgresql://admin:...@host:5432/postgres?sslmode=require \
-#          scripts/db-setup.sh [--no-hatchet]
+#          scripts/db-setup.sh
 #          scripts/db-setup.sh --instance NAME [--connection-limit N]
 #          scripts/db-setup.sh --remove-instance NAME [--confirm NAME]
 #
@@ -18,14 +18,11 @@
 #                       In the password, write @ : / ? # % and a space percent-encoded
 #                       (%40 %3A %2F %3F %23 %25 %20). A string of keywords
 #                       (host=... user=...) is taken too, when it has no password.
-#   --no-hatchet        no hatchet role and database (Hatchet keeps its data
-#                       elsewhere, e.g. Hatchet Cloud).
 #   --instance NAME     one of several instances of kartaCMS on this server (D-209):
 #                       the database NAME and the logins NAME_owner, NAME_app and
 #                       NAME_worker, which reach no other instance. Run it once per
 #                       instance, each with its own .env. Not on a server that has a
 #                       single install. Every login on the server can see the name.
-#                       Hatchet is not set up: give each instance its own tenant.
 #   --connection-limit N  with --instance: at most N connections for NAME_app and for
 #                       NAME_worker each. Run it again with another N to change it.
 #   --remove-instance NAME  drop the database NAME and its three logins, as --instance
@@ -35,13 +32,13 @@
 #                       pass --confirm NAME. It needs no .env, and runs as the role that
 #                       made the instance or as a superuser. The groups karta_app and
 #                       karta_worker stay, as do the instance's files in object storage,
-#                       its Hatchet tenant, its backups and its .env.
+#                       its backups and its .env.
 #
 # psql runs in the official postgres image. A server on this machine is
 # host.docker.internal, not localhost.
 #
 # Then point .env at it: KARTA_DATABASE_URL, KARTA_MIGRATION_DATABASE_URL and
-# KARTA_WORKER_DATABASE_URL (and HATCHET_DATABASE_URL), as .env.example shows.
+# KARTA_WORKER_DATABASE_URL, as .env.example shows.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -56,12 +53,10 @@ instance_name() {
   [[ "$2" =~ ^[a-z][a-z0-9_]{0,55}$ ]] ||
     die "$1 needs a name of lower-case letters, digits and _, starting with a letter, at most 56 characters"
   case "$2" in
-    karta | hatchet | postgres | template* | pg_*) die "$1 can't be called $2" ;;
+    karta | postgres | template* | pg_*) die "$1 can't be called $2" ;;
   esac
 }
 
-hatchet=true
-no_hatchet=false
 instance=""
 connection_limit=""
 remove=""
@@ -70,13 +65,13 @@ confirm_given=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-hatchet)
-      hatchet=false
-      no_hatchet=true
+      # Until 0.18 it left out Hatchet's role and database. People's own scripts may still
+      # pass it: the version after 0.19 can drop it.
+      echo "--no-hatchet does nothing any more: Karta doesn't use Hatchet since 0.19." >&2
       ;;
     --instance)
       instance="${2:-}"
       instance_name --instance "$instance"
-      hatchet=false
       shift
       ;;
     --remove-instance)
@@ -106,8 +101,8 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -z "$connection_limit" || -n "$instance" ]] || die "--connection-limit goes with --instance"
 if [[ -n "$remove" ]]; then
-  [[ -z "$instance" && -z "$connection_limit" && "$no_hatchet" == false ]] ||
-    die "--remove-instance goes alone: not with --instance, --connection-limit or --no-hatchet"
+  [[ -z "$instance" && -z "$connection_limit" ]] ||
+    die "--remove-instance goes alone: not with --instance or --connection-limit"
 else
   [[ "$confirm_given" == false ]] || die "--confirm goes with --remove-instance"
 fi
@@ -315,7 +310,7 @@ EOF
   else
     echo "The instance $remove is removed: the logins $logins. Its database was already gone."
   fi
-  echo "Not removed: its files in object storage, its Hatchet tenant, its backups and its .env."
+  echo "Not removed: its files in object storage, its backups and its .env."
   exit 0
 fi
 
@@ -327,8 +322,6 @@ set +a
 for name in KARTA_OWNER_DB_PASSWORD KARTA_APP_DB_PASSWORD KARTA_WORKER_DB_PASSWORD; do
   [[ -n "${!name:-}" ]] || die "$name is not set in .env"
 done
-[[ "$hatchet" == false || -n "${HATCHET_DB_PASSWORD:-}" ]] ||
-  die "HATCHET_DB_PASSWORD is not set in .env (or pass --no-hatchet)"
 data_schema="${KARTA_DATA_SCHEMA:-karta_data}"
 [[ "$data_schema" =~ ^[a-z_][a-z0-9_]*$ ]] || die "KARTA_DATA_SCHEMA must be a plain lower-case name"
 
@@ -345,7 +338,6 @@ quote() {
   echo "\\set app_pw $(quote "$KARTA_APP_DB_PASSWORD")"
   echo "\\set worker_pw $(quote "$KARTA_WORKER_DB_PASSWORD")"
   echo "\\set data_schema $data_schema"
-  if [[ "$hatchet" == true ]]; then echo "\\set hatchet_pw $(quote "$HATCHET_DB_PASSWORD")"; fi
   if [[ -n "$instance" ]]; then echo "\\set instance $instance"; fi
   if [[ -n "$connection_limit" ]]; then echo "\\set connection_limit $connection_limit"; fi
   cat deploy/postgres/setup.sql
@@ -360,5 +352,5 @@ The instance $instance is set up. Its three addresses in .env, with this server'
 each postgresql://<role>:<password>@<host>:<port>/$instance
 EOF
 else
-  echo "kartaCMS's roles, databases and schemas are set up."
+  echo "kartaCMS's roles, database and schemas are set up."
 fi

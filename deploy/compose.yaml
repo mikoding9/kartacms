@@ -1,6 +1,6 @@
 # kartaCMS on one machine ("singlepack", D-144): PostgreSQL + PostGIS, RustFS,
-# Hatchet Lite, karta-app, karta-worker, and Caddy, which alone publishes
-# ports beyond 127.0.0.1 (80 and 443) and serves both public URLs.
+# karta-app, karta-worker, and Caddy, which alone publishes ports beyond
+# 127.0.0.1 (80 and 443) and serves both public URLs.
 #
 # The parts are blocks in deploy/compose/; the other deploy/compose.*.yaml
 # files are presets for other shapes (development, Karta against managed
@@ -16,8 +16,6 @@ include:
     project_directory: ..
   - path: compose/compose.storage.yaml
     project_directory: ..
-  - path: compose/compose.hatchet.yaml
-    project_directory: ..
   - path: compose/compose.worker.yaml
     project_directory: ..
   - path: compose/compose.app.yaml
@@ -27,26 +25,18 @@ include:
 
 # Start-up order inside this preset.
 services:
-  hatchet-lite:
-    depends_on:
-      postgres:
-        condition: service_healthy
   karta-worker:
     depends_on:
       postgres:
         condition: service_healthy
       rustfs-init:
         condition: service_completed_successfully
-      hatchet-lite:
-        condition: service_started
   karta-app:
     depends_on:
       postgres:
         condition: service_healthy
       rustfs-init:
         condition: service_completed_successfully
-      hatchet-lite:
-        condition: service_started
   caddy:
     depends_on:
       karta-app:

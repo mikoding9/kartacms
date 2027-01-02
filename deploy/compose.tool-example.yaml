@@ -7,7 +7,7 @@
 #
 # A tool opens files from strangers with large libraries, and its code isn't Karta's. So it
 # gets no secret, it runs with the fewest rights, and it is alone with the worker in a network
-# without a way out: no internet, no PostgreSQL, storage or Hatchet. It fetches the files of a
+# without a way out: no internet, no PostgreSQL and no storage. It fetches the files of a
 # run from the worker, at a port that is open for that run only.
 
 services:

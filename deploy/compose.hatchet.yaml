@@ -1,8 +1,8 @@
-# Hatchet Lite alone (D-144). Its data goes to HATCHET_DATABASE_URL, or to the
-# bundled PostgreSQL when combined with compose.utils.yaml.
+# Nothing. This preset was Hatchet Lite, which ran Karta's jobs until 0.18. Since 0.19 the
+# queue is in Karta's own PostgreSQL (D-279), and no container goes with it.
+# The file is here for 0.19 only, so that a COMPOSE_FILE that names it still works. Take
+# deploy/compose.hatchet.yaml out of COMPOSE_FILE in .env: the next version leaves it out.
 
 name: kartacms
 
-include:
-  - path: compose/compose.hatchet.yaml
-    project_directory: ..
+services: {}

@@ -1,7 +1,7 @@
 # Block: karta-app for background work only (D-185): the schedules' downloads,
-# webhook messages and clean-up, as a Hatchet worker. It is the app block with
-# another role, so the two cannot drift. It answers only health and metrics,
-# publishes no port, and leaves migrations to karta-app: upgrade that first.
+# webhook messages and clean-up. It is the app block with another role, so the
+# two cannot drift. It answers only health and metrics, publishes no port, and
+# leaves migrations to karta-app: upgrade that first.
 # Run more of them with `docker compose up -d --scale karta-background=N`,
 # here or on other machines.
 # Paths start from the repository root: presets in deploy/ include it with

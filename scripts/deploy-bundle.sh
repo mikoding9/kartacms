@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the deploy bundle a release attaches (D-147): what running kartaCMS
 # from the published images needs, without the repository. The Compose
-# presets and blocks (not the development ones), the Caddy, PostgreSQL, RustFS
-# and Hatchet files they mount, the operations scripts, and .env.example set to
+# presets and blocks (not the development ones), the Caddy, PostgreSQL and
+# RustFS files they mount, the operations scripts, and .env.example set to
 # deploy/compose.yaml and this version's images.
 #
 # Usage: scripts/deploy-bundle.sh VERSION [OUT_DIR]
@@ -25,10 +25,10 @@ files=(
   deploy/compose.hatchet.yaml deploy/compose.storage.yaml
   deploy/compose.worker.yaml deploy/compose.app.yaml deploy/compose.background.yaml
   deploy/compose.tool-example.yaml
-  deploy/compose/compose.postgres.yaml deploy/compose/compose.storage.yaml deploy/compose/compose.hatchet.yaml
+  deploy/compose/compose.postgres.yaml deploy/compose/compose.storage.yaml
   deploy/compose/compose.worker.yaml deploy/compose/compose.app.yaml deploy/compose/compose.background.yaml
   deploy/compose/compose.caddy.yaml
-  deploy/caddy deploy/postgres deploy/rustfs deploy/storage deploy/hatchet
+  deploy/caddy deploy/postgres deploy/rustfs deploy/storage
   scripts/backup.sh scripts/restore.sh scripts/backup-lib.sh
   scripts/fill-secrets.sh scripts/db-setup.sh scripts/storage-setup.sh
 )
@@ -68,18 +68,13 @@ source. Run every command from this directory.
    Set \`KARTA_PUBLIC_APP_URL\`, \`KARTA_PUBLIC_STORAGE_URL\` and
    \`KARTA_STORAGE_CORS_ORIGINS\` (an \`https://\` address gets a certificate
    from Caddy). The \`*.localhost\` values work as they are, on this machine.
-2. \`docker compose pull\`, then \`docker compose up -d hatchet-lite\`.
-3. \`deploy/hatchet/create-token.sh\`, once: Karta needs this token to start. It
-   waits until Hatchet is ready.
-4. \`docker compose up -d\` starts the rest.
-
-With Hatchet elsewhere, leave out \`hatchet-lite\` and step 3, and set
-\`HATCHET_CLIENT_TOKEN\` to a token from its dashboard.
+2. \`docker compose pull\`, then \`docker compose up -d\`.
 
 \`COMPOSE_FILE\` in \`.env\` chooses the shape: \`deploy/compose.yaml\` runs
 everything on one machine; the other presets in \`deploy/\` run Karta against
-a provider's PostgreSQL, S3 or Hatchet. To upgrade, unpack the next bundle's
-files over these, keep \`.env\`, set \`KARTA_VERSION\`, then pull and start.
+a provider's PostgreSQL or S3. To upgrade, read the changelog first. Then unpack
+the next bundle's files over these, keep \`.env\`, set \`KARTA_VERSION\`, pull,
+and start with \`docker compose up -d --remove-orphans\`.
 
 Deployment guide:
 https://github.com/mikoding9/kartacms/blob/v$version/docs/architecture/05-deployment.md

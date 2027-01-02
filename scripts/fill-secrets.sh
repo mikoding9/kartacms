@@ -7,15 +7,15 @@
 #        scripts/fill-secrets.sh --check    change nothing; exit 1 if KARTA_PUBLIC_APP_URL
 #                                           is not on this machine and an example is left
 #
-# An installation that has data keeps its passwords: PostgreSQL, storage and Hatchet have
+# An installation that has data keeps its passwords: PostgreSQL and storage have
 # them too, and a new one in .env alone would lock Karta out. The script takes it for one
-# when HATCHET_CLIENT_TOKEN is set, or when Docker has a data volume of this Compose
-# project (postgres-data, rustfs-data or hatchet-config). It then changes nothing and
-# names what to change by hand: docs/operations.md, "Replace a secret".
+# when Docker has a data volume of this Compose project (postgres-data or rustfs-data), or
+# when HATCHET_CLIENT_TOKEN is set, which 0.18 and earlier needed. It then changes nothing
+# and names what to change by hand: docs/operations.md, "Replace a secret".
 #
 # It also leaves alone, and names, what belongs to a service that runs elsewhere: the
-# database passwords when KARTA_DATABASE_URL or HATCHET_DATABASE_URL is set, and the
-# storage keys when KARTA_STORAGE_ENDPOINT is.
+# database passwords when KARTA_DATABASE_URL is set, and the storage keys when
+# KARTA_STORAGE_ENDPOINT is.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -50,11 +50,9 @@ example_in() {
 }
 
 database_elsewhere="$(setting KARTA_DATABASE_URL)"
-hatchet_database_elsewhere="$(setting HATCHET_DATABASE_URL)"
 storage_elsewhere="$(setting KARTA_STORAGE_ENDPOINT)"
 elsewhere() {
   case "$1" in
-    HATCHET_DB_PASSWORD) [[ -n "$hatchet_database_elsewhere" ]] ;;
     KARTA_*_DB_PASSWORD) [[ -n "$database_elsewhere" ]] ;;
     KARTA_*STORAGE_*SECRET_KEY) [[ -n "$storage_elsewhere" ]] ;;
     *) false ;;
@@ -96,6 +94,8 @@ fi
 
 # --- Is there data already? ------------------------------------------------------------
 installed=""
+# On a machine whose services all run elsewhere, the token of 0.18 is the only sign. This
+# check can go with the version after 0.19.
 if [[ -n "$(setting HATCHET_CLIENT_TOKEN)" ]]; then
   installed="HATCHET_CLIENT_TOKEN is set"
 else
@@ -104,7 +104,7 @@ else
   project="$(docker compose config 2>/dev/null | sed -n 's/^name: //p')" || project=""
   [[ -n "$project" ]] || die "docker compose can't read this setup (try: docker compose config --quiet). Nothing was changed"
   volumes="$(docker volume ls -q)" || die "Docker does not answer, so this can't see whether there is data. Nothing was changed"
-  for volume in postgres-data rustfs-data hatchet-config; do
+  for volume in postgres-data rustfs-data; do
     if grep -qxF "${project}_$volume" <<<"$volumes"; then installed="Docker has the volume ${project}_$volume"; fi
   done
 fi
@@ -130,8 +130,6 @@ random() {
   fi
   value="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
   [[ ${#value} -eq 48 ]] || die "no random numbers from /dev/urandom. Nothing was changed"
-  # Hatchet wants upper case, lower case and a digit.
-  if [[ "$1" == HATCHET_ADMIN_PASSWORD ]]; then value+="Aa1"; fi
   printf '%s' "$value"
 }
 
