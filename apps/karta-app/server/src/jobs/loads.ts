@@ -1,7 +1,7 @@
 /**
  * A fair share of the worker for everyone who loads files (D-223). The worker runs a
- * few loads of one person at once (`karta_worker/loads.py`), and the rest wait in
- * Hatchet; here a person has a limit on how many can wait and run.
+ * few loads of one person at once (the budgets in packages/schemas/jobs/tasks.json), and
+ * the rest wait in the queue; here a person has a limit on how many can wait and run.
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
 import * as schema from "../db/schema.js";
@@ -10,9 +10,6 @@ import type { DbOrTx, JobRow } from "./service.js";
 
 /** `KARTA_USER_UNFINISHED_LOADS`. */
 export const DEFAULT_UNFINISHED_LOADS = 100;
-
-/** Beside the input of a load's run: whose share it takes. The worker's key reads it. */
-export const PERSON_KEY = "person";
 
 const LOAD_TYPES: readonly string[] = ["vector_ingest", "raster_build", "recipe_run"];
 export const isLoad = (type: string): boolean => LOAD_TYPES.includes(type);
@@ -71,7 +68,7 @@ export async function refuseMoreLoads(
   }
 }
 
-/** Whose share of the worker a load takes: who started it, or who set the schedule. */
+/** Whose share of the worker a job takes: who started it, or who set the schedule. */
 export async function personOf(
   db: DbOrTx,
   job: Pick<JobRow, "type" | "createdBy" | "uploadId" | "payload">,

@@ -239,7 +239,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
   describe("estimate and create", () => {
     beforeEach(async () => {
       await sqlAs("update karta.jobs set status = 'cancelled' where type = 'export'");
-      queue.enqueued.length = 0;
+      queue.added.length = 0;
     });
 
     it("estimates under the read rule and the filters, and counts exactly", async () => {
@@ -330,7 +330,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       expect(await error(await create({ format: "gpkg", area: { bbox: [13, 53, 14, 52] } }))).toBe(
         "400 invalid_filter",
       );
-      expect(queue.enqueued).toHaveLength(0);
+      expect(queue.added).toHaveLength(0);
     });
 
     it("refuses constants PostgreSQL would refuse or a rule would round (D-163)", async () => {
@@ -359,7 +359,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
           });
         }
       }
-      expect(queue.enqueued).toHaveLength(0);
+      expect(queue.added).toHaveLength(0);
       const exact = await post(
         "exports/estimate?exact=true",
         '{"attr":"pop","op":"lt","value":10000000000000000}',
@@ -403,8 +403,8 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         requestedBy: { id: users.vic?.id, name: "Vic" },
       });
       expect(created.filtersText).toContain("region");
-      expect(queue.enqueued).toHaveLength(1);
-      const [enqueued] = queue.enqueued;
+      expect(queue.added).toHaveLength(1);
+      const [enqueued] = queue.added;
       expect(enqueued?.task).toBe("export");
       expect(enqueued?.input).toEqual({
         job_id: created.jobId,
@@ -432,7 +432,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         await api("POST", `/layers/${ids.places}/exports`, { format: "gpkg", crs: "epsg:3857" }),
       );
       expect(gpkg.export).toMatchObject({ crs: "EPSG:3857", filters: null, attributes: null });
-      expect(queue.enqueued[1]?.input.rules).toEqual([]);
+      expect(queue.added[1]?.input.rules).toEqual([]);
     });
 
     it("allows three unfinished exports per user", async () => {

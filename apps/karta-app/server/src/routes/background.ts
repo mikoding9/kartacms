@@ -27,7 +27,7 @@ export const backgroundDocs: RouteDoc[] = [
     tag: "Service",
     summary: "Get the state of the background work",
     description:
-      "Whether the background work runs (D-185): schedules, webhooks and clean-up, on a replica that Hatchet has as a worker. When it stands still, schedules don't start, and webhooks and clean-up may stand still too: check the replicas with the `background` role, and Hatchet.",
+      "Whether the background work runs (D-185): schedules, webhooks and clean-up, on a replica that the job queue has as a worker. When it stands still, schedules don't start, and webhooks and clean-up may stand still too: check the replicas with the `background` role.",
     auth: "admin",
     stability: "stable",
     responses: {
@@ -44,7 +44,7 @@ export const backgroundDocs: RouteDoc[] = [
           }),
           workerSeenAt: Timestamp.nullable().meta({
             description:
-              "When Hatchet last had a `karta-worker` that takes jobs, looked at each minute; null before the first time.",
+              "When the job queue last had a `karta-worker` that takes jobs, looked at each minute; null before the first time.",
           }),
           workerStalled: z.boolean().meta({
             description:

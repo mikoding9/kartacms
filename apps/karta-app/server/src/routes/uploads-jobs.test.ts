@@ -52,7 +52,7 @@ const JOB: JobRow = {
   result: null,
   error: "boom",
   attempts: 1,
-  hatchetRunId: "run-secret",
+  runId: "run-secret",
   createdBy: ADMIN.id,
   startedAt: null,
   finishedAt: null,
@@ -131,7 +131,6 @@ function make(
   const jobs: JobService = {
     record: record("record", JOB),
     refuseMoreLoads: record("refuseMoreLoads", undefined),
-    enqueue: record("enqueue", JOB),
     start: record("start", JOB),
     list: record("listJobs", { jobs: [{ ...JOB, subject: null }], total: 1 }),
     get: record("getJob", JOB),
@@ -372,7 +371,7 @@ describe("upload routes", () => {
     const body = await json(empty);
     expect(body.upload.status).toBe("uploaded");
     expect(body.job).not.toHaveProperty("payload");
-    expect(body.job).not.toHaveProperty("hatchetRunId");
+    expect(body.job).not.toHaveProperty("runId");
     const parts = [{ partNumber: 1, etag: '"abc"' }];
     await req(app, "POST", `/api/uploads/${UPLOAD.id}/complete`, { body: { parts } });
     // A zip completed as a raster (D-106).

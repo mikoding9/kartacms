@@ -5,7 +5,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { refuseImporting, refuseLosing } from "../attachments/data.js";
 import { APP_NAME } from "../brand.js";
-import type { Db } from "../db/client.js";
+import type { Db, Tx } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError, notAChoice } from "../errors.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
@@ -136,7 +136,7 @@ export async function checkReplace(
  * D-105), or swaps the replaced layer's build (D-116).
  */
 export function recordLoad(
-  tx: DbOrTx,
+  tx: Tx,
   jobs: Pick<JobService, "record">,
   upload: UploadRow,
   load: {

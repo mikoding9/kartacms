@@ -1,32 +1,37 @@
-/** What the queue knows of a run: queued or running, over, cancelled, or never heard of it. */
+import type { Tx } from "../db/client.js";
+import type { TaskName } from "./tasks.js";
+
+/** What the queue knows of a run: waiting or running, over, cancelled, or never heard of it. */
 export type RunState = "active" | "ended" | "cancelled" | "unknown";
 
+export interface NewRun {
+  task: TaskName;
+  /** The job's payload exactly as its JSON Schema defines it (rule 9): ids, never a secret. */
+  input: Record<string, unknown>;
+  /** Whose share of the workers it takes, and whose turn; null for nobody's. */
+  person: string | null;
+  /** For a download: what its server is known by. Without one it waits for no other. */
+  host?: string | null;
+}
+
 /**
- * Where jobs run (Hatchet, D-061), behind an interface so tests use a fake and
- * the `tiles` role starts without it. Only ./hatchet.ts implements it for real.
+ * Hands out the runs (Workhorse, in our own database), behind an interface so that tests
+ * use a fake and the `tiles` role starts without it. Only ./workhorse.ts implements it for
+ * real. `karta.jobs` stays the record of every job (rule 8).
  */
 export interface JobQueue {
   /**
-   * Starts a run of the task without waiting for it; resolves to the run id.
-   * The metadata goes beside the input: anyone who may see the queue sees both.
+   * Adds a run in the caller's transaction and resolves to its id: a worker sees it after
+   * the commit, and after a rollback there is none.
    */
-  enqueue(
-    task: string,
-    input: Record<string, unknown>,
-    metadata?: Record<string, string>,
-  ): Promise<string>;
-  /** Asks the queue to cancel a run. Best effort: the job row is the source of truth. */
-  cancel(runId: string): Promise<void>;
-  /**
-   * Where a run stands (D-155). `unknown` only when the queue answered that
-   * there is no such run; when it cannot be asked, this rejects.
-   */
+  add(tx: Tx, run: NewRun): Promise<string>;
+  /** Takes back a run that waits, and tells the worker of one that runs, after the commit. */
+  cancel(tx: Tx, runId: string): Promise<void>;
+  /** Where a run stands (D-155). */
   runState(runId: string): Promise<RunState>;
 }
 
+const none = () => Promise.reject(new Error("this replica has no job queue (role tiles)"));
+
 /** A queue for processes that start no jobs (the `tiles` role). Every call fails. */
-export const noJobQueue: JobQueue = {
-  enqueue: () => Promise.reject(new Error("this replica has no job queue (role tiles)")),
-  cancel: () => Promise.resolve(),
-  runState: () => Promise.reject(new Error("this replica has no job queue (role tiles)")),
-};
+export const noJobQueue: JobQueue = { add: none, cancel: none, runState: none };

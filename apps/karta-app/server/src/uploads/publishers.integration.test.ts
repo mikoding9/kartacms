@@ -192,7 +192,7 @@ describe.skipIf(!adminUrl)("publishers' uploads and jobs (integration, D-169)", 
       ]);
       await role(pat, "editor");
       expect(await failure(complete(id, pat))).toBe("403 ability_required");
-      expect(queue.enqueued).toEqual([]);
+      expect(queue.added).toEqual([]);
       // Giving it up is always theirs to do.
       expect((await uploads.abort(id, pat)).status).toBe("aborted");
     });
@@ -206,7 +206,7 @@ describe.skipIf(!adminUrl)("publishers' uploads and jobs (integration, D-169)", 
       };
       expect(await failure(complete(id, pat))).toBe("403 not_in_team");
       expect((await uploads.get(id, boss)).upload.status).toBe("pending");
-      expect(queue.enqueued).toEqual([]);
+      expect(queue.added).toEqual([]);
     });
 
     it("lets only who started it finish it, or an admin; the team may give it up", async () => {
@@ -264,7 +264,7 @@ describe.skipIf(!adminUrl)("publishers' uploads and jobs (integration, D-169)", 
         return head(key);
       };
       expect(await failure(complete(id, pat, mine))).toBe("403 manage_required");
-      expect(queue.enqueued).toEqual([]);
+      expect(queue.added).toEqual([]);
     });
 
     it("tells the worker to keep row rules, unless an admin replaces", async () => {
@@ -449,7 +449,7 @@ describe.skipIf(!adminUrl)("publishers' uploads and jobs (integration, D-169)", 
       await leave(pat, town);
       expect(await failure(jobs.retry(replace, pat))).toBe("404 layer_not_found");
       expect(await failure(jobs.retry(fresh.job.id, pat))).toBe("403 not_in_team");
-      expect(queue.enqueued).toHaveLength(1);
+      expect(queue.added).toHaveLength(1);
       expect((await jobs.retry(fresh.job.id, boss)).status).toBe("queued");
     });
 

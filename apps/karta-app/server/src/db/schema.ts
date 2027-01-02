@@ -1017,8 +1017,8 @@ export const sendAddresses = karta.table(
 );
 
 /**
- * The source of truth for every job (rule 8). Inserted before the job is
- * enqueued on Hatchet (D-061); the worker writes status, progress and result.
+ * The source of truth for every job (rule 8). Inserted in the transaction that adds
+ * its run to the queue; the worker writes status, progress and result.
  */
 export const jobs = karta.table(
   "jobs",
@@ -1039,7 +1039,8 @@ export const jobs = karta.table(
     // A short message for people; never a stack trace or a secret.
     error: text("error"),
     attempts: integer("attempts").notNull().default(0),
-    hatchetRunId: text("hatchet_run_id"),
+    // The run in the queue (Workhorse's task id), which has the job now.
+    runId: text("run_id"),
     createdBy: uuid("created_by").references((): AnyPgColumn => users.id, {
       onDelete: "set null",
     }),
@@ -1420,17 +1421,15 @@ export const layerSchedules = karta.table(
     nextRunAt: timestamp("next_run_at", { withTimezone: true }),
     // A run is wanted now: someone asked, or one was given back. No round has taken it yet.
     runRequestedAt: timestamp("run_requested_at", { withTimezone: true }),
-    // The run under way; null when there is none. Whoever holds it writes to
+    // The run under way, by its id in the queue; null when there is none. Whoever holds it writes to
     // this row only while it is still theirs.
     runId: uuid("run_id"),
     // The execution that has the run: the last one that claimed it (D-185). Null
     // until one has.
     runToken: uuid("run_token"),
-    // Which attempt of Hatchet's that is, from 0: an earlier one that wakes late
+    // Which attempt of the run that is, from 0: an earlier one that wakes late
     // doesn't take the run back.
     runAttempt: integer("run_attempt"),
-    // The run in Hatchet; null until it is stored, or when a crash came between.
-    hatchetRunId: text("hatchet_run_id"),
     // The run under way, or the one wanted, was asked for by a person.
     runByHand: boolean("run_by_hand").notNull().default(false),
     // When the replica that fetches last said so. An old one is a run that died.
@@ -1579,7 +1578,7 @@ export const backgroundStatus = karta.table(
   {
     id: smallint("id").primaryKey().default(1),
     lastRoundAt: timestamp("last_round_at", { withTimezone: true }),
-    // When Hatchet last had a karta-worker that takes jobs (D-239).
+    // When the queue last had a karta-worker that takes jobs (D-239).
     workerSeenAt: timestamp("worker_seen_at", { withTimezone: true }),
     // When a replica began the work, for the first time since the last round:
     // one that starts again and again doesn't move it.

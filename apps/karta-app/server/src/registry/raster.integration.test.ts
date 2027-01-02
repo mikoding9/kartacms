@@ -119,7 +119,7 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
   });
 
   beforeEach(() => {
-    queue.enqueued.length = 0;
+    queue.added.length = 0;
     storage.presigned.length = 0;
   });
 
@@ -206,7 +206,7 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
       const completed = await json(res);
       expectDocumented("completeUpload", 200, completed);
       expect(completed.job).toMatchObject({ type: "raster_build", uploadId: tif });
-      expect(queue.enqueued.at(-1)).toMatchObject({
+      expect(queue.added.at(-1)).toMatchObject({
         task: "raster_build",
         input: { upload_id: tif },
       });
@@ -334,7 +334,7 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
         layer_id: demId,
         settings: { kind: "data", elevation: false, nodata: -9999 },
       });
-      expect(queue.enqueued.at(-1)?.task).toBe("raster_build");
+      expect(queue.added.at(-1)?.task).toBe("raster_build");
       expect(
         await error(
           await api("POST", `/layers/${demId}/reprocess`, { settings: { kind: "data" } }),

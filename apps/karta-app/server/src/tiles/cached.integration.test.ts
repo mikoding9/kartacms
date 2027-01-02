@@ -664,7 +664,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
     it("sets the mode and the maximum age without bumping the revision, and purges on leaving cached", async () => {
       const req = api();
       const rev = await revision("other");
-      queue.enqueued.length = 0;
+      queue.added.length = 0;
 
       // A maximum age set while live is kept for later.
       let res = await req("PATCH", `/layers/${id("other")}`, { cacheMaxAgeSeconds: 600 });
@@ -690,7 +690,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
         created_by: adminId,
         payload: { job_id: purge?.id, layer_id: id("other"), scope: "stale" },
       });
-      expect(queue.enqueued).toEqual([
+      expect(queue.added).toMatchObject([
         { task: "tile_cache_purge", input: purge?.payload, runId: expect.any(String) },
       ]);
       await runPurges("other");
@@ -708,7 +708,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
 
     it("purges a cached layer after a zoom change or a refresh, once while one is queued", async () => {
       const req = api();
-      queue.enqueued.length = 0;
+      queue.added.length = 0;
       const before = (await purges("other")).length;
       const rev = await revision("other");
       await req("PATCH", `/layers/${id("other")}`, { maxZoom: 18 });
@@ -717,7 +717,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       await req("PATCH", `/layers/${id("other")}`, { minZoom: 1 });
       expect(await revision("other")).toBe(rev + 3);
       expect(await purges("other")).toHaveLength(before + 1);
-      expect(queue.enqueued).toHaveLength(1);
+      expect(queue.added).toHaveLength(1);
 
       // Once that one has run, the next change records a new one.
       await runPurges("other");

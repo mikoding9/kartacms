@@ -121,7 +121,9 @@ describe.skipIf(!adminUrl)("changes that lose a deadlock (integration)", () => {
 
     await losingOnce("POST", `/layers/${id}/exports`, { format: "gpkg" });
     expect(await sql("select count(*)::int as n from karta.exports")).toEqual([{ n: 1 }]);
-    expect(api.queue.enqueued.map((q) => q.task)).toEqual(["export"]);
+    expect(await sql("select count(*)::int as n from karta.jobs where type = 'export'")).toEqual([
+      { n: 1 },
+    ]);
   });
 
   it("changes sprite sets and their icons once", async () => {

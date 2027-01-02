@@ -3,6 +3,8 @@ import pg from "pg";
 import * as schema from "./schema.js";
 
 export type Db = NodePgDatabase<typeof schema> & { $client: pg.Pool };
+/** A transaction, where what must happen together is asked for together. */
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
  * Runtime connection pool. `statement_timeout` is set on every connection from

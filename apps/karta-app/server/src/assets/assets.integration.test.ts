@@ -12,7 +12,7 @@ import { ApiError } from "../errors.js";
 import { createJobService } from "../jobs/service.js";
 import { createStorage } from "../storage/storage.js";
 import type { Storage } from "../storage/types.js";
-import { type FakeQueue, fakeQueue, fakeStorage } from "../testing/fakes.js";
+import { type FakeQueue, fakeQueue, fakeStorage, runOf } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createFontService, type FontService } from "./fonts.js";
@@ -149,7 +149,7 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
 
     await sprites.remove(parks.id);
     expect(await failure(sprites.remove(parks.id))).toBe("404 sprite_set_not_found");
-    expect(queue.enqueued).toEqual([]); // sets alone start no builds
+    expect(queue.added).toEqual([]); // sets alone start no builds
   });
 
   it("checks, stores and names icons, and starts one sprite_build per change", async () => {
@@ -166,11 +166,11 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
     expectDocumented("addSpriteIcons", 201, added);
     expect(added.icons.map((i) => i.name)).toEqual(["park-bench", "tree"]);
     expect(added.job).toMatchObject({ type: "sprite_build", status: "queued" });
-    expect(queue.enqueued).toEqual([
+    expect(queue.added).toMatchObject([
       {
         task: "sprite_build",
         input: { job_id: added.job.id, sprite_set_id: set.id },
-        runId: "run-1",
+        runId: runOf(1),
       },
     ]);
     // Kept as uploaded, under sprites/<set>/icons/<icon>.svg.
@@ -202,14 +202,14 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
     expect(named.icons[0]?.name).toBe("bin_2");
 
     // Turning recolouring off rebuilds the set; saying the same again does not (D-149).
-    const queued = queue.enqueued.length;
+    const queued = queue.added.length;
     const plain = await sprites.update(set.id, { sdf: false }, null);
     expect(plain).toMatchObject({ sdf: false, job: { type: "sprite_build", status: "queued" } });
     await sprites.update(set.id, { name: "Icons", sdf: false }, null);
-    expect(queue.enqueued.length).toBe(queued + 1);
+    expect(queue.added.length).toBe(queued + 1);
 
     // Refusals store nothing and start nothing.
-    const before = queue.enqueued.length;
+    const before = queue.added.length;
     expect(
       await failure(
         sprites.addIcons(set.id, [{ filename: "tree.svg", bytes: svg() }], undefined, null),
@@ -271,7 +271,7 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
         sprites.addIcons(set.id, [{ filename: "a.svg", bytes: svg() }], "Bad Name", null),
       ),
     ).toBe("400 invalid_body");
-    expect(queue.enqueued.length).toBe(before);
+    expect(queue.added.length).toBe(before);
 
     const tree = added.icons[1]?.id ?? "";
     const renamed = await sprites.renameIcon(set.id, tree, "oak", null);
@@ -315,8 +315,8 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
     await sprites.renameIcon(capitals, iconId, "oak", null);
     await sprites.update(capitals, { sdf: false }, null);
     await sprites.removeIcon(capitals, iconId, null);
-    expect(queue.enqueued).toHaveLength(4);
-    expect(queue.enqueued.map((e) => e.input.sprite_set_id)).toEqual(Array(4).fill(set.id));
+    expect(queue.added).toHaveLength(4);
+    expect(queue.added.map((e) => e.input.sprite_set_id)).toEqual(Array(4).fill(set.id));
     await sprites.remove(capitals);
     expect(await failure(sprites.remove(set.id))).toBe("404 sprite_set_not_found");
   });
@@ -365,8 +365,8 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
     // The Jobs page says which font it is, also to those who only see their own jobs.
     const listed = await createJobService(db, queue).list({}, "system");
     expect(listed.jobs.find((j) => j.id === job.id)?.subject).toBe("OpenSans-Semibold.ttf");
-    expect(queue.enqueued).toEqual([
-      { task: "glyph_build", input: { job_id: job.id, font_id: font.id }, runId: "run-1" },
+    expect(queue.added).toMatchObject([
+      { task: "glyph_build", input: { job_id: job.id, font_id: font.id }, runId: runOf(1) },
     ]);
     const source = await storage.get(`fonts/${font.id}/source.ttf`);
     expect((await source?.bytes())?.byteLength).toBe(ttf().byteLength);
@@ -404,7 +404,7 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
         fonts.upload({ filename: "a.otf", bytes: new Uint8Array(20 * 1024 * 1024 + 1) }, null),
       ),
     ).toBe("413 file_too_large");
-    expect(queue.enqueued).toHaveLength(1);
+    expect(queue.added).toHaveLength(1);
 
     // The worker finishes it; the snapshot then has it, and loses it on delete.
     await testDb.query(

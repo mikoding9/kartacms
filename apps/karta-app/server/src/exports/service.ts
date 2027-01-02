@@ -2,8 +2,7 @@
  * Exports (D-097 to D-100): one layer written to one download file by the
  * worker. This service checks who may export (`canExport`), turns the
  * request's area and filter into a row rule (D-098), records the export
- * row and its job in one transaction, and enqueues the job after the commit
- * (D-061). Downloads go through a signed URL that names the file, after the
+ * row and its job in one transaction. Downloads go through a signed URL that names the file, after the
  * rights are checked again (D-100).
  *
  * Permissions are read from the database for each request, not from the
@@ -170,7 +169,7 @@ export interface ExportService {
 
 export interface ExportServiceDeps {
   db: Db;
-  jobs: Pick<JobService, "record" | "enqueue" | "cancel">;
+  jobs: Pick<JobService, "record" | "cancel">;
   storage: Pick<Storage, "presignGet" | "head">;
   data: Pick<DataService, "estimateRows" | "estimateCount" | "count">;
   catalog: { current(): Promise<Pick<CatalogSnapshot, "layersById">> };
@@ -528,7 +527,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       // The payload's rules, both checked against the layer (D-098, D-099).
       const rules = [rule, filters].filter((r): r is RowRule => r !== null);
 
-      const job = await transact(db, async (tx) => {
+      await transact(db, async (tx) => {
         // One request at a time per user, so the limit holds under concurrency.
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`karta.exports:${user.id}`}::text, 0))`,
@@ -588,9 +587,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
           filename,
           expiresAt: sql`now() + make_interval(hours => ${deps.settings.ttlHours}::integer)`,
         });
-        return recorded;
       });
-      await deps.jobs.enqueue(job);
       return one(user, id);
     },
 

@@ -14,7 +14,7 @@ export const PERSON_KEY = "person";
 export const NOBODY = "nobody";
 
 export interface TaskContext {
-  /** Hatchet's id of the run; the same when it is tried again. */
+  /** The queue's id of the run; the same when it is tried again. */
   runId: string;
   /** How often it was started before: after an error, or on a worker that went silent. */
   retries: number;

@@ -13,7 +13,7 @@ import { ogcRoutes } from "../routes/ogc.js";
 import { pubRoutes } from "../routes/pub.js";
 import { createStorage } from "../storage/storage.js";
 import { noBundledGlyphs, unusedService } from "../testing/catalog.js";
-import { type FakeQueue, fakeQueue } from "../testing/fakes.js";
+import { type FakeQueue, fakeQueue, runOf } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { rangedStore } from "../testing/pmtiles.js";
@@ -86,7 +86,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
   });
 
   beforeEach(async () => {
-    queue.enqueued.length = 0;
+    queue.added.length = 0;
     await testDb.query("superuser", "delete from karta.jobs");
   });
 
@@ -217,7 +217,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
         "400 invalid_body",
       );
       expect((await call("POST", `/layers/${id("plain")}/publish`, {}, "editor")).status).toBe(404);
-      expect(queue.enqueued).toHaveLength(0);
+      expect(queue.added).toHaveLength(0);
 
       // The default is the layer's maximum, capped at 14.
       const res = await call("POST", `/layers/${id("plain")}/publish`);
@@ -228,11 +228,11 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
         status: "queued",
         layerId: id("plain"),
       });
-      expect(queue.enqueued).toEqual([
+      expect(queue.added).toMatchObject([
         {
           task: "vector_tile_build",
           input: { job_id: job.id, layer_id: id("plain"), max_zoom: 10 },
-          runId: "run-1",
+          runId: runOf(1),
         },
       ]);
       const { rows } = await testDb.query("superuser", "select created_by from karta.jobs");
@@ -245,11 +245,11 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
       const first = await json(
         await call("POST", `/layers/${id("points")}/publish`, { maxZoom: 12 }),
       );
-      expect(queue.enqueued[0]?.input.max_zoom).toBe(12);
+      expect(queue.added[0]?.input.max_zoom).toBe(12);
       const again = await call("POST", `/layers/${id("points")}/publish`, { maxZoom: 16 });
       expect(again.status).toBe(202);
       expect((await json(again)).job.id).toBe(first.job.id);
-      expect(queue.enqueued).toHaveLength(1);
+      expect(queue.added).toHaveLength(1);
 
       // Concurrent publishes record one job.
       await testDb.query("superuser", "delete from karta.jobs");
@@ -259,14 +259,14 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
       ]);
       const jobIds = await Promise.all(both.map(async (r) => (await json(r)).job.id));
       expect(jobIds[0]).toBe(jobIds[1]);
-      expect(queue.enqueued).toHaveLength(2);
-      expect(queue.enqueued[1]?.input.max_zoom).toBe(14);
+      expect(queue.added).toHaveLength(2);
+      expect(queue.added[1]?.input.max_zoom).toBe(14);
 
       // Running: a new one is queued behind it.
       await testDb.query("superuser", "update karta.jobs set status = 'running'");
       const next = await json(await call("POST", `/layers/${id("points")}/publish`, {}));
       expect(next.job.id).not.toBe(jobIds[0]);
-      expect(queue.enqueued).toHaveLength(3);
+      expect(queue.added).toHaveLength(3);
     });
   });
 
@@ -318,7 +318,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
         currentBuildId: null,
         cacheMaxAgeSeconds: 3600,
       });
-      expect(queue.enqueued).toHaveLength(0);
+      expect(queue.added).toHaveLength(0);
       await reset("plain");
     });
   });

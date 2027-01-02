@@ -1,15 +1,17 @@
 /**
  * Runs the schedules (D-176) in the background (D-185). Every few seconds a round
- * settles the runs whose jobs have ended, and gives those that are due to Hatchet,
+ * settles the runs whose jobs have ended, and adds those that are due to the job queue,
  * which starts them one by one, on any replica. Rounds need no lock (D-191): each
  * change holds only while the row is as the round found it.
  *
- * A run is a row's `run_id`. Hatchet starts it again elsewhere when a worker
- * goes silent, and one that was only frozen carries on when it wakes. So each
+ * A run is a row's `run_id`, which is the queue's id for it: both are written in one
+ * transaction, so there is never one without the other. The queue starts it again
+ * elsewhere when a worker goes silent, and one that was only frozen carries on when it
+ * wakes. So each
  * execution first writes a `run_token` of its own, and everything it writes
  * holds only while the row still has that token: the last to claim a run has it,
  * and the others find it gone, change nothing and give up their file. An earlier
- * attempt of Hatchet's can't claim what a later one has claimed.
+ * attempt can't claim what a later one has claimed.
  *
  * A schedule belongs to its layer, not to who set it. It goes on when that
  * person leaves or loses the layer, because it can do nothing they could not
@@ -24,6 +26,7 @@
  * change of a source asks for them.
  */
 import { randomUUID } from "node:crypto";
+import { TASKS } from "@karta/job-types/tasks";
 import {
   and,
   asc,
@@ -39,21 +42,13 @@ import {
   sql,
 } from "drizzle-orm";
 import type { AuditService } from "../audit/service.js";
-import {
-  HOST_KEY,
-  NOBODY,
-  PERSON_KEY,
-  RUN_TASK,
-  type TaskContext,
-  TaskFailed,
-  TaskTryAgain,
-} from "../background/tasks.js";
+import { RUN_TASK, type TaskContext, TaskFailed, TaskTryAgain } from "../background/tasks.js";
 import { APP_NAME } from "../brand.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
-import type { JobQueue, RunState } from "../jobs/queue.js";
+import type { JobQueue } from "../jobs/queue.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
 import { type Downloader, type DownloadInit, OutboundError } from "../net/types.js";
 import { lockForChange } from "../permissions/manage.js";
@@ -80,18 +75,16 @@ import { fileExtension } from "./file-type.js";
 import { databaseNow, isStopped, MAX_FAILURES, type ScheduleRow } from "./state.js";
 import { nextRun } from "./when.js";
 
-/** How often a run that broke is tried again (Hatchet does it). */
-export const MAX_RETRIES = 3;
+/** How often a run that broke is tried again (the queue does it). */
+export const MAX_RETRIES = TASKS.app_schedule_run.attempts - 1;
 /** How often a run asks whether it is still the row's. */
 const BEAT_MS = 30_000;
 /** How long the server at the address may say nothing. */
 const IDLE_TIMEOUT_MS = 2 * 60_000;
 /** A slower server would keep the others waiting for as long as a download may take. */
 const SLOWEST = { bytesPerSecond: 10_000, afterMs: 60_000 };
-/** A run without a job that nobody has spoken for since: Hatchet is asked about it. */
+/** A run without a job that nobody has spoken for since: the queue is asked about it. */
 const LOST_AFTER_SECONDS = 15 * 60;
-/** A claimed run that Hatchet was never told of: the round died in between. */
-const NEVER_SENT_AFTER_SECONDS = 2 * 60;
 /** How long `stop` waits for the downloads to let go, and for a database that may not answer. */
 const STOP_GRACE_MS = 4_000;
 /** Longer validators are not kept: the hash still tells. */
@@ -101,16 +94,16 @@ const MAX_ERROR = 500;
 const s = schema.layerSchedules;
 
 export interface ScheduleRunner {
-  /** Settles the runs that have ended, then sends those that are due to Hatchet. */
+  /** Settles the runs that have ended, then adds those that are due to the queue. */
   round(): Promise<void>;
   /**
-   * One run, as Hatchet starts it. Resolves when there is nothing more to do for
-   * it, also when it is another's by now. Throws TaskFailed when the run has
+   * One run, as the queue starts it; its id is `ctx.runId`. Resolves when there is nothing
+   * more to do for it, also when it is another's by now. Throws TaskFailed when the run has
    * failed, and anything else to be started again.
    */
   run(input: Record<string, unknown>, ctx: TaskContext): Promise<{ outcome: string }>;
   /**
-   * Ends the runs that Hatchet no longer has, whose process died, and gives those
+   * Ends the runs that the queue no longer has, whose process died, and gives those
    * back that never started. Resolves to how many have ended.
    */
   failLost(options?: { signal?: AbortSignal | undefined }): Promise<number>;
@@ -123,13 +116,13 @@ export interface ScheduleRunner {
 
 export interface ScheduleRunnerOptions extends StorageLimit {
   db: Db;
-  queue: Pick<JobQueue, "enqueue" | "runState">;
-  /** What a host is called in Hatchet: a hash that doesn't tell its name. */
+  queue: Pick<JobQueue, "add" | "runState">;
+  /** What a host is called in the queue: a hash that doesn't tell its name. */
   hostKey: (hostname: string) => string;
   downloader: Pick<Downloader, "download">;
   uploads: Pick<UploadService, "receive" | "recordReplace" | "discard" | "tidyScheduled">;
   registry: Pick<LayerRegistry, "refresh" | "rebuildFailed">;
-  jobs: Pick<JobService, "record" | "enqueue">;
+  jobs: Pick<JobService, "record">;
   secrets: Pick<SecretBox, "decrypt">;
   audit?: Pick<AuditService, "record"> | undefined;
   log?: ((message: string) => void) | undefined;
@@ -168,14 +161,6 @@ interface OwnRun {
   token?: string;
   /** The job that it waits for. */
   jobId?: string;
-}
-
-/** A run that a round has taken, before Hatchet has it. */
-interface Claimed {
-  own: OwnRun;
-  /** Null for a registered table. */
-  host: string | null;
-  setBy: string | null;
 }
 
 /** Why a run under way was told to stop. */
@@ -288,7 +273,6 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
         runId: null,
         runToken: null,
         runAttempt: null,
-        hatchetRunId: null,
         runSeenAt: null,
         lastStatus: null,
         runRequestedAt: sql`now()`,
@@ -361,7 +345,6 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
         runId: null,
         runToken: null,
         runAttempt: null,
-        hatchetRunId: null,
         runByHand: false,
         runSeenAt: null,
         lastEndedAt: sql`now()`,
@@ -487,10 +470,10 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
   }
 
   /**
-   * Takes the run that has been due longest. One missed for days is due once.
-   * One at a time, so that a round that dies leaves one behind at most.
+   * Gives the run that has been due longest to the queue. One missed for days is due
+   * once. False when none is due.
    */
-  async function claim(): Promise<Claimed | undefined> {
+  async function claim(): Promise<boolean> {
     return transact(db, async (tx) => {
       const [due] = await tx
         .select()
@@ -511,16 +494,22 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
         .orderBy(asc(sql`coalesce(${s.runRequestedAt}, ${s.nextRunAt})`), asc(s.layerId))
         .limit(1)
         .for("update", { skipLocked: true });
-      if (!due) return undefined;
+      if (!due) return false;
       const now = await databaseNow(tx);
-      const id = randomUUID();
+      const host = hostnameOf(due.url);
+      const id = await queue.add(tx, {
+        task: RUN_TASK,
+        input: { layer_id: due.layerId },
+        person: due.setBy,
+        // One at a time from a host. A table has none, so it waits for no other's.
+        host: host === null ? null : options.hostKey(host),
+      });
       await tx
         .update(s)
         .set({
           runId: id,
           runToken: null,
           runAttempt: null,
-          hatchetRunId: null,
           runSeenAt: sql`now()`,
           runRequestedAt: null,
           nextRunAt: due.enabled ? nextRun(due, now) : null,
@@ -532,34 +521,8 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
           jobId: null,
         })
         .where(eq(s.layerId, due.layerId));
-      return { own: { layerId: due.layerId, id }, host: hostnameOf(due.url), setBy: due.setBy };
+      return true;
     });
-  }
-
-  /** Hands a claimed run to Hatchet, or back to its row. */
-  async function send({ own, host, setBy }: Claimed): Promise<void> {
-    let hatchetRunId: string;
-    try {
-      hatchetRunId = await queue.enqueue(
-        RUN_TASK,
-        { layer_id: own.layerId, run_id: own.id },
-        {
-          // One at a time from a host. A table has none, so it waits for no other's.
-          [HOST_KEY]: host === null ? own.id : options.hostKey(host),
-          [PERSON_KEY]: setBy ?? NOBODY,
-        },
-      );
-    } catch (e) {
-      // Hatchet may have it all the same: one that has started keeps its row, and
-      // one that starts later finds its run gone.
-      await giveBack(and(mine(own), isNull(s.runToken)));
-      throw e;
-    }
-    // One that has started has written it itself.
-    await db
-      .update(s)
-      .set({ hatchetRunId })
-      .where(and(mine(own), isNull(s.hatchetRunId)));
   }
 
   /**
@@ -750,22 +713,6 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
     });
   }
 
-  /** Its job was recorded, but the process died before Hatchet had it: only one run of a job counts. */
-  async function sendLeftJob({ layerId, id }: OwnRun): Promise<void> {
-    const [left] = await db
-      .select({ job: schema.jobs })
-      .from(s)
-      .innerJoin(schema.jobs, eq(schema.jobs.id, s.jobId))
-      .where(
-        and(
-          mine({ layerId, id }),
-          eq(schema.jobs.status, "queued"),
-          isNull(schema.jobs.hatchetRunId),
-        ),
-      );
-    if (left) await jobs.enqueue(left.job);
-  }
-
   async function execute(
     own: OwnRun & { token: string },
     ctx: TaskContext,
@@ -777,23 +724,19 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
       .set({
         runToken: own.token,
         runAttempt: ctx.retries,
-        hatchetRunId: ctx.runId,
         runSeenAt: sql`now()`,
       })
       .where(
         and(
           mine({ layerId: own.layerId, id: own.id }),
           isNull(s.jobId),
-          // Hatchet has given up an earlier attempt: if it took the run back and
+          // The queue has given up an earlier attempt: if it took the run back and
           // failed, nobody would try again.
           or(isNull(s.runAttempt), lte(s.runAttempt, ctx.retries)),
         ),
       )
       .returning();
-    if (!schedule) {
-      await sendLeftJob(own);
-      return "gone";
-    }
+    if (!schedule) return "gone";
     claimed();
     const [found] = await db
       .select({
@@ -862,32 +805,23 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
     if (result && !("payload" in result)) {
       return (await finish(own, result)) ? result.status : "gone";
     }
-    // First, and by this execution only: if it dies now, the next one enqueues the
-    // job, and the audit log still has the run once.
+    // By this execution only, so the audit log has the run once.
     await record(layer.id, schedule.setBy, "scheduled_refresh", { jobId: result?.id ?? null });
-    // A replace is enqueued here, after its commit; a build already is (D-061).
-    if (result && result.type !== "vector_tile_build") await jobs.enqueue(result);
     return result ? "loading" : "ok";
   }
 
   return {
     async round() {
       if (stopping) return;
-      await giveBack(
-        and(isNull(s.runToken), isNull(s.hatchetRunId), quietFor(NEVER_SENT_AFTER_SECONDS)),
-      );
       while (await settle());
       await followSources(db);
-      while (!stopping) {
-        const claimed = await claim();
-        if (!claimed) return;
-        await send(claimed);
-      }
+      while (!stopping && (await claim()));
     },
 
     async run(input, ctx) {
-      const { layer_id: layerId, run_id: id } = input;
-      if (typeof layerId !== "string" || typeof id !== "string") throw new TaskFailed("No run.");
+      const { layer_id: layerId } = input;
+      const id = ctx.runId;
+      if (typeof layerId !== "string") throw new TaskFailed("No run.");
       if (!UUID.test(layerId) || !UUID.test(id)) throw new TaskFailed("No run.");
       const own = { layerId, id, token: randomUUID() };
       const abort = new AbortController();
@@ -927,38 +861,19 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
           layerId: s.layerId,
           id: s.runId,
           token: s.runToken,
-          hatchetRunId: s.hatchetRunId,
         })
         .from(s)
-        .where(
-          and(
-            isNotNull(s.runId),
-            isNull(s.jobId),
-            // Without one, a round gives the run back.
-            isNotNull(s.hatchetRunId),
-            quietFor(LOST_AFTER_SECONDS),
-          ),
-        );
+        .where(and(isNotNull(s.runId), isNull(s.jobId), quietFor(LOST_AFTER_SECONDS)));
       let count = 0;
-      for (const { layerId, id, token, hatchetRunId } of lost) {
+      for (const { layerId, id, token } of lost) {
         if (signal?.aborted) break;
-        if (id === null || hatchetRunId === null) continue;
-        let state: RunState;
-        try {
-          state = await queue.runState(hatchetRunId);
-        } catch (e) {
-          log(`Schedules: could not ask Hatchet about quiet runs; left as they are: ${reason(e)}`);
-          break;
-        }
+        if (id === null) continue;
+        const state = await queue.runState(id);
         if (state === "active") continue;
         // Unless it has got a job or been heard of since.
-        const still = and(
-          isNull(s.jobId),
-          eq(s.hatchetRunId, hatchetRunId),
-          quietFor(LOST_AFTER_SECONDS),
-        );
+        const still = and(isNull(s.jobId), quietFor(LOST_AFTER_SECONDS));
         if (state === "unknown" && token === null) {
-          // It never started, and Hatchet has lost it, with its database perhaps.
+          // It never started, and the queue has lost it.
           await giveBack(and(mine({ layerId, id }), isNull(s.runToken), still));
           continue;
         }

@@ -44,7 +44,7 @@ export async function createTestDatabase(
   try {
     await admin.query(`create database ${name}`);
     await admin.query(`grant connect on database ${name} to karta_owner, karta_app, karta_worker`);
-    await admin.query(`grant create on database ${name} to karta_owner`);
+    await admin.query(`grant create, temporary on database ${name} to karta_owner`);
   } finally {
     await admin.end();
   }

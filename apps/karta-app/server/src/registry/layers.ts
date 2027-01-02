@@ -13,7 +13,7 @@ import { notifyCatalog } from "../catalog/notify.js";
 import { type EditBlock, featureEditBlock, structuralEditBlock } from "../data/editable.js";
 import { hasPlainTable, NOT_PLAIN_MESSAGE } from "../data/plain-tables.js";
 import { featureIdOf } from "../data/query.js";
-import type { Db } from "../db/client.js";
+import type { Db, Tx } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
@@ -606,15 +606,15 @@ async function describeAgain(
 /**
  * Records a tile-cache purge of the layer in the caller's transaction,
  * unless a queued one already covers it (a queued `all` covers `stale`).
- * Enqueue a created job after commit (D-061, D-076).
+ * (D-076).
  */
 export async function recordPurge(
-  tx: DbOrTx,
+  tx: Tx,
   jobs: Pick<JobService, "record">,
   layerId: string,
   scope: "stale" | "all",
   createdBy: string | null,
-): Promise<{ job: JobRow; created: boolean }> {
+): Promise<JobRow> {
   const [queued] = await tx
     .select()
     .from(schema.jobs)
@@ -631,29 +631,27 @@ export async function recordPurge(
     )
     .orderBy(desc(schema.jobs.createdAt))
     .limit(1);
-  if (queued) return { job: queued, created: false };
-  const job = await jobs.record(tx, {
+  if (queued) return queued;
+  return jobs.record(tx, {
     type: "tile_cache_purge",
     payload: { layer_id: layerId, scope },
     layerId,
     createdBy,
   });
-  return { job, created: true };
 }
 
 /**
  * Records a vector_tile_build of the layer in the caller's transaction, unless
  * one is already queued: a queued build reads the layer when it runs, so it
- * covers this one (D-078). A running one does not; Hatchet runs them in turn.
- * Enqueue a created job after commit (D-061).
+ * covers this one (D-078). A running one does not; the queue runs them in turn.
  */
 export async function recordBuild(
-  tx: DbOrTx,
+  tx: Tx,
   jobs: Pick<JobService, "record">,
   layerId: string,
   maxZoom: number,
   createdBy: string | null,
-): Promise<{ job: JobRow; created: boolean }> {
+): Promise<JobRow> {
   const [queued] = await tx
     .select()
     .from(schema.jobs)
@@ -666,14 +664,13 @@ export async function recordBuild(
     )
     .orderBy(desc(schema.jobs.createdAt))
     .limit(1);
-  if (queued) return { job: queued, created: false };
-  const job = await jobs.record(tx, {
+  if (queued) return queued;
+  return jobs.record(tx, {
     type: "vector_tile_build",
     payload: { layer_id: layerId, max_zoom: maxZoom },
     layerId,
     createdBy,
   });
-  return { job, created: true };
 }
 
 /**
@@ -789,7 +786,7 @@ export function createLayerRegistry(
   options: {
     dataSchema: string;
     /** Starts the job that drops an upload layer's table (D-049). */
-    jobs: Pick<JobService, "record" | "enqueue">;
+    jobs: Pick<JobService, "record">;
     /** For the recipes that stop with a deleted layer (D-253), in the same transaction. */
     audit?: Pick<AuditService, "record"> | undefined;
     /** Stops what the imports of a deleted layer had going (D-190); never throws. */
@@ -825,10 +822,10 @@ export function createLayerRegistry(
 
   /** A published layer's build at the maximum zoom it has now; undefined for one in another mode. */
   async function buildAgain(
-    tx: DbOrTx,
+    tx: Tx,
     layer: Layer,
     createdBy: string | null,
-  ): Promise<{ job: JobRow; created: boolean } | undefined> {
+  ): Promise<JobRow | undefined> {
     if (layer.mode !== "published" || !isPublishable(layer)) return undefined;
     const [current] = await tx
       .select({ maxZoom: schema.builds.maxZoom })
@@ -841,7 +838,7 @@ export function createLayerRegistry(
    * A popup asks for attachments only when it knows which data its tiles show
    * (D-186). A build from before builds said so is made again.
    */
-  async function buildThatSaysItsTable(tx: DbOrTx, layer: Layer, createdBy: string | null) {
+  async function buildThatSaysItsTable(tx: Tx, layer: Layer, createdBy: string | null) {
     if (layer.mode !== "published" || !layer.currentBuildId) return undefined;
     const [build] = await tx
       .select({ sourceTable: schema.builds.sourceTable })
@@ -984,7 +981,7 @@ export function createLayerRegistry(
         refuseKey(actor, "An API key can't show a layer's private attachments to others.");
       }
       refuseDropByKey(actor, changes);
-      const { layer, jobs } = await transact(db, async (tx) => {
+      return transact(db, async (tx) => {
         // Locked first, so a row rule added meanwhile is either seen here or
         // refused for the new mode or visibility (D-086), and everything below
         // judges the layer as it is now.
@@ -1122,20 +1119,11 @@ export function createLayerRegistry(
         const needsPurge =
           (altersTiles && layer.mode === "cached") ||
           (current.mode === "cached" && layer.mode !== "cached");
-        const purge = needsPurge
-          ? await recordPurge(tx, options.jobs, id, "stale", actor?.id ?? null)
-          : undefined;
+        if (needsPurge) await recordPurge(tx, options.jobs, id, "stale", actor?.id ?? null);
         const turnedOn = layer.attachmentsEnabled && !current.attachmentsEnabled;
-        const build = turnedOn
-          ? await buildThatSaysItsTable(tx, layer, actor?.id ?? null)
-          : undefined;
-        return { layer, jobs: [purge, build] };
+        if (turnedOn) await buildThatSaysItsTable(tx, layer, actor?.id ?? null);
+        return layer;
       });
-      // After commit (D-061). A failure is recorded on the job, which can be retried.
-      for (const recorded of jobs) {
-        if (recorded?.created) await options.jobs.enqueue(recorded.job);
-      }
-      return layer;
     },
 
     async remove(id, actor, { uploadId, within } = {}) {
@@ -1222,16 +1210,14 @@ export function createLayerRegistry(
         });
         return { job, work, thumbnailId: layer.thumbnailId };
       });
-      // After commit (D-061). A failure is recorded on the job, which can be retried.
-      const drop = job && (await options.jobs.enqueue(job));
       await options.endImports?.(work);
       await options.dropThumbnail?.(thumbnailId);
-      return drop;
+      return job;
     },
 
     async refresh(id, actor, refreshOptions = {}) {
       // The refresh action (D-051): a new revision, so every cache key changes.
-      const { layer, purge, columns, build } = await transact(db, async (tx) => {
+      const { layer, columns, build } = await transact(db, async (tx) => {
         const management = await lockForChange(tx, actor, id);
         if (management.layer.sourceType === "remote") {
           throw new RegistryError(
@@ -1258,18 +1244,15 @@ export function createLayerRegistry(
         if (!layer) throw notThere("layer", id);
         await notifyCatalog(tx, { entity: "layer", id, action: "update" });
         // The tiles of the old revision are never served again (D-076).
-        const purge =
-          layer.mode === "cached"
-            ? await recordPurge(tx, options.jobs, id, "stale", actor?.id ?? null)
-            : undefined;
+        if (layer.mode === "cached") {
+          await recordPurge(tx, options.jobs, id, "stale", actor?.id ?? null);
+        }
         const build = refreshOptions.rebuild
           ? await buildAgain(tx, layer, actor?.id ?? null)
           : undefined;
-        await refreshOptions.within?.(tx, build?.job ?? null);
-        return { layer, purge, columns, build };
+        await refreshOptions.within?.(tx, build ?? null);
+        return { layer, columns, build };
       });
-      if (purge?.created) await options.jobs.enqueue(purge.job);
-      const built = build?.created ? await options.jobs.enqueue(build.job) : build?.job;
       // After the refresh, and never in its way: a key that repeats now is a warning.
       const registered =
         layer.kind === "vector" &&
@@ -1292,7 +1275,7 @@ export function createLayerRegistry(
           keyCheck = "not_checked";
         }
       }
-      return { layer, columns, build: built ?? null, keyCheck };
+      return { layer, columns, build: build ?? null, keyCheck };
     },
 
     async rebuildFailed(id, within) {
@@ -1306,11 +1289,10 @@ export function createLayerRegistry(
           .limit(1);
         if (last?.status !== "failed" && last?.status !== "cancelled") return undefined;
         const again = await buildAgain(tx, layer, null);
-        if (again) await within(tx, again.job);
+        if (again) await within(tx, again);
         return again;
       });
-      if (!build) return null;
-      return build.created ? await options.jobs.enqueue(build.job) : build.job;
+      return build ?? null;
     },
 
     async cacheStats(id) {
@@ -1353,18 +1335,17 @@ export function createLayerRegistry(
     },
 
     async emptyCache(id, actor) {
-      const { job, created } = await transact(db, async (tx) => {
+      return transact(db, async (tx) => {
         const { layer } = await lockForChange(tx, actor, id);
         // A raster's tiles are in its build, never in the tile cache (D-105).
         if (isUploadedRaster(layer)) throw rasterAlwaysPublished();
         return recordPurge(tx, options.jobs, id, "all", actor?.id ?? null);
       });
-      return created ? options.jobs.enqueue(job) : job;
     },
 
     async publish(id, publishOptions, actor) {
       refuseDropByKey(actor, publishOptions);
-      const { job, created } = await transact(db, async (tx) => {
+      return transact(db, async (tx) => {
         // The lock also serialises publishes of the layer, so two at once record one job.
         const management = await lockForChange(tx, actor, id);
         const { layer } = management;
@@ -1397,8 +1378,6 @@ export function createLayerRegistry(
         // A queued build will read the layer when it runs: return it (D-078).
         return recordBuild(tx, options.jobs, id, maxZoom, actor?.id ?? null);
       });
-      // After commit (D-061). A failure is recorded on the job, which can be retried.
-      return created ? options.jobs.enqueue(job) : job;
     },
 
     async builds(id) {
@@ -1490,7 +1469,7 @@ export function createLayerRegistry(
     },
 
     async reprocess(id, settings, actor) {
-      const job = await transact(db, async (tx) => {
+      return transact(db, async (tx) => {
         // The lock also serialises reprocesses of the layer, so two at once record one job.
         const { layer } = await lockForChange(tx, actor, id);
         if (!isUploadedRaster(layer)) {
@@ -1542,8 +1521,6 @@ export function createLayerRegistry(
           createdBy: actor?.id ?? null,
         });
       });
-      // After commit (D-061). A failure is recorded on the job, which can be retried.
-      return options.jobs.enqueue(job);
     },
 
     async files(id) {

@@ -824,7 +824,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
         "update karta.layers set mode = 'cached', cache_max_age_seconds = 3600 where id = $1",
         [id],
       );
-      const enqueued = queue.enqueued.length;
+      const enqueued = queue.added.length;
       for (const name of ["one", "two"]) {
         const res = await send(`/layers/${id}/items`, {
           method: "POST",
@@ -835,7 +835,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
       const purges = await jobsOf(id, "tile_cache_purge");
       expect(purges).toHaveLength(1);
       expect(purges[0].payload).toMatchObject({ layer_id: id, scope: "stale" });
-      expect(queue.enqueued.length).toBe(enqueued + 1);
+      expect(queue.added.length).toBe(enqueued + 1);
     });
 
     it("records one queued build at the current build's maximum zoom for two edits", async () => {
@@ -863,7 +863,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
         status: "queued",
         payload: { layer_id: id, max_zoom: 11 },
       });
-      expect(queue.enqueued.filter((j) => j.input.layer_id === id)).toHaveLength(1);
+      expect(queue.added.filter((j) => j.input.layer_id === id)).toHaveLength(1);
 
       // Once that build runs, the next edit queues another.
       await sql("update karta.jobs set status = 'running' where layer_id = $1", [id]);

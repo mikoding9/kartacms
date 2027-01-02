@@ -23,8 +23,8 @@
  * for changes only, but another way through step 3: its triggers have a say and
  * other programs write to it, so the row is locked, changed and read again.
  *
- * After commit, a cached layer's purge or a published layer's rebuild is
- * enqueued (D-126). The edit log and restoring from it are in history.ts.
+ * With it, a cached layer's purge or a published layer's rebuild is
+ * started (D-126). The edit log and restoring from it are in history.ts.
  */
 
 import type { RowRule } from "@karta/job-types/row-rule";
@@ -35,12 +35,12 @@ import type { CurrentUser } from "../auth/guard.js";
 import { can } from "../auth/roles.js";
 import { type CachedLayer, type CatalogSnapshot, permissionsByTeam } from "../catalog/cache.js";
 import { notifyCatalog } from "../catalog/notify.js";
-import type { Db } from "../db/client.js";
+import type { Db, Tx } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError, notThere } from "../errors.js";
-import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
+import type { DbOrTx, JobService } from "../jobs/service.js";
 import { compileRowRule, type RuleLayer } from "../permissions/compile.js";
 import { refuseRecipe } from "../recipes/made.js";
 import {
@@ -275,7 +275,6 @@ export function editedTable(layer: Pick<LayerRow, "sourceTable" | "sourceType" |
     : layer.sourceTable;
 }
 
-export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type LayerRow = typeof schema.layers.$inferSelect;
 
 /** What a write needs to know, settled under the layer's lock. */
@@ -331,15 +330,8 @@ export interface EditTools {
     values: { columns: readonly { name: string; value: SQL }[]; from: SQL },
     properties: Record<string, unknown>,
   ): Promise<ChangedRow>;
-  write<T extends { revision: number; job?: JobRow | undefined }>(
-    work: (tx: Tx) => Promise<T>,
-  ): Promise<Omit<T, "job">>;
-  finish(
-    tx: Tx,
-    t: WriteTarget,
-    user: EditUser,
-    edit: LoggedEdit,
-  ): Promise<{ revision: number; job?: JobRow | undefined }>;
+  write<T extends { revision: number }>(work: (tx: Tx) => Promise<T>): Promise<T>;
+  finish(tx: Tx, t: WriteTarget, user: EditUser, edit: LoggedEdit): Promise<{ revision: number }>;
   refusal(tx: Tx, e: unknown, t: WriteTarget, properties: Record<string, unknown>): Promise<never>;
 }
 
@@ -483,7 +475,7 @@ export function createFeatureEditService(
   db: Db,
   options: {
     dataSchema: string;
-    jobs: Pick<JobService, "record" | "enqueue">;
+    jobs: Pick<JobService, "record">;
     log?: ((message: string) => void) | undefined;
   },
 ): FeatureEditService {
@@ -857,15 +849,14 @@ export function createFeatureEditService(
 
   /**
    * Logs the edit, bumps the revision with the NOTIFY (D-126, D-128), and
-   * records what keeps the layer's tiles fresh. Returns the revision and the
-   * job to enqueue after commit.
+   * records what keeps the layer's tiles fresh. Returns the revision.
    */
   async function finish(
     tx: Tx,
     t: WriteTarget,
     user: EditUser,
     edit: LoggedEdit,
-  ): Promise<{ revision: number; job?: JobRow | undefined }> {
+  ): Promise<{ revision: number }> {
     const stored = (row: LoggedRow | null) =>
       row?.geometry ? sql`decode(${row.geometry}::text, 'hex')` : null;
     await tx.insert(schema.featureEdits).values({
@@ -911,10 +902,9 @@ export function createFeatureEditService(
       .returning({ revision: schema.layers.revision });
     if (!bumped) throw layerNotFound(t.layer.id);
     await notifyCatalog(tx, { entity: "layer", id: t.layer.id, action: "update" });
-    let recorded: { job: JobRow; created: boolean } | undefined;
     if (t.layer.mode === "cached") {
       // Old tiles are unreachable at the new revision; the purge reclaims them (D-076).
-      recorded = await recordPurge(tx, options.jobs, t.layer.id, "stale", user.id);
+      await recordPurge(tx, options.jobs, t.layer.id, "stale", user.id);
     } else if (t.layer.mode === "published") {
       // At the current build's maximum zoom, unless one is already queued (D-126).
       const [build] = t.layer.currentBuildId
@@ -924,20 +914,14 @@ export function createFeatureEditService(
             .where(eq(schema.builds.id, t.layer.currentBuildId))
         : [];
       const maxZoom = build?.maxZoom ?? buildZoomLimits(t.layer).default;
-      recorded = await recordBuild(tx, options.jobs, t.layer.id, maxZoom, user.id);
+      await recordBuild(tx, options.jobs, t.layer.id, maxZoom, user.id);
     }
-    return { revision: bumped.revision, job: recorded?.created ? recorded.job : undefined };
+    return { revision: bumped.revision };
   }
 
-  /** Runs the write in one transaction, again after a deadlock; enqueues its job after commit. */
-  async function write<T extends { revision: number; job?: JobRow | undefined }>(
-    work: (tx: Tx) => Promise<T>,
-  ): Promise<Omit<T, "job">> {
-    const { job, ...result } = await transact(db, work);
-    // After commit (D-061). A failure is recorded on the job, which can be retried.
-    if (job) await options.jobs.enqueue(job);
-    return result;
-  }
+  /** Runs the write in one transaction, again after a deadlock. */
+  const write = <T extends { revision: number }>(work: (tx: Tx) => Promise<T>) =>
+    transact(db, work);
 
   /** An update of a registered table's row (D-192): only columns that it lets Karta change. */
   async function updateRegistered(

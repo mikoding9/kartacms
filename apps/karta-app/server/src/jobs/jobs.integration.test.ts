@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb, type Db } from "../db/client.js";
+import * as schema from "../db/schema.js";
 import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
-import { type FakeQueue, fakeQueue } from "../testing/fakes.js";
+import { type FakeQueue, fakeQueue, runOf } from "../testing/fakes.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
-import { createJobService, type JobService, notStartedMessage } from "./service.js";
+import { createJobService, type JobRow, type JobService } from "./service.js";
 
 /** The worker's first update of a run (contract): claims the job unless it was cancelled. */
 const WORKER_CLAIM = `
@@ -47,57 +48,39 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
     jobs = createJobService(db, queue);
   });
 
-  it("records the job, then enqueues its payload with its own id and stores the run id", async () => {
+  /** As the worker leaves one. */
+  async function failed(started: Promise<JobRow>): Promise<JobRow> {
+    const job = await started;
+    await testDb.query("karta_worker", "update karta.jobs set status = 'failed' where id = $1", [
+      job.id,
+    ]);
+    return job;
+  }
+
+  it("records the job with its run, whose payload has the job's id", async () => {
     const job = await jobs.start({ type: "noop", payload: { message: "hi" } });
-    expect(job).toMatchObject({ type: "noop", status: "queued", hatchetRunId: "run-1" });
+    expect(job).toMatchObject({ type: "noop", status: "queued", runId: runOf(1) });
     expect(job.payload).toEqual({ job_id: job.id, message: "hi" });
-    expect(queue.enqueued).toEqual([
-      { task: "noop", input: { job_id: job.id, message: "hi" }, runId: "run-1" },
+    expect(queue.added).toMatchObject([
+      { task: "noop", input: { job_id: job.id, message: "hi" }, runId: runOf(1) },
     ]);
   });
 
-  it("keeps the id of a run that claimed the row first; a retry clears it for the next (D-155)", async () => {
-    const enqueue = queue.enqueue;
-    // An earlier run, whose id was never stored, starts while this one is enqueued.
-    queue.enqueue = async (task, input) => {
-      const runId = await enqueue(task, input);
-      await testDb.query(
-        "karta_worker",
-        `update karta.jobs set status = 'running', hatchet_run_id = coalesce(hatchet_run_id, 'first')
-         where id = $1`,
-        [input.job_id],
-      );
-      return runId;
-    };
-    const job = await jobs.start({ type: "noop", payload: {} });
-    expect(job).toMatchObject({ status: "running", hatchetRunId: "first" });
-    expect((await jobs.get(job.id, "system")).hatchetRunId).toBe("first");
-    queue.enqueue = enqueue;
-
-    // Cancelling stops the run that owns the row, and the next one starts clean.
-    await jobs.cancel(job.id, "system");
-    expect(queue.cancelled).toEqual(["first"]);
-    expect(await jobs.retry(job.id, "system")).toMatchObject({
-      status: "queued",
-      hatchetRunId: "run-2",
-    });
-    expect((await jobs.get(job.id, "system")).hatchetRunId).toBe("run-2");
-  });
-
-  it("marks the job failed when enqueueing fails, and a retry enqueues it again", async () => {
-    queue.failWith = new Error("connect ECONNREFUSED 127.0.0.1:7077\n  at somewhere");
-    const failed = await jobs.start({ type: "noop", payload: {} });
-    expect(failed.status).toBe("failed");
-    expect(failed.error).toBe(notStartedMessage(failed));
-    expect(failed.finishedAt).toBeInstanceOf(Date);
+  it("leaves no row when the run can't be added, and a retry changes nothing either", async () => {
+    const count = () => db.$count(schema.jobs);
+    const before = await count();
+    queue.failWith = new Error("no room");
+    await expect(jobs.start({ type: "noop", payload: {} })).rejects.toThrow("no room");
+    expect(await count()).toBe(before);
 
     queue.failWith = undefined;
-    const retried = await jobs.retry(failed.id, "system");
-    expect(retried).toMatchObject({
-      status: "queued",
-      error: null,
-      finishedAt: null,
-      hatchetRunId: "run-1",
+    const job = await jobs.start({ type: "noop", payload: {} });
+    await jobs.cancel(job.id, "system");
+    queue.failWith = new Error("no room");
+    await expect(jobs.retry(job.id, "system")).rejects.toThrow("no room");
+    expect(await jobs.get(job.id, "system")).toMatchObject({
+      status: "cancelled",
+      runId: job.runId,
     });
   });
 
@@ -121,7 +104,7 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
       startedAt: null,
       finishedAt: null,
       attempts: 1,
-      hatchetRunId: "run-2",
+      runId: runOf(2),
     });
 
     await testDb.query(
@@ -132,33 +115,30 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
     expect(await apiError(jobs.retry(job.id, "system"))).toBe("409 job_not_retryable");
   });
 
-  it("cancels queued and running jobs, asks Hatchet to cancel, and the worker then stands down", async () => {
+  it("cancels queued and running jobs with their runs, and the worker then stands down", async () => {
     const job = await jobs.start({ type: "noop", payload: {} });
     const cancelled = await jobs.cancel(job.id, "system");
     expect(cancelled.status).toBe("cancelled");
     expect(cancelled.finishedAt).toBeInstanceOf(Date);
-    expect(queue.cancelled).toEqual(["run-1"]);
+    expect(queue.cancelled).toEqual([runOf(1)]);
     expect(await apiError(jobs.cancel(job.id, "system"))).toBe("409 job_not_cancellable");
     // The worker's guarded claim finds nothing to do.
     expect((await testDb.query("karta_worker", WORKER_CLAIM, [job.id])).rowCount).toBe(0);
 
     const running = await jobs.start({ type: "noop", payload: {} });
     await testDb.query("karta_worker", WORKER_CLAIM, [running.id]);
-    // Hatchet refusing the cancel does not undo it: the job row is the truth.
-    queue.failCancelWith = new Error("unavailable");
     expect((await jobs.cancel(running.id, "system")).status).toBe("cancelled");
+    expect(queue.cancelled).toEqual([runOf(1), runOf(2)]);
   });
 
   it("lets only one of two concurrent retries or cancels through", async () => {
-    queue.failWith = new Error("down");
-    const job = await jobs.start({ type: "noop", payload: {} });
-    queue.failWith = undefined;
+    const job = await failed(jobs.start({ type: "noop", payload: {} }));
     const retries = await Promise.allSettled([
       jobs.retry(job.id, "system"),
       jobs.retry(job.id, "system"),
     ]);
     expect(retries.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-    expect(queue.enqueued).toHaveLength(1);
+    expect(queue.added).toHaveLength(2);
 
     const cancels = await Promise.allSettled([
       jobs.cancel(job.id, "system"),
@@ -180,13 +160,13 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
          returning id`,
       )
     ).rows;
-    queue.failWith = new Error("down");
-    const job = await jobs.start({
-      type: "vector_ingest",
-      payload: { upload_id: upload.id },
-      uploadId: upload.id,
-    });
-    queue.failWith = undefined;
+    const job = await failed(
+      jobs.start({
+        type: "vector_ingest",
+        payload: { upload_id: upload.id },
+        uploadId: upload.id,
+      }),
+    );
     await jobs.retry(job.id, "system");
     const [after] = (
       await testDb.query("karta_app", "select status, error from karta.uploads where id = $1", [

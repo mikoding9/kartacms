@@ -5,6 +5,8 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import { z } from "zod";
+import { type Tasks, tasksWith } from "../jobs/tasks.js";
+import { checkTemporaryRight, setupQueue } from "../jobs/workhorse-schema.js";
 import * as schema from "./schema.js";
 
 // Resolved from src/db or dist/db alike: both sit two levels below the package.
@@ -13,11 +15,14 @@ const DEFAULT_SEED_FILE = fileURLToPath(new URL("../../seed/basemaps.json", impo
 
 /** Key of the advisory lock held while migrating and seeding. Any fixed bigint. */
 export const SETUP_LOCK_KEY = "7461870134";
+const LOCK_RETRY_MS = 1_000;
 
 export interface SetupOptions {
   /** Connection for migrations: the karta_owner role in the Compose setup. */
   migrationDatabaseUrl: string;
   dataSchema: string;
+  /** How the tasks run: the job queue keeps their limits. */
+  tasks?: Tasks | undefined;
   basemapSeedFile?: string | undefined;
   log?: (message: string) => void;
 }
@@ -35,9 +40,9 @@ async function appliedMigrations(client: pg.Client): Promise<number> {
 }
 
 /**
- * Prepares the database before karta-app serves anything:
- * PostGIS check, migrations, the karta_data schema, and the basemap seed.
- * Everything after the PostGIS check runs under one advisory lock, so replicas
+ * Prepares the database before karta-app serves anything: checks of what only the
+ * database's owner can give, migrations, the job queue, the karta_data schema, and the
+ * basemap seed. Everything after the checks runs under one advisory lock, so replicas
  * starting together take turns and the later ones find nothing left to do.
  */
 export async function setupDatabase(options: SetupOptions): Promise<void> {
@@ -49,7 +54,8 @@ export async function setupDatabase(options: SetupOptions): Promise<void> {
   await client.connect();
   try {
     await checkPostgis(client);
-    await client.query("select pg_advisory_lock($1)", [SETUP_LOCK_KEY]);
+    await checkTemporaryRight(client);
+    await lockSetup(client, log);
     try {
       const db = drizzle(client, { schema, casing: "snake_case" });
       const before = await appliedMigrations(client);
@@ -65,6 +71,7 @@ export async function setupDatabase(options: SetupOptions): Promise<void> {
           ? `Applied ${after - before} migration${after - before === 1 ? "" : "s"} (${after} in all).`
           : `Migrations are up to date (${after}).`,
       );
+      await setupQueue(client, options.tasks ?? tasksWith({}), log);
       await ensureDataSchema(client, options.dataSchema);
       const seeded = await seedBasemaps(db, options.basemapSeedFile ?? DEFAULT_SEED_FILE);
       if (seeded > 0) log(`Seeded ${seeded} basemaps.`);
@@ -73,6 +80,23 @@ export async function setupDatabase(options: SetupOptions): Promise<void> {
     }
   } finally {
     await client.end();
+  }
+}
+
+/**
+ * Asks for the lock again and again instead of waiting in PostgreSQL: a statement that waits
+ * holds a snapshot, and an upgrade of the job queue that builds an index without blocking
+ * waits for all of those, so the two replicas would stop each other.
+ */
+async function lockSetup(client: pg.Client, log: (message: string) => void): Promise<void> {
+  for (let logged = false; ; logged = true) {
+    const { rows } = await client.query<{ locked: boolean }>(
+      "select pg_try_advisory_lock($1) as locked",
+      [SETUP_LOCK_KEY],
+    );
+    if (rows[0]?.locked) return;
+    if (!logged) log("Waiting for another karta-app that prepares the database.");
+    await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
   }
 }
 

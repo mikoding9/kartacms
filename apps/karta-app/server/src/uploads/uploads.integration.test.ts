@@ -1,15 +1,23 @@
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { CurrentUser } from "../auth/guard.js";
 import { createDb, type Db } from "../db/client.js";
+import * as schema from "../db/schema.js";
 import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
-import { createJobService, type JobService, notStartedMessage } from "../jobs/service.js";
+import { createJobService, type JobService } from "../jobs/service.js";
 import { createLayerRegistry, type LayerRegistry } from "../registry/layers.js";
 import { allStartingStyles } from "../registry/starting-styles.js";
 import { jobRoutes } from "../routes/jobs.js";
 import { uploadRoutes } from "../routes/uploads.js";
 import { asUser } from "../testing/as-user.js";
-import { type FakeQueue, type FakeStorage, fakeQueue, fakeStorage } from "../testing/fakes.js";
+import {
+  type FakeQueue,
+  type FakeStorage,
+  fakeQueue,
+  fakeStorage,
+  runOf,
+} from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
 import { addPerson } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
@@ -110,13 +118,13 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
       status: "queued",
       uploadId: upload.id,
     });
-    expect(queue.enqueued).toEqual([
+    expect(queue.added).toMatchObject([
       {
         task: "vector_ingest",
         input: { job_id: done.job.id, upload_id: upload.id },
-        runId: "run-1",
+        runId: runOf(1),
         // Whose share of the worker it takes (D-223).
-        metadata: { person: admin.id },
+        person: admin.id,
       },
     ]);
     expect(await apiError(uploads.complete(upload.id, undefined, admin))).toBe(
@@ -205,7 +213,7 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
     expect(await apiError(uploads.complete(id, parts, admin))).toBe("409 upload_incomplete");
     expect(await row(id)).toMatchObject({ status: "failed", multipart_upload_id: null });
     expect(storage.objects.size).toBe(0);
-    expect(queue.enqueued).toEqual([]);
+    expect(queue.added).toEqual([]);
   });
 
   it("pages, sorts and searches uploads by filename, % and _ literal (D-143)", async () => {
@@ -276,17 +284,20 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
     expect(await apiError(uploads.get("nope", admin))).toBe("404 upload_not_found");
   });
 
-  it("records a failed ingest job when Hatchet is down; the upload is still uploaded", async () => {
+  it("records neither the arrival nor a job when the run can't be added, and can be done again", async () => {
     const created = await uploads.create(
       { filename: "a.geojson", size: 3, contentType: "" },
       admin,
     );
     storage.objects.set((await row(created.upload.id)).storage_key, 3);
-    queue.failWith = new Error("UNAVAILABLE: No connection established");
-    const done = await uploads.complete(created.upload.id, undefined, admin);
-    expect(done.upload.status).toBe("uploaded");
-    expect(done.job.status).toBe("failed");
-    expect(done.job.error).toBe(notStartedMessage({ type: "vector_ingest", payload: null }));
+    queue.failWith = new Error("no room");
+    const complete = () => uploads.complete(created.upload.id, undefined, admin);
+    await expect(complete()).rejects.toThrow("no room");
+    expect((await row(created.upload.id)).status).toBe("pending");
+    expect(await db.$count(schema.jobs, eq(schema.jobs.uploadId, created.upload.id))).toBe(0);
+    queue.failWith = undefined;
+    const done = await complete();
+    expect([done.upload.status, done.job.status]).toEqual(["uploaded", "queued"]);
   });
 
   it("deletes an upload layer and starts the job that drops its table; registered tables stay", async () => {
@@ -327,12 +338,12 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
     const {
       jobs: [job],
     } = await jobs.list({ type: ["drop_uploaded_table"] }, "system");
-    expect(job).toMatchObject({ status: "queued", uploadId: upload.id, hatchetRunId: "run-1" });
-    expect(queue.enqueued).toEqual([
+    expect(job).toMatchObject({ status: "queued", uploadId: upload.id, runId: runOf(1) });
+    expect(queue.added).toMatchObject([
       {
         task: "drop_uploaded_table",
         input: { job_id: job?.id, table: "rivers_ab12" },
-        runId: "run-1",
+        runId: runOf(1),
       },
     ]);
     // karta-app never drops it: the worker does.
@@ -350,7 +361,7 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
     );
     const mine = await registry.registerTable({ schema: "public", table: "mine" });
     await registry.remove(mine.id, null);
-    expect(queue.enqueued).toHaveLength(1);
+    expect(queue.added).toHaveLength(1);
     const still = await testDb.query("superuser", "select to_regclass('public.mine') as t");
     expect(still.rows[0].t).not.toBeNull();
   });

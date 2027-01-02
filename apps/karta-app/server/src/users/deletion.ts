@@ -31,7 +31,7 @@ import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
-import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
+import type { DbOrTx, JobService } from "../jobs/service.js";
 import type { MapActor, MapService } from "../maps/service.js";
 import { isAdminNow } from "../permissions/manage.js";
 import { reason } from "../reason.js";
@@ -114,7 +114,7 @@ export interface PersonDataOptions {
   maps: Pick<MapService, "remove">;
   uploads: Pick<UploadService, "abort" | "delete">;
   teams: Pick<TeamService, "remove">;
-  jobs: Pick<JobService, "cancel" | "retry" | "enqueue">;
+  jobs: Pick<JobService, "cancel" | "retry">;
   audit: Pick<AuditService, "record">;
   log?: ((message: string) => void) | undefined;
   budgetMs?: number | undefined;
@@ -423,35 +423,25 @@ export function createPersonDataService(db: Db, options: PersonDataOptions): Per
           .for("update");
 
       /**
-       * The worker drops the tables: jobs that failed or were never queued are sent
-       * again. False when there is no time left.
+       * The worker drops the tables: jobs that failed are sent again. False when there is
+       * no time left.
        */
       async function sendDrops(): Promise<boolean> {
         const { rows } = await db.execute<{ id: string }>(sql`
           select j.id from karta.jobs j
           join karta.instance_settings a on a.key = ${approvalKey(id)}
           where j.type = 'drop_uploaded_table' and a.value -> 'tables' ? (j.payload ->> 'table')
-            and (j.status = 'failed' or (j.status = 'queued' and j.hatchet_run_id is null))
+            and j.status = 'failed'
           order by j.created_at, j.id`);
         for (const { id: jobId } of rows) {
           if (isOver()) return false;
-          const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, jobId));
-          if (!job) continue;
-          const sent = job.status === "failed" ? jobs.retry(jobId, "system") : jobs.enqueue(job);
-          mustBeQueued(
-            await sent.catch((e: unknown) => {
-              // Another request sent it.
-              if (e instanceof ApiError) return undefined;
-              throw e;
-            }),
-          );
+          await jobs.retry(jobId, "system").catch((e: unknown) => {
+            // Another request sent it.
+            if (!(e instanceof ApiError)) throw e;
+          });
           worked = true;
         }
         return true;
-      }
-
-      function mustBeQueued(job: JobRow | undefined): void {
-        if (job?.status === "failed") throw new Error(job.error ?? "The job failed.");
       }
 
       const deleteFile = (file: PersonData["files"][number], how: "abort" | "delete") =>
@@ -603,7 +593,7 @@ export function createPersonDataService(db: Db, options: PersonDataOptions): Per
           for (const { id: layerId } of data.layers) {
             if (isOver()) return await unfinished();
             await attempt(async () => {
-              const drop = await registry.remove(layerId, admin, {
+              await registry.remove(layerId, admin, {
                 within: async (tx, layer) => {
                   const approval = await hold(tx);
                   await judgeLayer(tx, layerId, approval);
@@ -623,7 +613,6 @@ export function createPersonDataService(db: Db, options: PersonDataOptions): Per
                   });
                 },
               });
-              mustBeQueued(drop);
             });
           }
           step = "deleting files";

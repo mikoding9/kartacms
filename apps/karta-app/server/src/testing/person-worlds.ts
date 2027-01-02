@@ -225,7 +225,7 @@ export async function addJob(
 ): Promise<string> {
   const id = randomUUID();
   await bench.sql(
-    `insert into karta.jobs (id, type, status, payload, layer_id, upload_id, created_by, hatchet_run_id)
+    `insert into karta.jobs (id, type, status, payload, layer_id, upload_id, created_by, run_id)
      values ($1::uuid, $2, $3::karta.job_status, $4, $5, $6, $7, 'run-of-' || $1::text)`,
     [
       id,
@@ -257,11 +257,11 @@ export async function finishLoad(
   return layer;
 }
 
-/** Does the worker's queued `drop_uploaded_table` jobs: only those that Hatchet was given. */
+/** Does the worker's queued `drop_uploaded_table` jobs. */
 export async function dropTables(bench: Bench): Promise<void> {
   const jobs = await bench.sql(
     `select id, payload ->> 'table' as name from karta.jobs
-     where type = 'drop_uploaded_table' and status = 'queued' and hatchet_run_id is not null`,
+     where type = 'drop_uploaded_table' and status = 'queued'`,
   );
   for (const { id, name } of jobs) {
     const [used] = await bench.sql("select 1 from karta.layers where source_table = $1", [name]);
@@ -294,21 +294,22 @@ export async function call(bench: Bench, method: string, path: string, body?: un
 
 /** Does something just after the nth job was cancelled, in the middle of the loop over them. */
 export function afterCancel(bench: Bench, work: () => Promise<unknown>, nth = 1) {
-  const { queue } = bench.api;
-  const cancel = queue.cancel;
+  const { jobs } = bench.api;
+  const cancel = jobs.cancel;
   let seen = 0;
   let done = false;
-  queue.cancel = async (run) => {
+  jobs.cancel = async (...args) => {
+    const job = await cancel(...args);
     if (++seen === nth) {
       await work();
       done = true;
     }
-    return cancel(run);
+    return job;
   };
   return {
     happened: () => done,
     restore() {
-      queue.cancel = cancel;
+      jobs.cancel = cancel;
     },
   };
 }

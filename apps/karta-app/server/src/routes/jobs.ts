@@ -99,7 +99,7 @@ export function jobRoutes(jobs: JobService, people: NamePeople = nameOwn): Hono<
 
 // --- OpenAPI (D-109) -----------------------------------------------------------------
 
-/** A job as the API returns it (`JobJson`): no payload, no Hatchet run id. */
+/** A job as the API returns it (`JobJson`): no payload, no run id of the queue. */
 export const JobSchema = named(
   "Job",
   `A background job. ${APP_NAME} owns the record (rule 8): its status, progress and result are the source of truth.`,

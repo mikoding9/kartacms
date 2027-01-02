@@ -1,6 +1,6 @@
 /**
  * When the background work last ran (D-185, D-191): written about each minute by a
- * replica whose rounds work and whose worker Hatchet has, read by the panel and the metrics.
+ * replica whose rounds work and whose worker the job queue has, read by the panel and the metrics.
  */
 import { isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
@@ -14,7 +14,7 @@ const START_SECONDS = 2 * 60;
 export interface BackgroundStatus {
   lastRoundAt: Date | null;
   stalled: boolean;
-  /** When Hatchet last had a karta-worker that takes jobs. */
+  /** When the queue last had a karta-worker that takes jobs. */
   workerSeenAt: Date | null;
   /** The background work runs, and there is no karta-worker: jobs wait. */
   workerStalled: boolean;

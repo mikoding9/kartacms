@@ -197,11 +197,11 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
   });
   const runner = () => createScheduleRunner(parts());
 
-  /** A round, and the runs it sent to Hatchet. */
+  /** A round, and the runs it added to the queue. */
   async function round(by = runner()): Promise<void> {
-    const before = api.queue.enqueued.length;
+    const before = api.queue.added.length;
     await by.round();
-    const sent = api.queue.enqueued.slice(before).filter((e) => e.task === "app_schedule_run");
+    const sent = api.queue.added.slice(before).filter((e) => e.task === "app_schedule_run");
     for (const { input, runId } of sent) {
       const context: TaskContext = { runId, retries: 0, signal: new AbortController().signal };
       await by.run(input, context);
@@ -282,7 +282,7 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
         recipe: { source, steps: [BUFFER] },
       });
       expect(job.payload.max_bytes).toBeUndefined();
-      expect(api.queue.enqueued.at(-1)?.task).toBe("recipe_run");
+      expect(api.queue.added.at(-1)?.task).toBe("recipe_run");
       const [entry] = await sql(
         "select actor_id, title from karta.audit_events where action = 'recipe.create' order by at desc limit 1",
       );
@@ -598,7 +598,7 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       await round();
       const [job] = await jobsOf(id);
       expect(job.payload).toMatchObject({ owner_id: pia.id, layer_id: id });
-      expect(api.queue.enqueued.at(-1)).toMatchObject({ task: "recipe_run" });
+      expect(api.queue.added.at(-1)).toMatchObject({ task: "recipe_run" });
       // Not twice while it runs.
       const again = await ask<{ error: string }>(mia, "PUT", `/layers/${id}/recipe`, { run: true });
       expect([again.status, again.json.error]).toEqual([409, "layer_busy"]);
@@ -643,14 +643,14 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       const ids = [await made([source]), await made([source]), await made([source])];
       await change(source);
       await Promise.all(Array.from({ length: 4 }, () => runner().round()));
-      const sent = api.queue.enqueued.filter((e) => e.task === "app_schedule_run");
+      const sent = api.queue.added.filter((e) => e.task === "app_schedule_run");
       expect(sent).toHaveLength(ids.length);
       const context = (runId: string): TaskContext => ({
         runId,
         retries: 0,
         signal: new AbortController().signal,
       });
-      // And each run once, also when Hatchet gives it to two.
+      // And each run once, also when the queue gives it to two.
       await Promise.allSettled(
         sent.flatMap(({ input, runId }) => [
           runner().run(input, context(runId)),
@@ -769,7 +769,7 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       await ask(mia, "POST", `/layers/${sent}/recipe/run`);
       const by = runner();
       await by.round();
-      const run = api.queue.enqueued.at(-1);
+      const run = api.queue.added.at(-1);
       expect((await save(sent, { every: null })).status).toBe(200);
       const context = { runId: run?.runId ?? "", retries: 0, signal: new AbortController().signal };
       expect(await by.run(run?.input ?? {}, context)).toEqual({ outcome: "gone" });
@@ -856,7 +856,7 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       expect([refused.status, refused.json.error]).toEqual([409, "made_too_often"]);
       expect(refused.json.message).toMatch(/Wait some minutes/);
       await round();
-      expect(api.queue.enqueued).toEqual([]);
+      expect(api.queue.added).toEqual([]);
       expect(await jobsOf(id)).toHaveLength(0);
       expect(await schedule(id)).toMatchObject({ failures: 0, last_status: null });
       await sql(
@@ -872,7 +872,7 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
       await ask(mia, "POST", `/layers/${id}/recipe/run`);
       const by = runner();
       await by.round();
-      const [sent] = api.queue.enqueued;
+      const [sent] = api.queue.added;
       await sql(
         `insert into karta.retired_tables (schema_name, table_name, layer_id)
          select 'karta_data', 'old_' || gen_random_uuid(), $1 from generate_series(1, 3)`,
@@ -999,9 +999,9 @@ describe.skipIf(!adminUrl)("layers made from others (integration, D-253)", () =>
             expect(row.last_status).not.toBe("failed");
           }
           // Nor sent again while it has to wait.
-          const sent = api.queue.enqueued.length;
+          const sent = api.queue.added.length;
           await round(by);
-          expect(api.queue.enqueued).toHaveLength(sent);
+          expect(api.queue.added).toHaveLength(sent);
           const [open] = jobs.filter((job) => job.status === "queued");
           await sql(
             "update karta.recipes set bytes = 200, made_at = now(), source_state = '{}' where layer_id = $1",

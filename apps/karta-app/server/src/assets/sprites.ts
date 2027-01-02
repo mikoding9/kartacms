@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { notifyCatalog } from "../catalog/notify.js";
-import type { Db } from "../db/client.js";
+import type { Db, Tx } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
@@ -130,7 +130,7 @@ function cleanSetName(name: string): string {
 export function createSpriteSetService(
   db: Db,
   storage: Storage,
-  jobs: Pick<JobService, "record" | "enqueue">,
+  jobs: Pick<JobService, "record">,
   options: { pubBaseUrl: string },
 ): SpriteSetService {
   const pubBaseUrl = options.pubBaseUrl.replace(/\/+$/, "");
@@ -197,11 +197,7 @@ export function createSpriteSetService(
   }
 
   /** Records a sprite_build job for the set in the caller's transaction. */
-  function recordBuild(
-    tx: Parameters<Parameters<Db["transaction"]>[0]>[0],
-    setId: string,
-    userId: string | null,
-  ): Promise<JobRow> {
+  function recordBuild(tx: Tx, setId: string, userId: string | null): Promise<JobRow> {
     return jobs.record(tx, {
       type: "sprite_build",
       payload: { sprite_set_id: setId },
@@ -250,9 +246,8 @@ export function createSpriteSetService(
       const name = changes.name === undefined ? undefined : cleanSetName(changes.name);
       const before = await getSet(givenId);
       const id = before.id;
-      let build: JobRow | undefined;
       try {
-        build = await transact(db, async (tx) => {
+        await transact(db, async (tx) => {
           // The slug stays: styles refer to it.
           await tx
             .update(schema.spriteSets)
@@ -263,13 +258,13 @@ export function createSpriteSetService(
             })
             .where(eq(schema.spriteSets.id, id));
           await notifyCatalog(tx, { entity: "sprite_set", id, action: "update" });
-          if (changes.sdf === undefined || changes.sdf === before.sdf) return undefined;
+          if (changes.sdf === undefined || changes.sdf === before.sdf) return;
           const [icon] = await tx
             .select({ id: schema.icons.id })
             .from(schema.icons)
             .where(eq(schema.icons.spriteSetId, id))
             .limit(1);
-          return icon ? recordBuild(tx, id, userId) : undefined;
+          if (icon) await recordBuild(tx, id, userId);
         });
       } catch (e) {
         nameTakenError(
@@ -282,7 +277,6 @@ export function createSpriteSetService(
             ),
         );
       }
-      if (build) await jobs.enqueue(build);
       return one(id);
     },
 
@@ -387,9 +381,8 @@ export function createSpriteSetService(
         if (pgError(e)?.code === "23503") throw setNotFound(setId); // deleted meanwhile
         nameTakenError(e, () => iconNameTaken(checked[0]?.name ?? ""));
       }
-      const job = await jobs.enqueue(result.job);
       const icons = [...result.icons].sort((a, b) => a.name.localeCompare(b.name));
-      return { icons: icons.map(iconToJson), job: jobToJson(job) };
+      return { icons: icons.map(iconToJson), job: jobToJson(result.job) };
     },
 
     async iconSvg(setId, iconId) {
@@ -422,8 +415,7 @@ export function createSpriteSetService(
       } catch (e) {
         nameTakenError(e, () => iconNameTaken(name));
       }
-      const job = await jobs.enqueue(result.job);
-      return { icon: iconToJson(result.icon), job: jobToJson(job) };
+      return { icon: iconToJson(result.icon), job: jobToJson(result.job) };
     },
 
     async removeIcon(givenSetId, iconId, userId) {
@@ -438,7 +430,7 @@ export function createSpriteSetService(
         return recordBuild(tx, setId, userId);
       });
       // The SVG stays until the cleanup task: a build running now may still read it.
-      return { job: jobToJson(await jobs.enqueue(recorded)) };
+      return { job: jobToJson(recorded) };
     },
   };
 }

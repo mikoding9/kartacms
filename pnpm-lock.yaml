@@ -61,6 +61,9 @@ importers:
       '@modelcontextprotocol/server':
         specifier: ^2.6.0
         version: 2.6.0
+      '@stablemates/workhorse':
+        specifier: 1.5.0
+        version: 1.5.0
       better-auth:
         specifier: ^1.7.32
         version: 1.7.32(@opentelemetry/api@1.9.1)(drizzle-orm@0.45.4(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(pg@8.23.1)
@@ -119,6 +122,9 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(jsdom@31.3.0(@noble/hashes@2.5.1))(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      workhorse-1-4:
+        specifier: npm:@stablemates/workhorse@1.4.0
+        version: '@stablemates/workhorse@1.4.0'
 
   apps/karta-app/web:
     dependencies:
@@ -2172,6 +2178,34 @@ packages:
 
   '@shikijs/vscode-textmate@10.1.0':
     resolution: {integrity: sha512-cVBuhDQjBZaNMTwBquYfPydrUP+E3hE6oYGasx8h6ZrODIM7/r+gxLDXdd66oszbrggZHEntdE6j+5gYIVyMWQ==}
+
+  '@stablemates/workhorse-dashboard-contract@1.4.0':
+    resolution: {integrity: sha512-nhdF/f1PguR10vpkpDT3OpUFS2XQokaranOBButzE0geUGWz22p6zfCN5lfp/XpczeVdQ91aaRyiAo9UUfYIKQ==}
+    engines: {node: '>=22'}
+
+  '@stablemates/workhorse-dashboard-contract@1.5.0':
+    resolution: {integrity: sha512-b1/tNTw4ECj6CByWGrlUS3Yr67of9d/iJjCFpfNHqGLsWUz/AEeNr6Xc5uWpAAP7zMnCXf//im7F0E43Kc5osA==}
+    engines: {node: '>=22'}
+
+  '@stablemates/workhorse@1.4.0':
+    resolution: {integrity: sha512-dszFkhWN35SPE7z7GD8B5X+XDhw6X1nH3vbK3uGqqAskXqG1ICxEEnt7NowzNGPP8taTE2gaFacRXaDEGqNv8g==}
+    engines: {node: '>=22'}
+    hasBin: true
+    peerDependencies:
+      '@stablemates/workhorse-dashboard': '>=1.0.0 <2.0.0'
+    peerDependenciesMeta:
+      '@stablemates/workhorse-dashboard':
+        optional: true
+
+  '@stablemates/workhorse@1.5.0':
+    resolution: {integrity: sha512-ZT9gMnzktKPmOuZyPjM3uNRrKvB0MJtcp0jrOwA4m6aFdR8zy61ydSQctyS8Du4T8yipfLBTgSPkcC0nCmX/uQ==}
+    engines: {node: '>=22'}
+    hasBin: true
+    peerDependencies:
+      '@stablemates/workhorse-dashboard': '>=1.0.0 <2.0.0'
+    peerDependenciesMeta:
+      '@stablemates/workhorse-dashboard':
+        optional: true
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
@@ -6762,6 +6796,28 @@ snapshots:
       '@types/hast': 3.0.5
 
   '@shikijs/vscode-textmate@10.1.0': {}
+
+  '@stablemates/workhorse-dashboard-contract@1.4.0': {}
+
+  '@stablemates/workhorse-dashboard-contract@1.5.0': {}
+
+  '@stablemates/workhorse@1.4.0':
+    dependencies:
+      '@stablemates/workhorse-dashboard-contract': 1.4.0
+      '@types/pg': 8.23.1
+      ajv: 8.20.0
+      pg: 8.23.1
+    transitivePeerDependencies:
+      - pg-native
+
+  '@stablemates/workhorse@1.5.0':
+    dependencies:
+      '@stablemates/workhorse-dashboard-contract': 1.5.0
+      '@types/pg': 8.23.1
+      ajv: 8.20.0
+      pg: 8.23.1
+    transitivePeerDependencies:
+      - pg-native
 
   '@standard-schema/spec@1.1.0': {}
 

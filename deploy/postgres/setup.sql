@@ -77,8 +77,9 @@ SELECT format('CREATE DATABASE %I', :'db') WHERE NOT EXISTS (SELECT FROM pg_data
 REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"db" TO :"owner_role", :"app_role", :"worker_role";
 -- The migration role creates kartaCMS's schemas (CREATE SCHEMA IF NOT EXISTS
--- checks this privilege even when the schema exists).
-GRANT CREATE ON DATABASE :"db" TO :"owner_role";
+-- checks this privilege even when the schema exists). The job queue makes temporary
+-- tables, as that role, when it makes the tables for its next days.
+GRANT CREATE, TEMPORARY ON DATABASE :"db" TO :"owner_role";
 
 \if :{?hatchet_pw}
 SELECT format('CREATE ROLE hatchet LOGIN PASSWORD %L', :'hatchet_pw')

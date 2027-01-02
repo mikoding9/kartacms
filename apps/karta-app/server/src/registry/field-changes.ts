@@ -87,7 +87,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function createFieldChangeService(
   db: Db,
-  options: { dataSchema: string; jobs: Pick<JobService, "record" | "enqueue"> },
+  options: { dataSchema: string; jobs: Pick<JobService, "record"> },
 ): FieldChangeService {
   const { jobs, dataSchema } = options;
 
@@ -245,7 +245,7 @@ export function createFieldChangeService(
       | { action: "remove"; name: string }
     >,
   ): Promise<JobRow> {
-    const job = await transact(db, async (tx) => {
+    return transact(db, async (tx) => {
       const { layer, isAdmin } = await assertManages(tx, actor, layerId);
       assertChangeable(layer);
       await refuseRecipe(tx, layer.id);
@@ -265,7 +265,6 @@ export function createFieldChangeService(
         createdBy: actor.id,
       });
     });
-    return jobs.enqueue(job); // after commit (D-061)
   }
 
   return {
@@ -332,7 +331,7 @@ export function createFieldChangeService(
     },
 
     async createEmpty(input, user) {
-      const job = await transact(db, async (tx) => {
+      return transact(db, async (tx) => {
         await assertUploadTeam(tx, await uploadRights(tx, user), input.teamId);
         const fields = checkedFields(input.fields);
         return jobs.record(tx, {
@@ -346,7 +345,6 @@ export function createFieldChangeService(
           createdBy: user.id,
         });
       });
-      return jobs.enqueue(job);
     },
   };
 }

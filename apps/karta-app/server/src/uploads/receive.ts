@@ -8,7 +8,7 @@ import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
-import type { DbOrTx, JobRow } from "../jobs/service.js";
+import type { DbOrTx } from "../jobs/service.js";
 import { chunked } from "../storage/storage.js";
 import type { UploadedPart } from "../storage/types.js";
 import { discard } from "./abort.js";
@@ -175,18 +175,17 @@ export function createUploadReceiving(
         if (pgError(e)?.constraint === "uploads_sample_key") throw sampleExists();
         throw e;
       }
-      let job: JobRow;
       try {
         await storage.put(storageKey, body, { contentType });
         const head = await storage.head(storageKey);
         if (head?.size !== size) {
           throw new Error(`Storage has ${head?.size ?? "no"} bytes of a file of ${size}.`);
         }
-        job = await transact(db, async (tx) => {
+        await transact(db, async (tx) => {
           await may(tx);
           const done = await markUploaded(tx, id);
           if (!done) throw notPending(await load(db, id));
-          return recordLoad(tx, jobs, done, {
+          await recordLoad(tx, jobs, done, {
             kind: "vector",
             replace: undefined,
             keepRowRules: false,
@@ -198,8 +197,6 @@ export function createUploadReceiving(
         await discard(deps, id);
         throw e;
       }
-      // After commit (D-061). A failure is recorded on the job.
-      await jobs.enqueue(job);
     },
   };
 }
