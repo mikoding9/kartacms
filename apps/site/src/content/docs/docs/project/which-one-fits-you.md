@@ -47,7 +47,7 @@ Choose **GeoNode** when:
 Choose **Martin** when:
 
 - you already have developers who build the map, and tiles are the only missing part;
-- you want one small program to run, with no job queue or object storage beside it;
+- you want one small program to run, with no worker or object storage beside it;
 - nobody needs to upload, style or share anything in a browser.
 
 ## When Karta fits

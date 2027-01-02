@@ -5,6 +5,18 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.19.0
+
+Karta needs one service less. The job queue is now in its own PostgreSQL.
+
+- **Two services instead of three:** PostgreSQL with PostGIS, and S3-compatible storage. Hatchet, which kept the queue until now, is gone. Karta now uses [Workhorse](https://github.com/stablemates/workhorse), an open-source library that keeps its jobs in PostgreSQL.
+- **An easier first start.** There is no access token to make. After `.env`, it is `docker compose up -d`.
+- **Less work at rest.** In a test of the two queues alone, PostgreSQL had about 1 transaction a second instead of 47 to 50 while nothing happened.
+- **A job and its record are written together,** so neither can be there without the other.
+- **Jobs survive a restart of PostgreSQL.** They wait for it, or begin again.
+- **Taking turns.** When several people load files or build layers, one long list no longer holds up the others.
+- **Before you upgrade:** this version needs [a few steps more than usual](/docs/operate/backup-restore-and-upgrade/#from-0180-or-older-to-0190). Make a backup first. Jobs that have not finished are marked as failed, and you can start them again.
+
 ## 0.18.0
 
 2 January 2027. Karta works on AWS, and asks much less of a server while nothing happens.

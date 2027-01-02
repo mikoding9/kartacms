@@ -45,12 +45,10 @@ Leave the other addresses as they are. They point to `app.localhost` and `storag
 
 ```sh
 docker compose pull
-docker compose up -d hatchet-lite
-deploy/hatchet/create-token.sh
 docker compose up -d
 ```
 
-The first command downloads Karta, and takes a few minutes. The second starts the job queue, Hatchet, with its database. The third waits until Hatchet is ready and gives Karta an access token for it. You run it only once. The last command starts the rest.
+The first command downloads Karta, and takes a few minutes. The second starts it. At the first start, Karta also sets up its database.
 
 :::note[If a port is already in use]
 Docker then says `port is already allocated`. Karta itself uses ports 80 and 443: stop the other program that holds one of them. The services behind it use more ports, which only your own computer reaches. **If you already have PostgreSQL, it probably holds port 5432.** Give Karta's another one in `.env`, and run the command again:
@@ -59,7 +57,6 @@ Docker then says `port is already allocated`. Karta itself uses ports 80 and 443
 |---|---|---|
 | 5432 | `KARTA_POSTGRES_PORT` | PostgreSQL |
 | 9000 and 9001 | `KARTA_RUSTFS_PORT` and `KARTA_RUSTFS_CONSOLE_PORT` | Storage |
-| 8888 and 7077 | `KARTA_HATCHET_PORT` and `KARTA_HATCHET_GRPC_PORT` | Hatchet |
 | 3000 | `KARTA_APP_PORT` | Karta without the web server in front |
 :::
 

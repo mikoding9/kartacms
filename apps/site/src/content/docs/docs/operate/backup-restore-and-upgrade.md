@@ -13,6 +13,8 @@ Keep a copy of your data, put it back, and move to a new version. The commands a
 | All files: uploads, published layers, photos, icons | The storage |
 | Your settings and secrets | `.env` |
 
+The queue of background jobs is not in the backup. Karta's own record of each job is.
+
 Stored secrets can only be read with the `KARTA_SECRETS_KEY` they were made with. Keep it safe.
 
 ## Back up
@@ -60,7 +62,7 @@ If your PostgreSQL runs elsewhere, the script stops and says so. Use your provid
 
 If you had unlocked a registered table for editing, and the backup held that table, it is locked again after the restore. Unlock it again on the layer's page.
 
-**This replaces the database.** Jobs that were running when the backup was made are marked as failed, and you can start them again on the Jobs page.
+**This replaces the database.** Jobs that had not finished when the backup was made are marked as failed about a minute after the start, and you can start them again on the Jobs page.
 
 Try a restore on another machine once, before you need it.
 
@@ -69,6 +71,8 @@ Try a restore on another machine once, before you need it.
 There is no way back to an older version except a restore, so make a backup first.
 
 If your version is older than 0.13.0, upgrade to 0.16.0 first and start it once. Then go on to the newest.
+
+If it is older than 0.19.0, also follow [these steps](#from-0180-or-older-to-0190).
 
 1. Read the [changelog](https://github.com/mikoding9/kartacms/blob/main/CHANGELOG.md) for every version between yours and the new one. "Upgrading from" says what you must do.
 2. Back up.
@@ -88,6 +92,32 @@ If your version is older than 0.13.0, upgrade to 0.16.0 first and start it once.
    ```sh
    docker image rm ghcr.io/mikoding9/kartacms/karta-app:<old> ghcr.io/mikoding9/kartacms/karta-worker:<old>
    ```
+
+### From 0.18.0 or older to 0.19.0
+
+Version 0.19.0 has no Hatchet any more. Its job queue is in PostgreSQL. This upgrade needs a few steps more, once:
+
+1. Wait until the Jobs page shows no job that is queued or running.
+2. Back up: `scripts/backup.sh`. It is the only way back.
+3. Stop Karta, on every machine that runs a part of it: `docker compose stop karta-app karta-worker`, and `karta-background` if you have one.
+4. Give Karta's database role one right:
+
+   ```sh
+   docker compose exec postgres psql -U postgres -d karta -c 'GRANT TEMPORARY ON DATABASE karta TO karta_owner'
+   ```
+
+   If your PostgreSQL runs elsewhere, run the new `scripts/db-setup.sh` again after the next step.
+5. Put the new files in place, and set `KARTA_VERSION`. If `COMPOSE_FILE` in `.env` names `deploy/compose.hatchet.yaml`, take it out.
+6. Start it. The last option removes the container of Hatchet:
+
+   ```sh
+   docker compose pull
+   docker compose up -d --remove-orphans
+   ```
+
+Jobs that had not finished are marked as failed after about a minute. Start them again on the Jobs page. Lines in `.env` that begin with `HATCHET_` do no harm. The operations document says [how to remove the rest of Hatchet](https://github.com/mikoding9/kartacms/blob/release/docs/operations.md#from-hatchet-to-the-queue-in-postgresql).
+
+### A new version of PostgreSQL
 
 When a release moves to a new major version of PostgreSQL, the old data cannot be opened directly. The changelog says so. Back up with the old version, and restore with the new one.
 

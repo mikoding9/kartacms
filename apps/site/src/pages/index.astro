@@ -15,8 +15,6 @@ import { demo, links, VERSION } from "../links";
 
 // The start step of the quick start. Change both together.
 const START = `docker compose pull
-docker compose up -d hatchet-lite
-deploy/hatchet/create-token.sh
 docker compose up -d`;
 
 // Each step hangs beside a picture drawn in code after a work by Paul Klee.
@@ -172,9 +170,8 @@ const addresses = [
 const parts = [
   { name: "karta-app", icon: "app", text: "The admin panel, the APIs and the tiles" },
   { name: "karta-worker", icon: "worker", text: "Loads files and builds layers in the background" },
-  { name: "PostgreSQL and PostGIS", icon: "database", text: "Your tables, uploaded data and Karta's records" },
+  { name: "PostgreSQL and PostGIS", icon: "database", text: "Your tables, uploaded data, Karta's records and its job queue" },
   { name: "S3-compatible storage", icon: "storage", text: "Uploads, published layers and exports" },
-  { name: "Hatchet", icon: "queue", text: "The queue of background jobs" },
 ] as const;
 const home = new URL("/", Astro.site).href;
 const about = {
@@ -419,8 +416,8 @@ const about = {
       <div>
         <h2>Run it on your own server</h2>
         <p class="intro">
-          Docker Compose starts all five parts on one machine. You can also use a PostgreSQL, storage
-          or Hatchet that you already have.
+          Docker Compose starts all four parts on one machine. You can also use a PostgreSQL or a
+          storage that you already have.
         </p>
         <div class="actions">
           <ButtonLink href={links.getStarted} icon="laptop">Start on your computer</ButtonLink>

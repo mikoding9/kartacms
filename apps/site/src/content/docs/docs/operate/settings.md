@@ -48,7 +48,7 @@ Leave these out to use the included PostgreSQL.
 |---|---|
 | `KARTA_DATABASE_URL` | For `karta-app`, as the role `karta_app` |
 | `KARTA_MIGRATION_DATABASE_URL` | For changes to Karta's own tables, as `karta_owner` |
-| `KARTA_WORKER_DATABASE_URL` | For the worker, as `karta_worker` |
+| `KARTA_WORKER_DATABASE_URL` | For the worker, as `karta_worker`. A direct address, not one of a pooler in transaction mode |
 | `KARTA_LISTEN_DATABASE_URL` | A direct address, if the first one goes through a pooler in transaction mode |
 | `KARTA_DB_STATEMENT_TIMEOUT` | The longest a query may take. `30s` by default |
 | `KARTA_PUBLIC_QUERY_TIMEOUT_SECONDS` | How long a query for a visitor may take, for tiles, features and search, and how long it may wait for its turn, 1 to 300 seconds. 15 by default |
@@ -69,15 +69,6 @@ Add `?sslmode=require` for a managed server, such as Amazon RDS. It encrypts the
 | `KARTA_STORAGE_ADMIN_ACCESS_KEY`, `KARTA_STORAGE_ADMIN_SECRET_KEY` | The main key of the included RustFS. Only the set-up uses it |
 
 See [Storage keys](/docs/operate/docker-compose/#storage-keys) for what each key may do.
-
-## Hatchet
-
-| Setting | What it is |
-|---|---|
-| `HATCHET_CLIENT_TOKEN` | The access token. `create-token.sh` fills it in for the included Hatchet Lite, for 5 years |
-| `HATCHET_ALLOW_SIGNUP` | `true` lets people make accounts in the dashboard of the included Hatchet. Off by default |
-| `HATCHET_DB_MAX_CONNECTIONS` | How many connections to its database the included Hatchet may open in each of its groups. 50 by default. Use 15, which makes about 44 in total, if your PostgreSQL allows fewer than 100 |
-| `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_SERVER_URL`, `HATCHET_CLIENT_TLS_STRATEGY` | Only for a Hatchet elsewhere |
 
 ## Uploads and files
 

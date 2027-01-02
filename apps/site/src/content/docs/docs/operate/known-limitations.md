@@ -80,11 +80,14 @@ What Karta does not do, or does only in part, so that you can plan for it. The [
 ## Running it
 
 - The scripts back up the included PostgreSQL only. They do not encrypt or rotate backups.
-- The included PostgreSQL, storage and Hatchet do not encrypt their connections. Keep them on one machine or a private network.
+- The included PostgreSQL and storage do not encrypt their connections. Keep them on one machine or a private network.
 - Karta limits sign-in attempts, password guesses, bad API keys and the searches of the map viewer. Each copy of `karta-app` counts for itself. For tiles and everything else, use what stands in front of Karta.
 - Karta cannot tell whether the numbers of a [custom tool](/docs/operate/custom-tools/) are right, and a tool can fill the disk. How Karta speaks with tools can still change before version 1.0.
 - Email that cannot be sent is not tried again.
+- The job queue has no page of its own. The panel shows the jobs, and [a query](/docs/operate/monitoring/#look-into-the-job-queue) shows the queue.
+- The job queue depends on [Workhorse](https://github.com/stablemates/workhorse), a young library: its first release was in September 2026. Karta uses one fixed version of it, which is tested with each release.
+- If a worker cannot reach PostgreSQL for more than a minute, another one takes its job. Both can then work on it for a while. Only one result is kept.
 - An installation from before 0.9.0 has no `KARTA_SECRETS_KEY` unless you set it. Without it, a webhook, a remote layer with a secret and a schedule with a header are refused. Set it as [Settings](/docs/operate/settings/) says.
 - After a restore, a registered table that you had unlocked for editing can be locked again. Unlock it again.
-- [Memory](/docs/operate/requirements/#memory) was measured on a Mac with limits and on two small servers at AWS, not with other providers. There are no figures for processor use.
+- [Memory](/docs/operate/requirements/#memory) was measured on a Mac with limits and on two small servers at AWS, not with other providers. Both tests were made before 0.19.0, with a separate job queue. There are no figures for processor use.
 - Before version 1.0.0, a release can change the API. The changelog says how.

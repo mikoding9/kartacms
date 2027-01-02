@@ -1,6 +1,6 @@
 ---
 title: Requirements
-description: "What Karta needs to run: Docker, PostgreSQL with PostGIS, S3-compatible storage and Hatchet."
+description: "What Karta needs to run: Docker, PostgreSQL with PostGIS, and S3-compatible storage."
 ---
 
 What you need before you install Karta. On one machine, Docker is enough: the Compose files start everything else for you.
@@ -16,10 +16,9 @@ What you need before you install Karta. On one machine, Docker is enough: the Co
 | On the server | Recommended | Smallest that passed our test |
 |---|---|---|
 | Everything | 4 GB | 2 GB, with swap |
-| Karta's two containers and Hatchet Lite | 2 GB | 1 GB, with swap |
 | Karta's two containers only | 2 GB | 1 GB, with swap |
 
-In the last two rows, PostgreSQL and storage run somewhere else.
+In the last row, PostgreSQL and storage run somewhere else.
 
 **Don't run everything on 1 GB.** We tried it on a rented server, with only the files elsewhere. Karta started and passed our checks, but publishing a large layer took 11 minutes, and processing a large image failed once.
 
@@ -46,23 +45,25 @@ We tested with two processor cores, a layer of 200,000 polygons and a 100-megapi
 | Process the image, with visitors | 2 and a half minutes | 12 minutes, and failed once |
 | 95% of published tiles within | 0.08 seconds | 0.21 seconds |
 
+Both versions still had Hatchet, a separate job queue, which took some of the memory. From 0.19.0 on the queue is in PostgreSQL, and we haven't measured again yet.
+
 Larger data needs more memory. [The full results and the method](https://github.com/mikoding9/kartacms/blob/release/docs/benchmarks.md) are in the repository.
 
-## Three services
+## Two services
 
-Karta's own two containers need three services. The Compose files include all three, or you can use your own.
+Karta's own two containers need two services. The Compose files include both, or you can use your own.
 
 | Service | What it holds | Included |
 |---|---|---|
-| **PostgreSQL with PostGIS** | Your tables, uploaded data, and Karta's own records | PostgreSQL 18 with PostGIS 3.6 |
+| **PostgreSQL with PostGIS** | Your tables, uploaded data, Karta's own records and its job queue | PostgreSQL 18 with PostGIS 3.6 |
 | **S3-compatible storage** | Uploads, published layers, exports, icons and fonts | RustFS |
-| **Hatchet** | The queue of background jobs | Hatchet Lite |
 
 If you use your own:
 
 - **PostgreSQL** must have PostGIS available. You create Karta's database roles once, with a script that comes with Karta.
 - **Storage** needs a bucket, its keys, and rules (CORS) that let browsers read from it.
-- **Hatchet** needs an access token from its dashboard.
+
+The job queue is not a service of its own. Karta uses [Workhorse](https://github.com/stablemates/workhorse), an open-source library (Apache-2.0) that keeps the jobs in the same PostgreSQL. There is nothing to install or set up for it.
 
 Karta is tested with the included versions. No oldest supported version of PostgreSQL or PostGIS has been set.
 

@@ -60,7 +60,7 @@ One task per page, in five groups in the sidebar: Add data, Edit data, Make and 
 
 | Page | Source |
 |---|---|
-| Requirements | `docs/architecture/05-deployment.md`: PostgreSQL with PostGIS, S3-compatible storage, Hatchet |
+| Requirements | `docs/architecture/05-deployment.md`: PostgreSQL with PostGIS, S3-compatible storage |
 | Deploy on one machine with Docker Compose | Adapted from `docs/architecture/05-deployment.md` ("Option A") |
 | Settings reference (`KARTA_*` variables) | Generated or adapted from `.env.example` and `05-deployment.md`. Every variable, its default, and what it does |
 | Email | `05-deployment.md` (D-120) |
