@@ -38,7 +38,7 @@
     "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11",
     "pbf": "^5.2.1",
-    "tsx": "^4.23.16",
+    "tsx": "^4.23.18",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",
     "workhorse-1-4": "npm:@stablemates/workhorse@1.4.0"
