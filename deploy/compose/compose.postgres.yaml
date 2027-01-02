@@ -8,7 +8,7 @@
 services:
   postgres:
     # Multi-arch PostgreSQL + PostGIS (postgis/postgis is amd64 only), D-147.
-    image: ${KARTA_POSTGRES_IMAGE:-imresamu/postgis:18-3.6.1-alpine3.23@sha256:10a1b2f0af51c34166a8530e2fcb4b3335415f34ec95c8d3a3bb8e06031b2ae8}
+    image: ${KARTA_POSTGRES_IMAGE:-imresamu/postgis:18-3.6.1-alpine3.23@sha256:02fb9fedf3324e29242d75e744b13653f1dd913bec597def09890b35d948ef09}
     # The image's own start, with a limit on the memory of each process (D-253).
     entrypoint: ["bash", "/karta/start.sh"]
     command: ["postgres"]
