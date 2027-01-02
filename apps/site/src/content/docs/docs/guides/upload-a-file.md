@@ -44,7 +44,16 @@ After a layer's data was [replaced](/docs/guides/replace-a-layers-data/), the fi
 
 ## Coordinate systems
 
-Karta keeps the coordinate system of the file and converts for the map. A Shapefile needs its `.prj` file inside the zip. A file that does not say which system it uses is refused, except GeoJSON, which is always longitude and latitude (WGS84).
+A coordinate system says where on Earth the numbers in a file are. Karta keeps the system of the file and converts for the map, so most of the time you have nothing to do.
+
+- **The file names its system:** Karta uses it. For a Shapefile, that is the `.prj` file inside the zip.
+- **The file names none:** the job stops and asks. Choose the system there, and Karta loads the same file again. You don't need to upload it a second time.
+- **GeoJSON and CSV** are read as longitude and latitude (WGS84). If the numbers can't be that, for example because they are metres, Karta asks as well.
+- **KML** is always longitude and latitude.
+
+You can also choose the system before you upload, next to the file's name. Search by name, such as `UTM 48S`, or by EPSG number, such as `32748`.
+
+**Your choice doesn't convert the data.** It tells Karta how to read the numbers, and it goes before what the file says. So change it only if the file names no system, or a wrong one. Karta doesn't guess, because the same numbers fit many places.
 
 ## CSV files
 
@@ -55,7 +64,7 @@ A CSV file needs its position in one of these forms. Upper and lower case do not
 | Two columns | `lon`, `lng`, `long`, `x` or `easting`, with `lat`, `y` or `northing` |
 | One column with shapes as WKT text | `wkt`, `geom` or `the_geom` |
 
-- The coordinates are read as longitude and latitude. If yours use another system, choose it in the upload form.
+- The coordinates are read as longitude and latitude. If yours use another system, [choose it](#coordinate-systems).
 - Rows without a position are left out, and the job says how many.
 - Save an Excel file as CSV first. UTF-8 is best (in Excel: "CSV UTF-8").
 - A file that is not UTF-8 is read as Windows-1252, the encoding Excel uses for western languages, and the job says so. If letters look wrong on the map, save the file as UTF-8 and upload it again.
@@ -66,7 +75,7 @@ Karta keeps the name and description of each placemark. Its colours, extra data 
 
 ## If the job fails
 
-The job's page says why, in words. Common reasons are a missing coordinate system, a CSV without position columns, and coordinates that do not fit the chosen system. Fix the file and upload it again.
+The job's page says why, in words. A common one is a missing coordinate system: choose it there, and the file is loaded again. For others, such as a CSV without position columns, fix the file and upload it again.
 
 ## Next
 

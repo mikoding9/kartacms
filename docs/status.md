@@ -10,7 +10,7 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 
 **Data in**
 - Register an existing PostGIS table or view as a layer, without changing it. Refresh reads its columns again (D-132). A view whose key repeats is refused at registration.
-- Upload GeoPackage, GeoJSON, FlatGeobuf, zipped Shapefile, CSV with coordinates or WKT, KML and KMZ, straight to storage, in parts (D-058, D-119). A CSV that is not UTF-8 is read as Windows-1252, and the job says so. A layer can also start empty (D-179).
+- Upload GeoPackage, GeoJSON, FlatGeobuf, zipped Shapefile, CSV with coordinates or WKT, KML and KMZ, straight to storage, in parts (D-058, D-119). A CSV that is not UTF-8 is read as Windows-1252, and the job says so. A person can choose the file's coordinate system, also after a load failed because the file names none (D-281). A layer can also start empty (D-179).
 - Upload rasters: GeoTIFF, JPEG 2000, Erdas Imagine, ASCII grid. The worker builds a Web Mercator COG and raster tiles (D-102 to D-107).
 - Replace a layer's data with a new file; styles, permissions, maps and addresses stay (D-116). Reload it from a web address on a schedule, and refresh registered tables on the same schedules (D-176).
 - Remote layers: raster XYZ, WMS, vector tiles, TileJSON and PMTiles, as they are or through a guarded proxy with an encrypted secret (D-091 to D-096).
