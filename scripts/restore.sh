@@ -121,14 +121,14 @@ if [[ "$scope" == full ]]; then
   say "re-creating the karta database from the dump"
   psql_super -d postgres -c 'DROP DATABASE IF EXISTS karta WITH (FORCE)'
   docker compose exec -T postgres pg_restore -U postgres --exit-on-error --create -d postgres <"$backup/karta.dump"
-  # The dump has the database's rights as they were. One from before 0.19 lacks this one,
-  # which the job queue needs (D-279).
-  psql_super -d karta -c 'GRANT TEMPORARY ON DATABASE karta TO karta_owner'
 else
   say "replacing the karta and $data_schema schemas from the dump"
   psql_super -d karta -c "DROP SCHEMA IF EXISTS karta CASCADE; DROP SCHEMA IF EXISTS \"$data_schema\" CASCADE; DROP SCHEMA IF EXISTS workhorse CASCADE;"
   docker compose exec -T postgres pg_restore -U postgres --exit-on-error -d karta <"$backup/karta.dump"
 fi
+# The database's rights are as they were, here or in the dump. One from before 0.19 lacks this
+# one, which the job queue needs (D-279).
+psql_super -d karta -c 'GRANT TEMPORARY ON DATABASE karta TO karta_owner'
 # karta-app marks these as failed soon after it starts, as the job queue doesn't know them, and
 # releases what they held (D-155).
 unfinished="$(psql_super -d karta -Atc "SELECT count(*) FROM karta.jobs WHERE status IN ('queued', 'running')")"

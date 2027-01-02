@@ -45,6 +45,7 @@ Also from 0.13.0 or later. `docker compose up -d` alone is not enough this time.
 
 - **Hatchet:** its container, its database and its dashboard. What people need to know of a job is on the Jobs page. For the queue itself there are [queries](docs/operations.md#look-into-the-job-queue).
 - `deploy/compose.hatchet.yaml` and `deploy/hatchet/create-token.sh`.
+- **`KARTA_WORKER_SLOTS`:** each kind of job now has its own number of places in a worker, two for those that build tiles or images.
 - **Settings:** `HATCHET_CLIENT_TOKEN`, `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_TLS_STRATEGY`, `HATCHET_CLIENT_SERVER_URL`, `HATCHET_ADMIN_EMAIL`, `HATCHET_ADMIN_PASSWORD`, `HATCHET_ALLOW_SIGNUP`, `HATCHET_DB_PASSWORD`, `HATCHET_DATABASE_URL`, `HATCHET_DB_MAX_CONNECTIONS`, `KARTA_HATCHET_PORT` and `KARTA_HATCHET_GRPC_PORT`. Lines that are still in `.env` do no harm.
 
 Decisions: D-279, D-280.
