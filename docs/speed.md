@@ -20,7 +20,7 @@ Measured on 26 December 2026, on the code that becomes 0.9.0, with the scripts i
 
 - A MacBook Pro with an Apple M4: 10 cores (4 fast, 6 slow), 16 GB of memory, macOS 26.5, on battery, not in low power mode.
 - Docker in OrbStack 2.2.5, which had all 10 cores and 8 GB of memory. The worker's limit was its default of 3 GB; nothing else had a limit.
-- The whole of kartaCMS on that one machine: `deploy/compose.yaml` with PostgreSQL 18, RustFS, Hatchet Lite and Caddy, all settings at their defaults (10 database connections, of which 7 are for what visitors ask). The scripts and the browser ran on the same machine and took processor time too.
+- The whole of kartaCMS on that one machine: `deploy/compose.yaml` with PostgreSQL 18, RustFS, Hatchet Lite and Caddy, all settings at their defaults (10 database connections, of which 7 are for what visitors ask). The scripts and the browser ran on the same machine and took processor time too. From 0.19.0 on there is no Hatchet (D-279); these figures were not measured again.
 - A laptop is not a server. Its cores are faster than a small rented server's, by about 7 times for loading data: 87 MB of GeoJSON loaded in 4 s here and in 28 s on 2 rented cores (M44). Read the times as the best case, and the shapes (what grows, what fails first) as true anywhere.
 
 ## Goals

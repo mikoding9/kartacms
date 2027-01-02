@@ -2,6 +2,8 @@
 
 Measured twice: on 26 December 2026 on a Mac with memory limits (kartaCMS 0.7.0), and on 1 January 2027 on [rented servers at AWS](#on-a-rented-server) (0.17.0). The question was how small a server can be, not how fast kartaCMS is. For that, see [Speed](speed.md).
 
+**All of it is from versions with Hatchet,** which had a container and a database of its own. From 0.19.0 on the job queue is in Karta's PostgreSQL (D-279). The figures have not been measured again since, so read them as they are: for 0.7.0 and 0.17.0.
+
 ## Results on a Mac with memory limits
 
 | On the small server | Memory for the containers | Swap | Result | Most memory used | Most swap used |

@@ -64,10 +64,10 @@ The limitations were checked against the code in December 2026, before 0.9.0 (Mi
 - An API reference at `/docs/api`, generated from the routes (D-108 to D-110).
 
 **Running it**
-- Two images, `karta-app` and `karta-worker` (a third, for a custom tool, is optional), on PostgreSQL with PostGIS, an S3-compatible store and Hatchet. Compose presets for one machine or for services elsewhere, and a deploy bundle with each release (D-144, D-147).
+- Two images, `karta-app` and `karta-worker` (a third, for a custom tool, is optional), on PostgreSQL with PostGIS and an S3-compatible store. The job queue, Workhorse, is in the same PostgreSQL (D-279). Compose presets for one machine or for services elsewhere, and a deploy bundle with each release (D-144, D-147).
 - `KARTA_SERVER_ROLE` splits tiles, API and background work over replicas (D-185).
 - Backup, restore and upgrade scripts ([`operations.md`](operations.md), D-130, D-131). Metrics for Prometheus (D-183).
-- Several instances can share one PostgreSQL server (D-209, D-210), and one can be removed from it (D-255). They can share one Hatchet Lite too, each in a tenant of its own (D-256).
+- Several instances can share one PostgreSQL server (D-209, D-210), and one can be removed from it (D-255). Each has its own job queue, in its own database (D-279).
 - Images and deploy bundles are signed from 0.9.0, and the storage keys of the app, the worker and the backup can be separate (D-221, D-222).
 - How much memory it needs is measured in [`benchmarks.md`](benchmarks.md), and how fast it is in [`speed.md`](speed.md). CI upgrades a 0.13.0 database, the oldest that can be upgraded (D-270), to the current version for every change.
 - A new installation gets its `KARTA_SECRETS_KEY` from `scripts/fill-secrets.sh`.
@@ -111,7 +111,6 @@ Twelve more were on this list in December 2026 and are done in 0.9.0: the Back b
 - A map filter can't use a shape. [D-175]
 - A map's legend, "Fit to layers" and a start view worked out from the layers don't follow a map filter: they cover the whole layer. [D-175]
 - A view over an unlocked table shows old map tiles until its own refresh or maximum age. [D-126]
-- A job cancelled and retried at once can stay queued until maintenance fails it, about 15 minutes later, if Hatchet was slow to confirm the first run; retrying again works. [D-155; `server/jobs/service.ts`]
 - An upload's team can't be changed afterwards. [D-169]
 - A view's key is checked for at most 3 seconds, at registration and at refresh only: a large view is registered unchecked (`keyCheck: "not_checked"`), and values that start to repeat between refreshes are not noticed until the next one. [`server/registry/key-check.ts`]
 
@@ -146,7 +145,9 @@ Twelve more were on this list in December 2026 and are done in 0.9.0: the Back b
 - Nothing looks for objects under `uploads/` that have no record. A crash between two steps of an upload or a delete can leave one, and it stays until someone removes it in the bucket. The other prefixes are swept by the worker's clean-up. [D-258; `worker/tasks/cleanup.py`]
 - Rate limits are per replica: with several replicas a client gets each limit at each one. [D-121; `server/net/rate-limit.ts`]
 - Email is sent inline without a retry: when the mail server is down, the admin copies the link, and a forgot-password request is lost (the user asks again). Only invite and reset emails exist. [D-120]
-- Several instances can share a PostgreSQL server and a storage server: nothing here creates, upgrades or backs up instances as a group. One instance's database and logins are removed with `scripts/db-setup.sh --remove-instance`; its files in storage and its Hatchet tenant are removed by hand. No figure for how many fit on a machine is published here, and the defaults of the limits are not tuned. [D-209, D-210, D-255]
+- Several instances can share a PostgreSQL server and a storage server: nothing here creates, upgrades or backs up instances as a group. One instance's database and logins are removed with `scripts/db-setup.sh --remove-instance`; its files in storage are removed by hand. No figure for how many fit on a machine is published here, and the defaults of the limits are not tuned. [D-209, D-210, D-255]
+- The job queue has no page of its own: the panel shows the jobs, and the queue is read with SQL ([`operations.md`](operations.md#look-into-the-job-queue)). [D-279]
+- The memory figures in [`benchmarks.md`](benchmarks.md) and the figures in [`speed.md`](speed.md) are from versions with Hatchet, and have not been measured again without it. The smallest Amazon RDS has not been tried again either. [D-279]
 - The SBOM doesn't name tippecanoe, spreet, build_pbf_glyphs or the libraries inside the panel's JavaScript. Images and deploy bundles before 0.9.0 are not signed. [D-222; `.github/workflows/release.yml`]
 - A download for a schedule that moves to another replica starts from the beginning. [D-185]
 
@@ -239,7 +240,13 @@ By design. The reason is at the end of each item.
 - A thumbnail is missing when the basemap taints the canvas, and the catalogue shows a placeholder. A map can be given a picture of one's own instead (D-230). *The browser refuses to read such a picture (D-123).*
 
 **Operations, deployment and sign-in**
-- The bundled PostgreSQL, Hatchet Lite and RustFS speak no TLS: reaching them from another machine is for a private network only. [D-144]
+- The job queue depends on Workhorse, a young library: its first release was in September 2026, and most of it is the work of one person. *It does what Karta needs without a service of its own. One module in each of the two parts knows it, and the version is pinned (D-279).*
+- The job queue shares PostgreSQL with maps and layers, and can't be moved to another server alone. *That is what lets a job and its record be written together (D-279).*
+- `KARTA_WORKER_DATABASE_URL` and `KARTA_LISTEN_DATABASE_URL` must reach PostgreSQL directly, not through a pooler in transaction mode. Otherwise jobs start up to half a minute late. *A notification needs a connection that stays (D-279).*
+- When only the network between a worker and PostgreSQL is gone for more than a minute, two workers may do the same job for a while. One result is kept. *Nobody can tell a dead worker from one that can't be reached (D-246, D-279).*
+- For a failure that must not be tried again, Karta calls a function of Workhorse in a way that its documentation doesn't promise. Each new version is checked for it. *There is no public way yet; one is [asked for](https://github.com/stablemates/workhorse/issues/1587) (D-279).*
+- An upgrade from 0.18.0 or older needs everything stopped, and jobs that were not finished are marked as failed. *The old queue's jobs are not carried over (D-279).* [`operations.md`](operations.md#from-hatchet-to-the-queue-in-postgresql)
+- The bundled PostgreSQL and RustFS speak no TLS: reaching them from another machine is for a private network only. [D-144]
 - An installation from before 0.9.0 has a `KARTA_SECRETS_KEY` only if its operator set it, and answers 409 `secrets_key_missing` for remote layers with a secret, schedules with a header and webhooks until then. *Karta never writes `.env` of a running installation.* [`.env.example`, `server/config.ts`]
 - Database passwords in `.env` take effect only when the Postgres volume is first created; changing one later needs `ALTER ROLE` as well as `.env` ([`operations.md`](operations.md#replace-a-secret)). *PostgreSQL's way.*
 - An install from before D-221 goes on using RustFS's root key for everything until its operator [moves it over](operations.md#move-an-existing-install-to-limited-keys). Cloudflare R2 can't limit a key to a prefix or to single actions. *Karta never changes keys by itself (D-221).*
@@ -247,7 +254,7 @@ By design. The reason is at the end of each item.
 - A worker started without `KARTA_TOOLS` beside one that has it empties the list of tools, and stops the recipes it runs that need one. *Each worker writes down what it knows; give all of them the same setting (D-260).*
 - A custom tool must be able to reach the worker, because it fetches its files there. Behind a firewall or an address translation between the two it can't, and there is no setting for it. *They belong in one network (D-266).*
 - Custom tools need Docker 28, and don't run beside the development worker with the Compose file that comes with Karta. *Before it, a closed network still reached the machine itself (D-260).*
-- Each of several instances needs its own Hatchet tenant, and its own bucket or its own prefix and keys. `create-token.sh --tenant` makes the tenant on a shared Hatchet Lite. Hatchet has no removal of a tenant: `--remove-tenant` revokes its tokens and runs Hatchet's own statement in its database, which must be checked against Hatchet's source at each new version of the image. Tenants have no limits of their own unless Hatchet's `SERVER_ENFORCE_LIMITS` is set, Hatchet's admin sees them all, and Hatchet Lite has no TLS. [D-209, D-221, D-256]
+- Each of several instances needs its own bucket, or its own prefix and keys. [D-209, D-221]
 - Over HTTPS the sign-in cookies are bound to the exact host, so a site under the same parent domain cannot replace a session. It can still fill the browser's cookie jar and sign people out, unless the parent domain is on the Public Suffix List. *No cookie name stops that.* [D-257, [`operations.md`](operations.md#several-installations-under-one-parent-domain)]
 - A temporary first password is known to whoever set Karta up until the admin signs in and chooses their own, and its value stays in `.env` until it is removed. Only the first admin can be given one. *An account made without a password needs email (D-259).* [`operations.md`](operations.md#replace-a-secret)
 - Limits exist where guessing or load is cheap: sign-in, the other auth endpoints, wrong passwords for one person, bad API keys, invitations, forgotten passwords, and on `/pub` the viewer's search, place search, attachment lists and a map's numbers. Tiles, `/ogc` and the rest of `/api` rely on what sits in front of kartaCMS. Behind a proxy `KARTA_TRUST_PROXY` must be on, and it must be off when `karta-app` is exposed directly. [D-121, D-223]
