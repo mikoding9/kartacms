@@ -621,6 +621,25 @@ describe.skipIf(!adminUrl)("a publisher and the layers they manage (integration)
     expect((await layersOf(jobs.managed, mia)).map((l: { title: string }) => l.title)).toEqual([
       "Parks",
     ]);
+    // What came of their styles has titles too (D-282): only of the layers the person reads.
+    const styles = [layer.id, other.id].map((id, at) => ({
+      layer_id: id,
+      title: ["Parks", "Secret"][at],
+      copied: true,
+      notes: ["labels"],
+    }));
+    await sql("update karta.jobs set result = $2 where id = $1", [
+      jobs.managed,
+      { layer_ids: [layer.id, other.id], styles },
+    ]);
+    const resultOf = async (who: string) =>
+      (await call("GET", `/jobs/${jobs.managed}`, undefined, who)).body.job.result;
+    expect((await resultOf(admin)).styles).toEqual(styles);
+    expect((await resultOf(mia)).styles).toEqual([styles[0]]);
+    // The list doesn't ask which layers they read, so it says nothing of styles.
+    const listed = (await call("GET", "/jobs?limit=200", undefined, mia)).body.jobs;
+    const inList = listed.find((j: { id: string }) => j.id === jobs.managed);
+    expect(inList.result).toEqual({ layer_ids: [layer.id, other.id] });
     // Searching finds no name that isn't shown.
     const found = async (q: string, who: string) =>
       (await call("GET", `/jobs?q=${q}`, undefined, who)).body.jobs.map(

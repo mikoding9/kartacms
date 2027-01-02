@@ -73,8 +73,9 @@ export function jobRoutes(jobs: JobService, people: NamePeople = nameOwn): Hono<
     job: JobRow,
     user: CurrentUser,
   ): Promise<{ job: JobJson; layers: JobLayer[] }> => {
-    const json = jobToJson(job, user);
-    const [layers] = await Promise.all([jobs.layersOf(job, user), people(user, [json.createdBy])]);
+    const layers = await jobs.layersOf(job, user);
+    const json = jobToJson(job, user, layers);
+    await people(user, [json.createdBy]);
     return { job: json, layers };
   };
 

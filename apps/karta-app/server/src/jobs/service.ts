@@ -196,11 +196,13 @@ export interface JobJson {
  * The result as the person may see it: which teams lost a permission to a
  * replace (D-117) is for admins, what a recipe's steps counted (D-253) for those who can
  * open its source, and what is of its other layers too for those who can open them all.
- * Without a person all of it is left out.
+ * What came of each layer's style (D-282) has its title, so it is told of `layers` only:
+ * those the person reads. Without a person all of it is left out.
  */
 function resultFor(
   user: JobUser | undefined,
   { result, seesCounts, seesSources }: SeenJob,
+  layers: readonly JobLayer[],
 ): unknown {
   if (user === "system" || user?.isAdmin) return result ?? null;
   if (result === null || typeof result !== "object") return result ?? null;
@@ -213,6 +215,11 @@ function resultFor(
   if (!seesSources) {
     delete left.repaired;
     delete left.height_unit_assumed;
+  }
+  if (Array.isArray(left.styles)) {
+    const read = new Set<unknown>(layers.map((layer) => layer.id));
+    left.styles = left.styles.filter((style) => read.has(style?.layer_id));
+    if ((left.styles as unknown[]).length === 0) delete left.styles;
   }
   return left;
 }
@@ -236,8 +243,11 @@ export interface JobLayer {
   title: string;
 }
 
-/** Without the name of who started it: the routes fill it in (`NamePeople`). */
-export function jobToJson(job: SeenJob, user?: JobUser): JobJson {
+/**
+ * Without the name of who started it: the routes fill it in (`NamePeople`). `layers` are
+ * the job's layers that the person reads, from `layersOf`, where somebody asked for them.
+ */
+export function jobToJson(job: SeenJob, user?: JobUser, layers: readonly JobLayer[] = []): JobJson {
   return {
     id: job.id,
     type: job.type,
@@ -246,7 +256,7 @@ export function jobToJson(job: SeenJob, user?: JobUser): JobJson {
     layerId: job.layerId,
     layerIds: layerIdsOf(job.result),
     uploadId: job.uploadId,
-    result: resultFor(user, job),
+    result: resultFor(user, job, layers),
     error: errorFor(user, job),
     attempts: job.attempts,
     createdAt: job.createdAt,

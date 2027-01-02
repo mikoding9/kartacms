@@ -254,7 +254,7 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
             </span>
             <span id={helpId} className="text-xs text-neutral-500">
               {formats}, up to {formatBytes(settings.maxBytes)}. A Shapefile goes in a .zip with its
-              .shp, .dbf, .shx and .prj files.
+              .shp, .dbf, .shx and .prj files. A GeoPackage from QGIS can bring its styles.
             </span>
             <input
               ref={inputRef}
