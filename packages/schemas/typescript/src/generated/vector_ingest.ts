@@ -25,7 +25,7 @@ export interface VectorIngestJob {
    */
   source_table?: string;
   /**
-   * A CSV file's coordinate system, as a PostGIS SRID the uploader chose (D-119). Absent: WGS84 (EPSG:4326). Only for a .csv upload.
+   * The coordinate system the uploader chose for the file's coordinates, as a PostGIS SRID (D-119, D-281). It says how to read them and converts nothing, and it goes before the system the file names. Absent: the file's own; for a CSV, WGS84 (EPSG:4326). Never for KML, which is always WGS84.
    */
   source_srid?: number;
   /**
