@@ -23,8 +23,8 @@ Also from 0.13.0 or later. `docker compose up -d` alone is not enough this time.
    docker compose exec postgres psql -U postgres -d karta -c 'GRANT TEMPORARY ON DATABASE karta TO karta_owner'
    ```
 
-   With another PostgreSQL, run the new `scripts/db-setup.sh` again. Without the right, `karta-app` doesn't start, changes nothing, and says what to run.
-5. **Take the new files,** set `KARTA_VERSION`, and take `deploy/compose.hatchet.yaml` out of `COMPOSE_FILE` if it is there.
+   With another PostgreSQL, run `scripts/db-setup.sh` again after step 5: only the new version's script gives the right. Without it, `karta-app` doesn't start, changes nothing, and says in its log what to run.
+5. **Take the new files,** set `KARTA_VERSION`, and take `deploy/compose.hatchet.yaml` out of `COMPOSE_FILE` if it is there. Then delete the old files, which unpacking leaves: `rm -rf deploy/hatchet deploy/compose.hatchet.yaml deploy/compose/compose.hatchet.yaml`.
 6. **Start:** `docker compose pull`, then `docker compose up -d --remove-orphans`, which also removes Hatchet's container.
 
 - **If `KARTA_WORKER_DATABASE_URL` or `KARTA_LISTEN_DATABASE_URL` goes through a pooler in transaction mode,** change it to an address that reaches PostgreSQL directly. Jobs start late otherwise.
@@ -34,7 +34,7 @@ Also from 0.13.0 or later. `docker compose up -d` alone is not enough this time.
 ### Changed
 
 - **A new installation starts with fewer steps.** There is no token to make: fill in `.env`, then `docker compose up -d`. One machine runs five containers, not six.
-- **Karta asks much less of PostgreSQL while nothing happens.** In tests of the two queues alone, with limits like ours, PostgreSQL went from 47 to 50 transactions a second to about 1, and from 4.4 to 5.1% of one processor core to under 0.4%. The queue has 7 connections to the database instead of 25 to 62, and no process of its own: Hatchet's took 66 to 95 MB of memory in the same tests. We haven't measured the whole of Karta again yet.
+- **Karta asks much less of PostgreSQL while nothing happens.** An installation on one machine went from 52 transactions a second with 0.18.0 to 2.6, from 5% of one processor core in PostgreSQL to 1%, and from about 40 connections to 11. All its containers together took 731 MiB of memory before and 300 MiB after. That is one run of three minutes each, on a laptop, and the new one had just been restarted, which flatters its memory.
 - **A job and its record are written together.** A job can no longer be recorded without being queued. A job that was cancelled and retried at once no longer hangs.
 - **A job behind a limit starts sooner** once its place is free: after some 35 milliseconds instead of 0.7 seconds. Any other job starts a little later than before, after 41 to 53 milliseconds instead of 16.
 - **Loads and builds of several people take turns,** so that one person's long list doesn't hold up everyone else.

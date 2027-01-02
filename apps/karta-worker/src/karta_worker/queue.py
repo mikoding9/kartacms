@@ -73,6 +73,7 @@ FINISH_SECONDS = 1.5
 CLEAR_SECONDS = 5.0
 RELEASE_SECONDS = 1.5
 
+SCHEMA_SQL = "SELECT 1 FROM pg_namespace WHERE nspname = 'workhorse'"
 STATUS_SQL = "SELECT status, error FROM karta.jobs WHERE run_id = %s"
 # The queue's end of a run comes after the job's own. What the job held is released by the
 # task, once it notices.
@@ -326,9 +327,14 @@ class QueueWorker:
         said = False
         while not self._ending.is_set():
             try:
-                with self._pool.connection() as conn:
-                    assert_schema_compatible(conn)
-                return
+                # First: PostgreSQL logs an error for each question to a missing table.
+                if self._pool.rows(SCHEMA_SQL):
+                    with self._pool.connection() as conn:
+                        assert_schema_compatible(conn)
+                    return
+                if not said:
+                    log.info("waiting for karta-app to set up the job queue")
+                    said = True
             except (ProtocolCompatibilityError, psycopg.errors.InsufficientPrivilege) as e:
                 if not said:
                     log.warning("waiting for karta-app to set up the job queue: %s", e)

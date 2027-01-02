@@ -210,7 +210,7 @@ From 0.4.0, rebuild published point layers after the upgrade: see "Upgrading fro
 From 0.18.0 or older to 0.19.0 or later, the job queue changes, and the steps below are not enough: see [From Hatchet to the queue in PostgreSQL](#from-hatchet-to-the-queue-in-postgresql).
 
 1. Read the version's section of [`CHANGELOG.md`](../CHANGELOG.md), and every section between your version and it.
-2. Get the new version's files: `git fetch --tags && git checkout vX.Y.Z`, or [check](#check-a-release-before-running-it) the release's deploy bundle and unpack it over the old one's files (it holds no `.env`, so yours stays). Running containers do not change yet.
+2. Get the new version's files: `git fetch --tags && git checkout vX.Y.Z`, or [check](#check-a-release-before-running-it) the release's deploy bundle and unpack it over the old one's files, in their folder: `tar xzf kartacms-deploy-X.Y.Z.tar.gz --strip-components=1` (it holds no `.env`, so yours stays). Running containers do not change yet.
 3. Back up: `scripts/backup.sh`.
 4. Set `KARTA_VERSION` in `.env` to the new version (see [published images](architecture/05-deployment.md#published-images)) and add any new settings the changelog names. The PostgreSQL image comes with the files; a `KARTA_POSTGRES_IMAGE` of your own stays.
 5. Pull and start:
@@ -241,10 +241,12 @@ Until 0.18, kartaCMS used Hatchet for its jobs. From 0.19.0 on the job queue is 
    docker compose exec postgres psql -U postgres -d karta -c 'GRANT TEMPORARY ON DATABASE karta TO karta_owner'
    ```
 
-   With a PostgreSQL that `scripts/db-setup.sh` has set up, run the new version's script again once you have its files (step 5), for several instances once for each with `--instance NAME`. With one address in `KARTA_DATABASE_URL` for everything, there is normally nothing to do. If the right is missing, `karta-app` stops before it changes anything, and its log has the command.
+   With a PostgreSQL that `scripts/db-setup.sh` has set up, run the new version's script again once you have its files (step 5), for several instances once for each with `--instance NAME`. With one address in `KARTA_DATABASE_URL` for everything, there is normally nothing to do. If the right is missing, `karta-app` stops before it changes anything, and Compose only says that it is unhealthy. `docker compose logs karta-app` shows the command; after it, `docker compose up -d` again.
 5. Get the new version's files, as in step 2 [above](#upgrade), and change `.env`:
    - `KARTA_VERSION` to the new version;
-   - take `deploy/compose.hatchet.yaml` out of `COMPOSE_FILE`, if it is there. The file is gone.
+   - take `deploy/compose.hatchet.yaml` out of `COMPOSE_FILE`, if it is there.
+
+   Unpacking a bundle deletes no old files, and with them Hatchet could go on running. Delete them: `rm -rf deploy/hatchet deploy/compose.hatchet.yaml deploy/compose/compose.hatchet.yaml`.
 6. Start, and remove the container of Hatchet with it:
 
    ```sh
@@ -254,6 +256,20 @@ Until 0.18, kartaCMS used Hatchet for its jobs. From 0.19.0 on the job queue is 
 
    `--remove-orphans` removes every container of this Compose project that `COMPOSE_FILE` no longer names.
 7. Check, as above. About a minute after the start, jobs that were unfinished are marked as failed: retry them on the Jobs page. Runs of schedules that were under way start again by themselves.
+
+**To go back,** [restore](#restore) the backup of step 2 with the old version's files:
+
+1. Stop kartaCMS: `docker compose stop karta-app karta-worker`, and `caddy` and `karta-background` where you have them.
+2. Unpack the old version's bundle over the files. Take `.env` from the backup, where it is called `env`: it has the old `KARTA_VERSION`, `COMPOSE_FILE` and Hatchet's settings.
+3. `scripts/restore.sh <backup> --force`. It needs `--force`, because the files are still in storage.
+4. If that ends with "could not create a Hatchet token", this PostgreSQL has no database for Hatchet: you removed it, or 0.19 made the volume. Make it:
+
+   ```sh
+   docker compose exec postgres bash /docker-entrypoint-initdb.d/10-karta.sh
+   docker compose restart hatchet-lite
+   deploy/hatchet/create-token.sh --force
+   ```
+5. `docker compose up -d`.
 
 **When you are sure you won't go back,** remove what Hatchet left:
 
@@ -606,6 +622,6 @@ Nothing is lost, and nothing has to be done. Jobs are rows in the database, so t
 - **In the panel** such a job stays "Running", and its progress can go back.
 - **If it is away for longer than 10 minutes,** a job at work may use up an attempt. When the last one is used up, the job fails and can be retried.
 
-A planned restart or stop of `karta-worker` or `karta-app` costs no attempt: what was at work goes back to the queue, and begins again with the next start.
+A planned restart or stop of `karta-worker` or `karta-app` costs no attempt: what was at work goes back to the queue, and begins again with the next start. When PostgreSQL stops with them, as at `docker compose restart`, a run can't be handed back: it may begin again only a minute later, as its next attempt.
 
 **When only the network between a worker and PostgreSQL is gone** for more than a minute, another worker takes its job over while the first may still be at work. Both may then work for a while. Only the later attempt can record a result (D-246).

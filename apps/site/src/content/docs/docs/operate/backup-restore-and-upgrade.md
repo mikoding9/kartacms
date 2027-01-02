@@ -106,8 +106,8 @@ Version 0.19.0 has no Hatchet any more. Its job queue is in PostgreSQL. This upg
    docker compose exec postgres psql -U postgres -d karta -c 'GRANT TEMPORARY ON DATABASE karta TO karta_owner'
    ```
 
-   If your PostgreSQL runs elsewhere, run the new `scripts/db-setup.sh` again after the next step.
-5. Put the new files in place, and set `KARTA_VERSION`. If `COMPOSE_FILE` in `.env` names `deploy/compose.hatchet.yaml`, take it out.
+   If your PostgreSQL runs elsewhere, run `scripts/db-setup.sh` again after the next step: only the new version's script gives the right.
+5. Put the new files in place, and set `KARTA_VERSION`. If `COMPOSE_FILE` in `.env` names `deploy/compose.hatchet.yaml`, take it out. Then delete Hatchet's old files, which would stay otherwise: `rm -rf deploy/hatchet deploy/compose.hatchet.yaml deploy/compose/compose.hatchet.yaml`.
 6. Start it. The last option removes the container of Hatchet:
 
    ```sh
