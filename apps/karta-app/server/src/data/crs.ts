@@ -165,17 +165,18 @@ export async function findCoordinateSystems(
     from (
       select srid, auth_name || ':' || auth_srid as code,
         -- The first quoted text is the system's own name, in a BOUNDCRS that of its source.
-        substring(srtext from '"([^"]*)"') as name
+        -- Only the beginning is read: whole definitions are 7 MB, and take ten times as long.
+        nullif(split_part(left(srtext, 200), '"', 2), '') as name
       from spatial_ref_sys
-      where coalesce(proj4text, '') not like '%+proj=geocent%' and srtext !~ '^(GEOCCS|GEODCRS)'
+      where left(srtext, 7) not in ('GEOCCS[', 'GEODCRS')
     ) systems
     where name is not null and code is not null and ${wanted}
     order by srid = any (${sql.param(numbers.map(Number))}::integer[]) desc,
       code ilike 'EPSG:%' desc,
       name ilike '%(deprecated)%',
-      length(name),
-      -- Before WGS 72, whose names are as long.
+      -- What most files are in, before the many systems of one country.
       name like 'WGS 84%' desc,
+      length(name),
       srid
     limit ${limit}
   `);

@@ -40,6 +40,7 @@ describe.skipIf(!adminUrl)("findCoordinateSystems (integration, D-281)", () => {
       expect(await srids(q), q).toContain(32748);
     }
     const names = (await find("utm 48s")).map((s) => s.name);
+    expect(names[0]).toBe("WGS 84 / UTM zone 48S");
     expect(names.every((n) => /utm.*48s/i.test(n))).toBe(true);
     expect((await srids("lambert 93"))[0]).toBe(2154);
     expect((await srids("lambert93"))[0]).toBe(2154);
