@@ -42,7 +42,7 @@ done
 
 - That the code is good, or free of vulnerabilities. Someone who can change the repository can also release from it.
 - Anything about what the build downloaded. The base images, the lockfiles and tippecanoe are pinned; the packages of the operating system are those of the day.
-- Anything about the other images of the Compose files (PostgreSQL, RustFS, Hatchet, Caddy). They are pinned by digest there, so they are the ones that kartaCMS was tested with.
+- Anything about the other images of the Compose files (PostgreSQL, RustFS, Caddy). They are pinned by digest there, so they are the ones that kartaCMS was tested with.
 
 The list of contents leaves out what is compiled in without a trace: tippecanoe, spreet, build_pbf_glyphs, and the libraries inside the panel's JavaScript. Their versions are in the Dockerfiles and `pnpm-lock.yaml`.
 
@@ -50,7 +50,7 @@ The list of contents leaves out what is compiled in without a trace: tippecanoe,
 
 ## Run two app replicas with Compose
 
-One `karta-app` is enough for most. A second one keeps maps and the panel up while the other restarts, and shares the work of cached and published tiles. It does little for heavy live tiles: there PostgreSQL does the work. The database, the storage and Hatchet still run once.
+One `karta-app` is enough for most. A second one keeps maps and the panel up while the other restarts, and shares the work of cached and published tiles. It does little for heavy live tiles: there PostgreSQL does the work. The database and the storage still run once.
 
 1. Beside `.env`, make a file `compose.replicas.yaml`. An upgrade leaves it alone.
 
@@ -98,7 +98,7 @@ For example `a.example.org` and `b.example.org`. A session of one is never valid
 | Every file kartaCMS stores: uploads, published builds, exports, photos and PDFs on features, sprites, fonts, thumbnails | the storage bucket, under `KARTA_STORAGE_PREFIX` (the `rustfs-data` volume with the bundled RustFS) | **Yes** |
 | `.env`, above all `KARTA_AUTH_SECRET` and `KARTA_SECRETS_KEY` | the file | **Yes**. Without `KARTA_SECRETS_KEY`, stored proxy secrets can't be decrypted |
 | The tile cache (`karta.tile_cache`) | the `karta` database | No: it rebuilds itself, and the backup leaves its rows out |
-| The `hatchet` database and `hatchet-config` | Hatchet's queue and keys | No: kartaCMS's `jobs` table is the record, and the worker re-creates its schedules at start. A restore makes a new token |
+| The job queue (the schema `workhorse`) | the `karta` database | No: kartaCMS's `jobs` table is the record, and the backup leaves the queue out. `karta-app` makes it again at its start |
 | Caddy's certificates (`caddy-data`) | | No: Caddy requests new ones |
 
 ## Back up
@@ -110,7 +110,7 @@ scripts/backup.sh --out /mnt/backups
 
 The script makes a new directory holding:
 
-- `karta.dump`: the whole `karta` database (`pg_dump -Fc`), without the tile cache's rows;
+- `karta.dump`: the whole `karta` database (`pg_dump -Fc`), without the tile cache's rows and without the job queue;
 - `storage/`: every object under the storage prefix, copied with [rclone](https://rclone.org) in a container (the image is pinned in `scripts/backup-lib.sh`), so nothing needs installing;
 - `env`: a copy of `.env`, readable only by you;
 - `manifest.json`: when, what, and how many objects.
@@ -132,7 +132,7 @@ Schedule it with cron or a systemd timer, for example nightly:
 
 **The storage key:** the scripts use `KARTA_BACKUP_STORAGE_ACCESS_KEY`, which may list, read and write but not delete, or karta-app's key without one. A key that is refused stops a backup, and stops a restore before it touches the database. See [Storage keys](#storage-keys).
 
-**Storage outside Compose:** with an external S3-compatible store, the script copies from `KARTA_STORAGE_ENDPOINT`. Set `KARTA_BACKUP_STORAGE_ENDPOINT` if that address only works from the host. **A database outside Compose** (a provider's, or `compose.utils.yaml` on another machine) is not covered by the scripts, which stop and say so: use the provider's backups, or `pg_dump -Fc --exclude-table-data=karta.tile_cache` and `pg_restore` against it yourself, then copy storage, in the same order.
+**Storage outside Compose:** with an external S3-compatible store, the script copies from `KARTA_STORAGE_ENDPOINT`. Set `KARTA_BACKUP_STORAGE_ENDPOINT` if that address only works from the host. **A database outside Compose** (a provider's, or `compose.utils.yaml` on another machine) is not covered by the scripts, which stop and say so: use the provider's backups, or `pg_dump -Fc --exclude-table-data=karta.tile_cache --exclude-schema=workhorse` and `pg_restore` against it yourself, then copy storage, in the same order. With the job queue in the dump, a restore would start old jobs again.
 
 **Point-in-time recovery:** a nightly dump loses up to a day. For a large or busy deployment, use PostgreSQL's [continuous archiving](https://www.postgresql.org/docs/current/continuous-archiving.html) (WAL archiving) as well, and keep copying storage; kartaCMS does not script it.
 
@@ -151,11 +151,10 @@ On a fresh machine, or to roll back on the same one:
 
    It asks you to type `restore` (or pass `--yes`). Then it:
    - starts PostgreSQL and storage;
-   - **replaces** the `karta` database with the dump. A `--karta-only` backup replaces only the two schemas, and leaves your own tables as they are;
-   - marks jobs that were queued or running at backup time as failed ("Interrupted by a restore. Retry it."), since Hatchet starts without them. Retry them on the Jobs page;
-   - copies the files into the storage prefix;
-   - starts Hatchet and writes a new `HATCHET_CLIENT_TOKEN` to `.env` (with Hatchet elsewhere, it keeps the token in `.env`).
-5. Start kartaCMS: `docker compose up -d`. The worker grants itself what it needs again and re-creates its schedules. Start it from a shell that has not exported `.env`: Compose takes a variable from the shell before `.env`, and would hand out the old token.
+   - **replaces** the `karta` database with the dump. A `--karta-only` backup replaces only the two schemas, removes the job queue, and leaves your own tables as they are;
+   - says how many jobs were queued or running at backup time;
+   - copies the files into the storage prefix.
+5. Start kartaCMS: `docker compose up -d`. `karta-app` makes the job queue again, and the worker its schedule. About a minute later `karta-app` marks those unfinished jobs as failed ("This job was interrupted before it finished. Retry it."), as the new queue doesn't know them. Retry them on the Jobs page.
 
 The restore refuses:
 
@@ -173,7 +172,7 @@ CI runs this whole round trip on every change: it backs up, removes every volume
 
 Where several instances share a PostgreSQL server (D-209), `scripts/db-setup.sh --remove-instance NAME` drops one of them: the database `NAME` and the logins `NAME_owner`, `NAME_app` and `NAME_worker` (D-255). **It can't be undone.**
 
-1. Back up the database, if you may want it again: `pg_dump -Fc --exclude-table-data=karta.tile_cache -d <URL of the database NAME> -f NAME.dump`. Copy its files in storage too, as [Back up](#back-up) says.
+1. Back up the database, if you may want it again: `pg_dump -Fc --exclude-table-data=karta.tile_cache --exclude-schema=workhorse -d <URL of the database NAME> -f NAME.dump`. Copy its files in storage too, as [Back up](#back-up) says.
 2. Stop the instance's containers: `docker compose stop karta-app karta-worker`, and `karta-background` where you have one. Do it on every machine that runs one of them. Close any `psql` and any pooler that is connected to the database.
 3. Remove it, as the role that made it or as a superuser:
 
@@ -194,7 +193,7 @@ It can run again. When nothing is left it says so and ends well. When the databa
 
 It leaves:
 
-- **the instance's files in object storage, its Hatchet tenant, its backups and its `.env`.** Remove them yourself. On a shared Hatchet Lite, `deploy/hatchet/create-token.sh --remove-tenant NAME` removes the tenant ([Several instances on one Hatchet Lite](architecture/05-deployment.md#several-instances-on-one-hatchet-lite));
+- **the instance's files in object storage, its backups and its `.env`.** Remove them yourself. Its job queue goes with the database;
 - **the groups `karta_app` and `karta_worker`,** which the other instances use. After the last instance they are still there. To use the server for a single install then, drop them by hand: `DROP ROLE karta_app, karta_worker`;
 - every other instance, to whose databases it never connects.
 
@@ -207,6 +206,8 @@ From 0.1.0 there is no upgrade: 0.2.0 rewrote the migrations (D-138), so it star
 From 0.3.0, the first start turns roles into teams (D-165), which can't be undone. Single sign-on settings may need a change before that start: see "Upgrading from 0.3.0" in the changelog.
 
 From 0.4.0, rebuild published point layers after the upgrade: see "Upgrading from 0.4.0" in the changelog.
+
+From 0.18.0 or older to 0.19.0 or later, the job queue changes, and the steps below are not enough: see [From Hatchet to the queue in PostgreSQL](#from-hatchet-to-the-queue-in-postgresql).
 
 1. Read the version's section of [`CHANGELOG.md`](../CHANGELOG.md), and every section between your version and it.
 2. Get the new version's files: `git fetch --tags && git checkout vX.Y.Z`, or [check](#check-a-release-before-running-it) the release's deploy bundle and unpack it over the old one's files (it holds no `.env`, so yours stays). Running containers do not change yet.
@@ -226,6 +227,42 @@ From 0.4.0, rebuild published point layers after the upgrade: see "Upgrading fro
 7. When you are sure you won't go back, remove the old version's images, up to 1.8 GB: `docker image rm ghcr.io/mikoding9/kartacms/karta-app:<old version> ghcr.io/mikoding9/kartacms/karta-worker:<old version>`.
 
 **A new PostgreSQL major version** (the changelog says so when the PostgreSQL image moves to one) can't start on the old data volume. Upgrade by back-up and restore instead: back up with the old version, stop everything, remove the `postgres-data` volume (`docker compose down`, then `docker volume rm <project>_postgres-data`), take the new version's files, and restore.
+
+### From Hatchet to the queue in PostgreSQL
+
+Until 0.18, kartaCMS used Hatchet for its jobs. From 0.19.0 on the job queue is in its own PostgreSQL (D-279). Maps and the panel are away during this upgrade, as `karta-app` is stopped first. It can be made from 0.13.0 or later.
+
+1. **Let the jobs end.** On the Jobs page nothing should be queued or running. What is unfinished isn't lost: it is marked as failed afterwards, and can be retried.
+2. Back up with the version you have: `scripts/backup.sh`. **This is the only way back.**
+3. Stop everything of kartaCMS, on every machine that runs a part of it: `docker compose stop karta-app karta-worker`, and `karta-background` where you have one. A worker of an older version can't work with the new database.
+4. Give the role that migrates one more right. With the bundled PostgreSQL:
+
+   ```sh
+   docker compose exec postgres psql -U postgres -d karta -c 'GRANT TEMPORARY ON DATABASE karta TO karta_owner'
+   ```
+
+   With a PostgreSQL that `scripts/db-setup.sh` has set up, run the new version's script again once you have its files (step 5), for several instances once for each with `--instance NAME`. With one address in `KARTA_DATABASE_URL` for everything, there is normally nothing to do. If the right is missing, `karta-app` stops before it changes anything, and its log has the command.
+5. Get the new version's files, as in step 2 [above](#upgrade), and change `.env`:
+   - `KARTA_VERSION` to the new version;
+   - take `deploy/compose.hatchet.yaml` out of `COMPOSE_FILE`, if it is there. The file is gone.
+6. Start, and remove the container of Hatchet with it:
+
+   ```sh
+   docker compose pull
+   docker compose up -d --remove-orphans
+   ```
+
+   `--remove-orphans` removes every container of this Compose project that `COMPOSE_FILE` no longer names.
+7. Check, as above. About a minute after the start, jobs that were unfinished are marked as failed: retry them on the Jobs page. Runs of schedules that were under way start again by themselves.
+
+**When you are sure you won't go back,** remove what Hatchet left:
+
+- the lines in `.env` that begin with `HATCHET_` or `KARTA_HATCHET_`. Nothing reads them, and they do no harm;
+- its volume: `docker volume rm <project>_hatchet-config`, with `kartacms` as the project unless you chose another name;
+- its database and role: `docker compose exec postgres psql -U postgres -c 'DROP DATABASE hatchet' -c 'DROP ROLE hatchet'`. On a PostgreSQL server that you share, look first whether someone else uses them;
+- its image, which `docker image ls` shows.
+
+With Hatchet Cloud or a Hatchet of your own, delete the token there.
 
 ## Many visitors at once
 
@@ -341,9 +378,9 @@ From outside, Caddy passes on only the bucket's path. RustFS's admin interface, 
 
 ## Replace a secret
 
-`karta-app` and `karta-worker` refuse to start while a secret still has its value from `.env.example`, unless `KARTA_PUBLIC_APP_URL` is an address of this machine: `localhost`, a name under `.localhost`, or a loopback address such as `127.0.0.1` (D-223). Those values are public. The log names the settings, never a value. `deploy/hatchet/create-token.sh` also checks those that only Compose uses, such as `HATCHET_ADMIN_PASSWORD`.
+`karta-app` and `karta-worker` refuse to start while a secret still has its value from `.env.example`, unless `KARTA_PUBLIC_APP_URL` is an address of this machine: `localhost`, a name under `.localhost`, or a loopback address such as `127.0.0.1` (D-223). Those values are public. The log names the settings, never a value.
 
-**Before the first start,** `scripts/fill-secrets.sh` gives each of them a random value, and makes `KARTA_SECRETS_KEY`. It changes nothing when there is data: when `HATCHET_CLIENT_TOKEN` is set, or Docker has a data volume of this Compose project. To replace them later, or any other secret:
+**Before the first start,** `scripts/fill-secrets.sh` gives each of them a random value, and makes `KARTA_SECRETS_KEY`. It changes nothing when there is data: when Docker has a data volume of this Compose project. To replace them later, or any other secret:
 
 1. Back up: `scripts/backup.sh`.
 2. For a database password, change it in PostgreSQL first. PostgreSQL asks for the new one twice, and neither shows nor logs it:
@@ -363,10 +400,7 @@ From outside, Caddy passes on only the bucket's path. RustFS's admin interface, 
 | `KARTA_ADMIN_PASSWORD` | It only counts while there are no users. Remove it together with `KARTA_ADMIN_EMAIL`. **If that person still has the example password, change it in the panel as well.** With `KARTA_ADMIN_PASSWORD_TEMPORARY=true` at the first start, the admin had to choose their own at their first sign-in (D-259), and this value opens nothing since | |
 | `KARTA_POSTGRES_SUPERUSER_PASSWORD` | `\password postgres` | |
 | `KARTA_OWNER_DB_PASSWORD`, `KARTA_APP_DB_PASSWORD`, `KARTA_WORKER_DB_PASSWORD` | `\password karta_owner`, `karta_app`, `karta_worker`. With a database elsewhere, there, and in the three database addresses | A short interruption |
-| `HATCHET_DB_PASSWORD` | `\password hatchet` | A short interruption |
 | `KARTA_STORAGE_SECRET_KEY` and the other storage secrets | Nothing with the bundled RustFS. At a provider, make a new key there | Uploads and downloads in progress fail once |
-| `HATCHET_CLIENT_TOKEN` | `deploy/hatchet/create-token.sh --force`, see [Hatchet's token](#hatchets-token) | A short interruption |
-| `HATCHET_ADMIN_PASSWORD` | It only counts when Hatchet makes its database. Change the password in [Hatchet's dashboard](#hatchets-dashboard) and write the new one here too | |
 
 ### After a leak
 
@@ -378,8 +412,6 @@ Someone else may know a secret: a copied `.env` or backup, a value in a log or a
 | `KARTA_TILE_TOKEN_SECRET` | **Don't** keep the old value in `KARTA_TILE_TOKEN_PREVIOUS_SECRET`, and remove that line if there is one. Change it on all replicas together | Reading every layer, private ones too |
 | A storage secret | At a provider, delete the old key there. With the bundled RustFS, `docker compose up -d` is enough, and addresses signed with the old key end too. If it was `KARTA_STORAGE_ADMIN_SECRET_KEY`, look in RustFS's console for users and keys that aren't yours | The folders in [Storage keys](#storage-keys); with the admin key, everything in that storage |
 | A database password | End the connections that are open, or they go on with the old password (below) | What that role may do. `karta_app` and `karta_owner` read all data and the accounts, so change `KARTA_AUTH_SECRET` too, and let everyone set a new password. After `postgres` or `karta_owner`, look for roles that aren't yours (`\du` in psql), or restore a backup from before |
-| `HATCHET_CLIENT_TOKEN` | Revoke the old token (below): a new one doesn't end it | Starting jobs, and reading what jobs were given |
-| `HATCHET_ADMIN_PASSWORD` | Look in Hatchet's settings for members and API tokens that aren't yours | The same |
 | `KARTA_SECRETS_KEY` | Move it to `KARTA_SECRETS_PREVIOUS_KEY`, set a new one, save each proxy and schedule secret again and make new webhook secrets, then remove the previous one | Nothing without the database. With it, the secrets of remote layers, schedules and webhooks: change those at the other servers too |
 | All of `.env`, or a backup with it | All of the above, and what you set yourself: the mail password in `KARTA_SMTP_URL`, `KARTA_SSO_CLIENT_SECRET`, `KARTA_METRICS_TOKEN` | Everything |
 
@@ -389,19 +421,13 @@ Someone else may know a secret: a copied `.env` or backup, a value in a log or a
 docker compose exec postgres psql -U postgres -c "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename = 'karta_app' AND pid <> pg_backend_pid()"
 ```
 
-**The Hatchet token.** Make the new token first, so that jobs go on:
-
-1. `deploy/hatchet/create-token.sh --force`, then `docker compose up -d`.
-2. In [Hatchet's dashboard](#hatchets-dashboard), open the settings, then API Tokens, and revoke every token but the newest.
-3. `docker compose restart hatchet-lite`. Hatchet remembers a token for a while, and takes a revoked one until then.
-
 Afterwards, look at Karta's audit log and at the containers' logs for what you don't recognise. If files or rows may have been changed, restore a backup from before the leak. A leaked API key of a person is revoked in the panel, and needs none of this.
 
-These steps were tried with the bundled services: the old sign-in, tile token, storage keys, signed address, database passwords and Hatchet token were all refused afterwards. Those for a storage provider and for Hatchet Cloud were not.
+These steps were tried with the bundled services: the old sign-in, tile token, storage keys, signed address and database passwords were all refused afterwards. Those for a storage provider were not tried.
 
 ## Monitor
 
-`GET /api/health` (`/pub/health` on a replica with the role `tiles` alone) says that a replica is up, and under `storage` whether its [storage key](#storage-keys) may do what it needs. `/api/health` also says under `hatchetToken` when [Hatchet's token](#hatchets-token) is about to end; before that it is null. For more, `karta-app` reports metrics in Prometheus form (D-183).
+`GET /api/health` (`/pub/health` on a replica with the role `tiles` alone) says that a replica is up, and under `storage` whether its [storage key](#storage-keys) may do what it needs. For more, `karta-app` reports metrics in Prometheus form (D-183).
 
 1. Set `KARTA_METRICS_TOKEN` in `.env` to a random text of at least 16 characters (`openssl rand -hex 32`) and start `karta-app` again. Without it, `/api/metrics` doesn't exist.
 2. Let Prometheus read **each replica by its own address**, not through the load balancer: every replica counts its own requests.
@@ -434,7 +460,7 @@ What it reports:
 | `karta_jobs{type,state}` | Jobs on record. The worker is seen through these |
 | `karta_schedules{state}` | Layer schedules: `ok`, `failing`, or `stopped` after ten failures |
 | `karta_webhook_messages_waiting` | Webhook messages not delivered yet |
-| `karta_background_last_round_timestamp_seconds` | When the background work last ran with Hatchet at hand; written every minute (D-185, D-191). Missing until the first time |
+| `karta_background_last_round_timestamp_seconds` | When the background work last ran with its worker in the job queue; written at every round, each 15 seconds (D-185, D-279). Missing until the first time |
 | `karta_storage_counted_bytes{kind}` | **Exact.** What counts against the storage limits, of everyone together (D-263). `kind`: `uploads`, `attachments` (photos and PDFs), `map_pictures`, `made_layers` (the tables of layers made from other layers). The sum over the kinds is what `KARTA_STORAGE_MAX_BYTES` limits |
 | `karta_storage_limit_bytes` | `KARTA_STORAGE_MAX_BYTES`. Missing where the installation has no limit |
 | `karta_database_size_bytes` | **Exact.** The size of this installation's database, as PostgreSQL gives it: every table, with indexes, the tile cache and the tables of loaded data |
@@ -461,10 +487,10 @@ groups:
       - alert: KartaDatabaseBusy   # requests wait for a connection
         expr: karta_db_pool_waiting > 0
         for: 5m
-      - alert: KartaJobsNotStarting   # no worker, or no Hatchet
+      - alert: KartaJobsNotStarting   # no worker
         expr: sum(max by (type) (karta_jobs{state="queued"})) > 0 and sum(max by (type) (karta_jobs{state="running"}) or vector(0)) == 0
         for: 15m
-      - alert: KartaBackgroundStalled   # no replica with the role background, or no Hatchet
+      - alert: KartaBackgroundStalled   # no replica with the role background
         expr: |
           time() - max(karta_background_last_round_timestamp_seconds) > 300
             or absent(karta_background_last_round_timestamp_seconds)
@@ -509,41 +535,77 @@ If PostgreSQL's processor is busy, more connections don't help: serve the heavy 
 Schedules, webhook messages and clean-up run in the background, on the replicas of `karta-app` with the role `background` or `all` (D-185). When nothing has run for five minutes, admins see "Background work has stopped" in the panel, and the metric above grows old. After a pause, a replica that starts has two minutes before the panel says so again; one that starts over and over gets them only once. Maps, layers and sign-in are not affected. Check, in this order:
 
 1. **Does such a replica run?** `docker compose ps`. With `KARTA_SERVER_ROLE=api,tiles` in `.env`, there must be a `karta-background` (`deploy/compose.background.yaml` in `COMPOSE_FILE`).
-2. **What does it say?** `docker compose logs karta-app`, or `karta-background` where there is one. It logs once when it loses Hatchet, and connects again by itself. "Hatchet calls this worker PAUSED" means that someone paused it in the dashboard.
-3. **Does Hatchet run?** `docker compose ps hatchet-lite` and its log. If uploads stay queued too, it is Hatchet.
-4. **Is the token right?** It may have [ended](#hatchets-token). After Hatchet's database was made anew, run `deploy/hatchet/create-token.sh --force`, then `docker compose up -d`.
+2. **What does it say?** `docker compose logs karta-app`, or `karta-background` where there is one. It says once that the job queue can't be reached, and once that it is connected again.
+3. **Does PostgreSQL answer?** `docker compose ps postgres` and its log. The job queue is in it.
+4. **Does the address go through a pooler?** `KARTA_LISTEN_DATABASE_URL` must reach PostgreSQL directly.
 
 Nothing is lost meanwhile: what is due runs once when the work goes on. A schedule whose run still waits can be changed, turned off or removed, which drops that run.
 
 ### When the worker has stopped
 
-"The worker has stopped" means that the background work runs, but Hatchet has had no `karta-worker` for five minutes (D-239). Uploads, map tiles, exports and other jobs stay queued, and start by themselves once it is back. Look at `docker compose ps karta-worker` and `docker compose logs karta-worker`.
+"The worker has stopped" means that the background work runs, but the job queue has had no `karta-worker` for five minutes (D-239). Uploads, map tiles, exports and other jobs stay queued, and start by themselves once it is back. Look at `docker compose ps karta-worker` and `docker compose logs karta-worker`. "waiting for karta-app to set up the job queue" means that `karta-app` has not started since the upgrade, or that the two have different versions.
 
-### Hatchet's token
+### Look into the job queue
 
-`karta-app` and `karta-worker` reach Hatchet with `HATCHET_CLIENT_TOKEN`, and a token has an end. After it, no job, schedule or webhook starts; maps and layers stay available. `create-token.sh` makes tokens for 5 years; up to 0.8.1 they lasted 90 days (D-223). From 30 days before the end, Karta says so on the admins' dashboard, in the log of `karta-app` once a day, and in `/api/health` as `hatchetToken`, with the date. It reads the date from the token. It can't warn about a token that has none, or that it can't read.
-
-To renew it with the bundled Hatchet, before or after the end:
+What people need to know of a job is on the Jobs page. The queue itself is in the schema `workhorse` of the `karta` database (D-279), and has no page of its own. To look into it, open `psql`:
 
 ```sh
-deploy/hatchet/create-token.sh --force   # --days N for another lifetime
-docker compose up -d
+docker compose exec postgres psql -U postgres -d karta
 ```
 
-Run the second command from a shell that has not exported `.env`: Compose would take the old token from the shell. Jobs that wait stay in the queue. With Hatchet Cloud or a Hatchet of your own, make a token in its dashboard, choose its lifetime there, and put it in `.env` on every machine. The old token goes on working until its end; [after a leak](#after-a-leak), revoke it.
+**How much waits and runs, in each queue.** `ready` waits for a place, `scheduled` for its next attempt, and `active` is at work.
 
-**Several instances on one Hatchet Lite** have a tenant and a token each (D-256). Where Hatchet Lite runs: `deploy/hatchet/create-token.sh --tenant NAME --env-file PATH --force` writes a new token of that tenant into the instance's `.env` (without `--env-file` it prints the token). Then start the instance again. The tenant's earlier tokens go on working: revoke them in the dashboard, where the admin chooses the tenant first. `--remove-tenant NAME` revokes them all and removes the tenant; see [Several instances on one Hatchet Lite](architecture/05-deployment.md#several-instances-on-one-hatchet-lite). If the admin's password was changed in the dashboard, write it to `.env` and run `docker compose up -d hatchet-lite` first: the script signs in with what the container has. Hatchet lets one address sign in 10 times at once, and then once every 30 seconds (`SERVER_API_RATE_LIMIT` in `SERVER_API_RATE_LIMIT_WINDOW`, 10 in 300 seconds). `--tenant` signs in once and `--remove-tenant` twice. Past the limit the script waits as long as Hatchet says, for up to two minutes, and then asks you to run it again. To make many tenants in a row without waiting, start one every 30 seconds after the first ten.
+```sql
+SELECT r.queue_name, r.state, count(*) AS runs, now() - min(t.created_at) AS oldest
+FROM workhorse.task_runtime r JOIN workhorse.task t ON t.id = r.task_id
+GROUP BY 1, 2 ORDER BY 1, 2;
+```
 
-### Hatchet's dashboard
+| Queue | What is in it | At once |
+|---|---|---|
+| `heavy` | Map tiles, rasters, layers made from others | 2 for each worker |
+| `loads` | Files that are loaded into tables | 8 for each worker, 4 for one person |
+| `light` | Exports (2 at once over all workers), icons, fonts, photos, clean-up | 12 for each worker |
+| `downloads` | The runs of schedules, which `karta-app` does itself | 4 over all replicas |
 
-Hatchet Lite shows its tasks at `http://127.0.0.1:8888` (`KARTA_HATCHET_PORT`; from elsewhere, through an SSH tunnel). Sign in with `HATCHET_ADMIN_EMAIL` and `HATCHET_ADMIN_PASSWORD`.
+**Each run, with its job.** `last_sign` is when its worker last said that it is at work, which it does every 15 or 20 seconds. After a minute without, another worker takes the run.
 
-Nobody can make an account there by themselves (D-223). To add someone, set `HATCHET_ALLOW_SIGNUP=true` in `.env`, run `docker compose up -d hatchet-lite`, and invite them in the dashboard. Once they have their account, remove the line and run the command again.
+```sql
+SELECT t.task_type, j.status AS job, r.state, r.current_attempt AS attempt, t.max_attempts AS of,
+  now() - r.heartbeat_at AS last_sign, r.worker_id, j.id AS job_id
+FROM workhorse.task_runtime r JOIN workhorse.task t ON t.id = r.task_id
+LEFT JOIN karta.jobs j ON j.run_id = t.id::text
+ORDER BY t.created_at;
+```
 
-The bundled Hatchet keeps runs for 7 days (`SERVER_LIMITS_DEFAULT_TENANT_RETENTION_PERIOD` in `deploy/compose/compose.hatchet.yaml`, D-240), then drops their tables, a day at a time. It checks at its start and every 15 minutes. The setting counts for every tenant of the server. In Hatchet's database the first tenant says `720h` (`dataRetentionPeriod` in the table `Tenant`): that number drops nothing, and there is no need to change it. Karta's own record of jobs is not shortened by any of this.
+**Who takes jobs.** One row for each queue of a worker. A worker that was killed stays in the list for a while, with an old `last_sign`.
 
-| Task | What it is |
-|---|---|
-| `app_schedule_run` | One download or refresh. Failed here means that the schedule's run failed; the reason is on the layer |
+```sql
+SELECT worker_name, hostname, queue_names, active_slots || ' of ' || concurrency AS busy,
+  now() - last_heartbeat_at AS last_sign
+FROM workhorse.worker_registry ORDER BY 1, 2, 3;
+```
 
-The other tasks are `karta-worker`'s, and are listed in Karta under Activity › Jobs. A run of a schedule can be cancelled in the dashboard, and then shows as cancelled on the layer; one that was still waiting may take 25 minutes to show it. The tasks name ids only, never an address. Karta's own tables stay the record: what the dashboard forgets is not lost.
+**How runs ended in the last day:**
+
+```sql
+SELECT t.task_type, o.state, count(*)
+FROM workhorse.task_outcome o JOIN workhorse.task t ON t.id = o.task_id
+WHERE o.finished_at > now() - interval '1 day'
+GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+**Only look.** Cancel and retry jobs in the panel, or with the API: that changes the job and its run together. Don't change these tables by hand, and don't drop the schema while kartaCMS runs. Finished runs are deleted after 14 days. kartaCMS's own record of jobs isn't shortened by that.
+
+### What a restart of PostgreSQL does to jobs
+
+Nothing is lost, and nothing has to be done. Jobs are rows in the database, so those that wait are still there afterwards.
+
+- **Jobs at work wait for PostgreSQL,** for 10 minutes at most, and go on where they were. One that was in the middle of a statement or a load begins again from the start, as its next attempt. Most kinds of jobs have three.
+- **Nothing new starts** while PostgreSQL is away. `karta-app` and `karta-worker` connect again by themselves. No container has to be restarted.
+- **In the panel** such a job stays "Running", and its progress can go back.
+- **If it is away for longer than 10 minutes,** a job at work may use up an attempt. When the last one is used up, the job fails and can be retried.
+
+A planned restart or stop of `karta-worker` or `karta-app` costs no attempt: what was at work goes back to the queue, and begins again with the next start.
+
+**When only the network between a worker and PostgreSQL is gone** for more than a minute, another worker takes its job over while the first may still be at work. Both may then work for a while. Only the later attempt can record a result (D-246).
