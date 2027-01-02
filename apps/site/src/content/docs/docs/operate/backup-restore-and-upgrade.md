@@ -72,7 +72,7 @@ There is no way back to an older version except a restore, so make a backup firs
 
 If your version is older than 0.13.0, upgrade to 0.16.0 first and start it once. Then go on to the newest.
 
-If it is older than 0.19.0, also follow [these steps](#from-0180-or-older-to-0190).
+If it is older than 0.19.0, follow [these steps](#from-0180-or-older-to-0190) instead of the ones below.
 
 1. Read the [changelog](https://github.com/mikoding9/kartacms/blob/main/CHANGELOG.md) for every version between yours and the new one. "Upgrading from" says what you must do.
 2. Back up.
