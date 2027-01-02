@@ -8,9 +8,11 @@ export const TASK_DATA = {
       "turns": true
     },
     "loads": {
+      "perWorker": 8,
       "turns": true
     },
     "light": {
+      "perWorker": 12,
       "perKey": 1
     },
     "downloads": {

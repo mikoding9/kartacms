@@ -12,10 +12,6 @@ export const NAMESPACE = "karta";
 /** Whose share a run takes that is nobody's: they have one together. */
 export const NOBODY = "nobody";
 
-/** The first turn and the last: Workhorse starts the highest priority first. */
-const FIRST_TURN = 100;
-const LAST_TURN = -100;
-
 const RUN_STATES: Record<string, RunState> = {
   active: "active",
   succeeded: "ended",
@@ -72,12 +68,11 @@ export function createWorkhorseQueue(db: Db, tasks: Tasks): JobQueue {
       }
       const pause = task.retryPause;
       const turns = QUEUES[task.queue].turns === true;
-      const whose = `person:${values.person}`;
       const request = {
         queue: task.queue,
         type: name,
         payload: input,
-        tags: [whose],
+        tags: [`person:${values.person}`],
         concurrencyKey: fillIn(task.key, values),
         budget,
         maxAttempts: task.attempts,
@@ -91,17 +86,7 @@ export function createWorkhorseQueue(db: Db, tasks: Tasks): JobQueue {
           },
         }),
       };
-      // A person's run comes one turn after their last one that waits, and never before the
-      // turn that is being served, so that nobody can go first for ever.
-      const turn = turns
-        ? sql`(with waiting as (
-              select r.priority as turn, ${whose} = any(t.tags) as own
-              from workhorse.task_runtime r join workhorse.task t on t.id = r.task_id
-              where r.queue_name = ${task.queue} and r.state = 'ready')
-            select greatest(${LAST_TURN}::integer, least(
-              coalesce(max(turn), ${FIRST_TURN}::integer), min(turn) filter (where own) - 1))
-            from waiting)`
-        : sql`0`;
+      const turn = turns ? sql`karta.queue_turn(${task.queue}, ${values.person})` : sql`0`;
       // No time is given: PostgreSQL's clock counts. Ours may be ahead, and the run would wait.
       const { rows } = await tx.execute<{ id: string }>(sql`
         select task_id as id from workhorse.enqueue_batch_v1(jsonb_build_array(

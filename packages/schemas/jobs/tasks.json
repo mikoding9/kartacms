@@ -1,8 +1,8 @@
 {
   "queues": {
     "heavy": { "perWorker": 2, "perKey": 1, "turns": true },
-    "loads": { "turns": true },
-    "light": { "perKey": 1 },
+    "loads": { "perWorker": 8, "turns": true },
+    "light": { "perWorker": 12, "perKey": 1 },
     "downloads": { "perWorker": 4, "atOnce": 4, "perKey": 1 }
   },
   "tasks": {
