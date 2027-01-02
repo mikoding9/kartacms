@@ -7,7 +7,7 @@ What you need before you install Karta. On one machine, Docker is enough: the Co
 
 ## A machine with Docker
 
-- **Docker with Compose.** Karta is published as container images. You do not need the source code.
+- **Docker with Compose.** [Docker's own guide](https://docs.docker.com/engine/install/) installs both on a Linux server. Karta is published as container images. You do not need the source code.
 - **A 64-bit Intel or AMD processor, or an ARM one.** The images are built for `linux/amd64` and `linux/arm64`.
 - **Free disk space:** about 5 GB for Karta's images, and room for your data and the files made from it. Processing a raster needs temporary space of about three times the size of the upload.
 
@@ -20,7 +20,7 @@ What you need before you install Karta. On one machine, Docker is enough: the Co
 
 In the last row, PostgreSQL and storage run somewhere else.
 
-**Don't run everything on 1 GB.** We tried it on a rented server, with only the files elsewhere. Karta started and passed our checks, but publishing a large layer took 11 minutes, and processing a large image failed once.
+**Don't run everything on 1 GB.** An earlier version was very slow on such a server, and processing a large image failed once. We haven't tried it again on a rented server.
 
 **On a small server, publish your large layers.** Published tiles don't wait for the database, so they stay fast. [How to choose for each layer](/docs/guides/choose-how-a-layer-is-served/).
 
@@ -36,16 +36,17 @@ sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 ```
 
-We tested with two processor cores, a layer of 200,000 polygons and a 100-megapixel image: every row on a Mac with memory limits (Karta 0.7.0), and some setups on rented AWS servers with the files on S3 (Karta 0.17.0). On the AWS server with 2 GB, every job finished:
+We tested Karta 0.19.0 on rented servers with 2 GB of swap, a layer of 200,000 polygons and a 100-megapixel image. Every job finished, and no map tile failed:
 
-| Work | 2 GB | 1 GB |
-|---|---|---|
-| Load 200,000 polygons | 18 seconds | 33 seconds to 3 minutes |
-| Publish them | 3 minutes | 11 minutes |
-| Process the image, with visitors | 2 and a half minutes | 12 minutes, and failed once |
-| 95% of published tiles within | 0.08 seconds | 0.21 seconds |
+| Work | Everything on 2 GB | Karta on 2 GB, the rest elsewhere | Karta on 1 GB, the rest elsewhere |
+|---|---|---|---|
+| Load 200,000 polygons | 10 seconds | 19 seconds | 32 seconds |
+| Publish them | 2 min 43 s | 2 min 19 s | 3 min 17 s |
+| Process the image, with visitors | 1 min 31 s | 2 min 18 s | 2 min 27 s |
+| 95% of published tiles within | 0.07 seconds | 0.08 seconds | 0.08 seconds |
+| Most memory used | 1.2 GB | 1.1 GB | 0.7 GB, and 0.4 GB of swap |
 
-Both versions still had Hatchet, a separate job queue, which took some of the memory. From 0.19.0 on the queue is in PostgreSQL, and we haven't measured again yet.
+The first column is a server at Hetzner. The other two are at AWS, with PostgreSQL on Amazon RDS (2 GB) and the files on S3. Their processors differ, so compare the columns with care. Each is one run, with one large job at a time.
 
 Larger data needs more memory. [The full results and the method](https://github.com/mikoding9/kartacms/blob/release/docs/benchmarks.md) are in the repository.
 

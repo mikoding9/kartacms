@@ -114,10 +114,10 @@ If your PostgreSQL goes through a pooler in transaction mode, set `KARTA_LISTEN_
 
 ### PostgreSQL here, or from a provider?
 
-- **One small server:** keep PostgreSQL on it, as `deploy/compose.yaml` and `deploy/compose.external-s3.yaml` do, and run the [backup script](/docs/operate/backup-restore-and-upgrade/) every day. It costs less, and in our test it was faster than the smallest PostgreSQL of Amazon RDS.
+- **One small server:** keep PostgreSQL on it, as `deploy/compose.yaml` and `deploy/compose.external-s3.yaml` do, and run the [backup script](/docs/operate/backup-restore-and-upgrade/) every day. It costs less.
 - **Important data, or many users:** a provider's PostgreSQL gives you automatic backups, restoring to a point in time, and a standby if you pay for one. Take more than the smallest size.
 
-We tested Karta 0.17.0 on an AWS server with 2 GB of memory and files on S3. With PostgreSQL on that server, our set of checks took under 2 minutes. With its data on Amazon RDS `db.t4g.micro`, it took 9 minutes, and one map tile answered that the server was busy. That version still had Hatchet, a separate job queue, with its data on the same RDS. We haven't tested RDS without it, or larger sizes.
+We tested Karta 0.19.0 on AWS with the files on S3 and PostgreSQL on Amazon RDS. With `db.t4g.small` (2 GB), everything worked, even on a 1 GB server for Karta. The smallest size, `db.t4g.micro` (1 GB), worked too, but once it didn't answer for about 30 seconds under load. Karta waited and went on by itself. Take the smallest size only to try things out.
 
 ## Storage keys
 

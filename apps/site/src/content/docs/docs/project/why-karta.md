@@ -27,7 +27,7 @@ So Karta is not a replacement, and it can stand beside them. GeoServer can read 
 
 **Karta must not waste resources.** I want it to run on the smallest server that can do the work. That matters most where servers are expensive, but it is good everywhere. A smaller server costs less and uses less energy, and I love this planet.
 
-In our test, all of Karta ran in the memory of a 2 GB server with swap turned on: the app, the worker, the database, the storage and the job queue. On a rented server of that size, with the files on S3, every job finished too. If you already have a database and storage, Karta's own two containers passed in 1 GB with swap. For daily work we recommend [a little more](/docs/operate/requirements/#memory).
+In our test, all of Karta ran on a rented 2 GB server with swap turned on, and the whole server used at most 1.2 GB: the app, the worker, the database, the storage and the job queue. Every job finished. If you already have a database and storage, Karta's own two containers passed on a 1 GB server with swap. For daily work we recommend [a little more](/docs/operate/requirements/#memory).
 
 This shaped the design:
 
