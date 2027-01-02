@@ -40,9 +40,10 @@ ROWS = 4_000
 #: karta-app gives up below 10 KB a second. At this speed the file takes about 100 seconds.
 SLOW_BYTES_PER_SECOND = 20_000
 TICK_SECONDS = 0.1
-#: Hatchet gives a silent worker's run to another after about half a minute, so anything
-#: that starts a second time has shown itself by then.
-LATE_START_SECONDS = 45
+#: The queue gives a silent worker's run to another once its lease is over. This must be longer
+#: than the lease of the queue for downloads (120 s), so that anything that starts a second
+#: time has shown itself by then.
+LATE_START_SECONDS = 150
 SLOWEST_ANSWER_SECONDS = 10
 
 started = time.monotonic()

@@ -199,7 +199,7 @@ def verify(c: Client, state_file: str) -> None:
     verify_serving(c, state)
     status, d = c.json("GET", "/api/health")
     check(status == 200 and d.get("status") == "ok", "health")
-    # The queue works again: a fresh Hatchet, the restore's new token, the worker.
+    # The queue works again: the backup leaves it out, and karta-app made it anew.
     layer = upload_layer(c)
     if layer is not None:
         check(True, "a new upload is ingested after the restore")

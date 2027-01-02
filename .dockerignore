@@ -24,4 +24,3 @@ apps/karta-app/server/glyphs
 apps/karta-app/server/migrations/meta/*_snapshot.json
 .browser-tests
 .map-tools
-.two-tenants

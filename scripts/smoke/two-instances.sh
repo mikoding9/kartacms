@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Several instances of kartaCMS on one PostgreSQL server (D-209): scripts/db-setup.sh
 # --instance makes two on a throwaway server, as an admin who is not a superuser, and this
-# checks that both work and that neither reaches the other. Then --remove-instance removes
+# checks that both work, each with a job queue of its own (D-279), and that neither reaches
+# the other. Then --remove-instance removes
 # one (D-255), and the other must still work. Needs docker and `pnpm install`.
 # It starts and removes one container, and never reads this checkout's .env.
 #
@@ -135,6 +136,10 @@ first=$!
 if migrate two >"$work/two.log" 2>&1; then ok "two: migrates"; else fail "two: migrates: $(tail -n 5 "$work/two.log")"; fi
 if wait "$first"; then ok "one: migrates, at the same time"; else fail "one: migrates: $(tail -n 5 "$work/one.log")"; fi
 
+# queue_rights ROLE PASSWORD DATABASE
+queue_rights() {
+  docker exec -i "$name" psql -X -qAt -v ON_ERROR_STOP=1 "postgresql://$1:$2@127.0.0.1/$3" <scripts/smoke/queue-rights.sql
+}
 # works ME [OTHER]: the instance ME does all it should and no more, and can't reach OTHER.
 # It can run again: the worker makes its table anew.
 works() {
@@ -156,6 +161,10 @@ works() {
   refuse "$me: the app can't make tables" 'permission denied' sql "${app[@]}" 'CREATE TABLE karta_data.u (id int)'
   check "$me: the app reads the catalog" sql "${app[@]}" 'SELECT count(*) FROM karta.layers'
   refuse "$me: the app can't read the migration journal" 'permission denied' sql "${app[@]}" 'SELECT * FROM karta.schema_migrations'
+  for role in app worker; do
+    check "${me}_$role: has the rights that the job queue needs, and no more" queue_rights "${me}_$role" \
+      "$(password "$me" "$(tr '[:lower:]' '[:upper:]' <<<"$role")")" "$me"
+  done
   check "$me: the worker writes the catalog" sql "${worker[@]}" 'UPDATE karta.layers SET title = title WHERE false'
 }
 works one two
@@ -167,18 +176,20 @@ refuse "the group karta_app can't log in" 'not permitted to log in' sql karta_ap
 as_super postgres 'CREATE DATABASE theirs'
 refuse "a database that is not an instance is left alone" 'not a kartaCMS instance' setup theirs --instance theirs
 
-refuse "no single install beside instances" 'has instances of kartaCMS' setup single --no-hatchet
+refuse "no single install beside instances" 'has instances of kartaCMS' setup single
 [[ -z "$(as_super postgres "SELECT datname FROM pg_database WHERE datname = 'karta'")" ]] &&
   ok "and it made no karta database" || fail "a refused single install made a karta database"
 
-# A backup of one instance comes back beside the other.
-docker exec "$name" sh -c 'pg_dump -U postgres -Fc -d two -f /tmp/two.dump'
+# A backup of one instance comes back beside the other. As in scripts/backup.sh, without the
+# queue: the next migration makes it again.
+docker exec "$name" sh -c 'pg_dump -U postgres -Fc -N workhorse -d two -f /tmp/two.dump'
 as_super postgres 'DROP DATABASE two WITH (FORCE)'
 check "two: a dump restores" docker exec "$name" pg_restore -U postgres --exit-on-error --create -d postgres /tmp/two.dump
 [[ "$(sql two_app "$(password two APP)" two 'SELECT v FROM karta_data.t' 2>&1)" == 'two!' ]] &&
   ok "two: the app reads its rows after the restore" || fail "two: the app reads its rows after the restore"
 refuse "one_app: can't connect to the restored two" 'does not have CONNECT privilege' sql one_app "$(password one APP)" two 'SELECT 1'
 check "two: migrates again after the restore" migrate two
+check "two_worker: the queue is there again" queue_rights two_worker "$(password two WORKER)" two
 
 # Removing one (D-255), as the admin that made it: only an instance, only with its name
 # given, and only while nobody is connected.
@@ -252,7 +263,7 @@ fi
 # A single install and instances never share a server. The groups go by hand.
 check "two: removed too" remove --remove-instance two --confirm two
 as_super postgres 'DROP ROLE half_owner, half_app, half_worker, karta_app, karta_worker'
-check "a single install, by an admin who is not a superuser" setup single --no-hatchet
+check "a single install, by an admin who is not a superuser" setup single
 refuse "no instance beside a single install" 'has a single install' setup late --instance late
 
 if [[ $failures -gt 0 ]]; then
