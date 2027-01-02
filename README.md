@@ -36,7 +36,7 @@ To work on the code, see [Development](#development).
 - **Exports** to GeoPackage, GeoJSON, CSV, Shapefile, FlatGeobuf and KML, with filters; rasters as COG.
 - **An API reference** in the panel at `/docs/api`, generated from the code.
 
-It runs as two containers of its own, `karta-app` (Hono server and the React admin panel) and `karta-worker` (Python with GDAL and the tile tools), on PostgreSQL + PostGIS, any S3-compatible object store (RustFS by default) and Hatchet.
+It runs as two containers of its own, `karta-app` (Hono server and the React admin panel) and `karta-worker` (Python with GDAL and the tile tools), on PostgreSQL + PostGIS and any S3-compatible object store (RustFS by default). The job queue is [Workhorse](https://github.com/stablemates/workhorse), a library (Apache-2.0) that keeps its jobs in the same PostgreSQL.
 
 ## Documentation
 
@@ -61,16 +61,14 @@ Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md); contributo
 
 ## Development
 
-You need Docker, Node 26 (the version in `.node-version`; fnm picks it up) with pnpm, and uv 0.14 or later. Everything else (PostgreSQL + PostGIS, RustFS, Hatchet Lite, GDAL and the tile tools) runs in containers.
+You need Docker, Node 26 (the version in `.node-version`; fnm picks it up) with pnpm, and uv 0.14 or later. Everything else (PostgreSQL + PostGIS, RustFS, GDAL and the tile tools) runs in containers.
 
 ```sh
 cp .env.example .env              # its passwords are fine on localhost, and only there
 cp .env.dev.example .env.dev      # the same passwords: addresses as the host sees them
 docker compose up -d              # deploy/compose.dev.yaml: dependencies, the dev worker, sample data
-deploy/hatchet/create-token.sh    # once: writes HATCHET_CLIENT_TOKEN to .env
-docker compose up -d              # restarts the worker with its token
 pnpm install && uv sync
-pnpm dev                          # karta-app dev servers on the host
+pnpm dev                          # karta-app dev servers on the host; the first start makes the tables
 ```
 
 An installation from a release's files has the same Compose project name, `kartacms`. Don't start one on this machine without `COMPOSE_PROJECT_NAME=karta-try` in its `.env`: it would share the containers and volumes of your development stack, and `docker compose down --volumes` would delete them.
@@ -80,7 +78,6 @@ An installation from a release's files has the same Compose project name, `karta
 | Admin SPA (Vite) | http://localhost:5173 |
 | PostgreSQL | 127.0.0.1:5432, database `karta` |
 | RustFS (S3 API / console) | http://localhost:9000 / http://localhost:9001 |
-| Hatchet dashboard | http://localhost:8888 |
 
 The official OGC API – Tiles and OGC API – Features conformance suites run in CI, on the tables in `scripts/ogc-conformance-fixture.sql` registered as public layers. To run them locally against a running `karta-app` (the suite container reaches the host as `host.docker.internal`, so start `karta-app` with `KARTA_HOST=0.0.0.0` and `KARTA_PUBLIC_APP_URL=http://host.docker.internal:<port>`), preferably on a database of its own:
 
@@ -113,7 +110,7 @@ The admin panel is then at http://app.localhost.
 
 Each [release](https://github.com/mikoding9/kartacms/releases) publishes the `karta-app` and `karta-worker` images to GHCR and attaches a deploy bundle, `kartacms-deploy-X.Y.Z.tar.gz`: the Compose files, the files they mount, the backup scripts and an `.env.example` set to that version. Running Karta needs only Docker and the bundle, not this repository.
 
-The Compose presets in `deploy/` cover the common shapes: `deploy/compose.yaml` runs everything on one machine behind Caddy; `deploy/compose.external-s3.yaml` is the same with a provider's S3; `deploy/compose.full.yaml` runs Karta against PostgreSQL, S3 and Hatchet from a provider or other machines; `compose.utils.yaml`, `compose.hatchet.yaml`, `compose.storage.yaml`, `compose.worker.yaml`, `compose.app.yaml` and `compose.background.yaml` run the parts on their own. Combine them with `COMPOSE_FILE` in `.env`. [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md) describes the presets, the settings and the split setups, and [`docs/operations.md`](docs/operations.md) backup, restore and upgrade.
+The Compose presets in `deploy/` cover the common shapes: `deploy/compose.yaml` runs everything on one machine behind Caddy; `deploy/compose.external-s3.yaml` is the same with a provider's S3; `deploy/compose.full.yaml` runs Karta against PostgreSQL and S3 from a provider or other machines; `compose.utils.yaml`, `compose.storage.yaml`, `compose.worker.yaml`, `compose.app.yaml` and `compose.background.yaml` run the parts on their own. Combine them with `COMPOSE_FILE` in `.env`. [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md) describes the presets, the settings and the split setups, and [`docs/operations.md`](docs/operations.md) backup, restore and upgrade.
 
 ## Licence
 
