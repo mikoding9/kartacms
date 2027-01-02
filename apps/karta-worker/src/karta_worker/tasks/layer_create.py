@@ -10,27 +10,23 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import psycopg
-from hatchet_sdk import Context, Hatchet
-from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import LayerCreateJob
 from karta_worker import grants, messages, teams
 from karta_worker.db import Database
 from karta_worker.fields import MAX_FIELDS, FieldError, check_name, column_sql, name_taken
-from karta_worker.jobs import JobNotRunning, JobRecord
+from karta_worker.job_run import JobRun
 from karta_worker.styles import load_starting_styles
 from karta_worker.tasks.vector_ingest import table_name
-from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
 TASK_NAME = "layer_create"
-EXECUTION_TIMEOUT = timedelta(minutes=5)
 GEOMETRY_COLUMN = "geom"
 GEOMETRY_TYPES = {"point": "MultiPoint", "line": "MultiLineString", "polygon": "MultiPolygon"}
 
@@ -81,25 +77,27 @@ def _create(conn: psycopg.Connection[Any], schema: str, payload: LayerCreateJob)
     return name
 
 
-def run(
-    payload: LayerCreateJob, *, run_id: str | None = None, db: Database | None = None
-) -> dict[str, Any]:
-    db = db or Database.from_env()
-    job = JobRecord(payload.job_id, lambda: db.connect())
-    if job.start(run_id) is None:
-        log.info("job %s is not queued or running; nothing to do", payload.job_id)
-        return {"status": "skipped"}
-    try:
+class _LayerCreate(JobRun):
+    name = TASK_NAME
+    error = FieldError
+    fault = messages.internal_error("The layer could not be made.")
+
+    def __init__(self, payload: LayerCreateJob, **run: Any) -> None:
+        super().__init__(payload.job_id, **run)
+        self.payload = payload
+
+    def work(self, tmp: Path) -> dict[str, Any]:
+        payload, schema = self.payload, self.db.data_schema
         _check_fields(payload)
         styles = json.dumps(load_starting_styles())
-        with db.transaction() as conn:
-            table = _create(conn, db.data_schema, payload)
+        with self.db.transaction() as conn:
+            table = _create(conn, schema, payload)
             if grants.app_role_exists(conn):  # D-050, D-127
-                grants.grant_table_for_editing(conn, db.data_schema, table)
+                grants.grant_table_for_editing(conn, schema, table)
             row = conn.execute(
                 "SELECT karta.register_layer('upload', %s, %s, %s, NULL, %s, %s::jsonb, NULL) "
                 "AS id",
-                (db.data_schema, table, GEOMETRY_COLUMN, payload.title, styles),
+                (schema, table, GEOMETRY_COLUMN, payload.title, styles),
             ).fetchone()
             layer_id = str(row["id"])
             result: dict[str, Any] = {"layer_ids": [layer_id], "tables": [table]}
@@ -107,30 +105,10 @@ def run(
                 conn, payload.team_id, [layer_id], teams.VECTOR_ACTIONS
             ):
                 result["team_gone"] = True
-            job.complete(conn, result, layer_id)
-    except JobNotRunning:
-        log.info("job %s was cancelled; no layer was made", payload.job_id)
-        return {"status": "cancelled"}
-    except FieldError as e:
-        job.fail(str(e))
-        raise
-    except Exception as e:
-        log.exception("layer_create %s failed", payload.job_id)
-        job.fail(messages.internal_error("The layer could not be made."))
-        raise FieldError("internal error") from e
-    log.info("job %s: made the empty layer %s (%s)", payload.job_id, layer_id, table)
-    return result
+            self.job.complete(conn, result, layer_id)
+        log.info("job %s: made the empty layer %s (%s)", self.job_id, layer_id, table)
+        return result
 
 
-def register(hatchet: Hatchet) -> list[BaseWorkflow]:
-    @hatchet.task(
-        name=TASK_NAME,
-        input_validator=LayerCreateJob,
-        execution_timeout=EXECUTION_TIMEOUT,
-        schedule_timeout=WAIT_LIMIT,
-        retries=0,  # a retry is a new run started from the API (contract)
-    )
-    def layer_create(payload: LayerCreateJob, ctx: Context) -> dict[str, Any]:
-        return run(payload, run_id=ctx.workflow_run_id)
-
-    return [layer_create]
+def run(payload: LayerCreateJob, *, db: Database | None = None, **run: Any) -> dict[str, Any]:
+    return _LayerCreate(payload, db=db or Database.from_env(), **run).run()

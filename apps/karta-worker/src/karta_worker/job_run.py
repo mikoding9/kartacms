@@ -6,6 +6,10 @@ early (:meth:`JobRun.discard`), and what else must know of the end (:meth:`JobRu
 An attempt deletes only what it made itself, under names or keys that no other attempt
 uses. It writes to the job, and to the upload or font the job is about, only while it
 is the job's latest attempt.
+
+An attempt that is told to stop for a later one (:attr:`Stop.LATER`), or that an outage of
+PostgreSQL ended, records nothing: it clears away what it made, and the row stays
+``running`` for the next (D-279). Only the last attempt records such an end as a failure.
 """
 
 from __future__ import annotations
@@ -15,15 +19,15 @@ import shutil
 import tempfile
 import time
 import uuid
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any, ClassVar
 
 import psycopg
 
+from karta_job_types.generated.tasks import TASKS
 from karta_worker import gdal, messages
 from karta_worker.db import Database
-from karta_worker.jobs import JobNotRunning, JobRecord
+from karta_worker.jobs import JobNotRunning, JobRecord, Stop, StopCheck
 from karta_worker.storage import Storage
 
 log = logging.getLogger(__name__)
@@ -32,12 +36,12 @@ __all__ = ["JobRun", "Stopped"]
 
 
 class Stopped(Exception):
-    """The job was cancelled in the app, a later attempt has it, or Hatchet stopped the run."""
+    """The job was cancelled in the app, a later attempt has it, or the queue said so."""
 
 
 class JobRun:
     name: ClassVar[str]
-    """The task's, for the log and the temporary directory."""
+    """The task's, as in tasks.json; also for the log and the temporary directory."""
     error: ClassVar[type[Exception]]
     """What a failure with a message for people is raised as."""
     fault: ClassVar[str]
@@ -47,7 +51,7 @@ class JobRun:
     was_cancelled: ClassVar[str] = "The job was cancelled."
     """For :meth:`release`; the job itself has no error then."""
     margin_seconds: ClassVar[float] = 60
-    """The tools stop this much before Hatchet's timeout, so that the task can still clean
+    """The tools stop this much before the queue's timeout, so that the task can still clean
     up and record the failure itself."""
 
     def __init__(
@@ -55,19 +59,23 @@ class JobRun:
         job_id: uuid.UUID | str,
         *,
         db: Database,
-        storage: Storage,
-        run_id: str | None,
-        stop: Callable[[], bool],
-        timeout: float,
+        storage: Storage | None = None,
+        run_id: str | None = None,
+        stop: StopCheck = lambda: None,
+        timeout: float | None = None,
+        last_try: bool = False,
         tmp_root: str | None = None,
     ) -> None:
         self.job_id = str(job_id)
         self.db = db
-        self.storage = storage
+        if storage is not None:  # a task that stores nothing has none
+            self.storage = storage
         self.run_id = run_id
         self.stop = stop
+        self.last_try = last_try
         self.tmp_root = tmp_root
         self.job = JobRecord(job_id, lambda: db.connect(), quick=lambda: db.connect(quick=True))
+        timeout = timeout or TASKS[self.name]["timeoutSeconds"]
         self.deadline = time.monotonic() + max(30.0, timeout - self.margin_seconds)
         self.uploaded: list[str] = []
         """Keys this attempt wrote and nothing points at yet. Added before the upload, so
@@ -94,7 +102,7 @@ class JobRun:
     # --- While it works ---
 
     def should_stop(self) -> bool:
-        return self.stop() or not self.job.heartbeat()
+        return bool(self.stop()) or not self.job.heartbeat()
 
     def check_stop(self) -> None:
         if self.should_stop():
@@ -124,6 +132,13 @@ class JobRun:
         except Stopped, JobNotRunning, gdal.ToolCancelled:
             return self._stopped()
         except Exception as e:
+            if self.job.met_outage(e):
+                if (result := self.job.result()) is not None:
+                    return result  # the commit got through, only its answer did not
+                if not self.last_try:
+                    log.warning("job %s: PostgreSQL was away (%s); trying again", self.job_id, e)
+                    self.discard()
+                    raise
             message = self.fault
             if isinstance(e, self.error):
                 message = str(e)
@@ -141,14 +156,18 @@ class JobRun:
             shutil.rmtree(tmp, ignore_errors=True)
 
     def _stopped(self) -> dict[str, Any]:
+        if not self.job.cancelled and self.stop() is Stop.LATER:
+            self.discard()
+            log.info("job %s: left to a later attempt", self.job_id)
+            return {"status": "left"}
         if self.job.cancelled or not self.job.is_running():
             self.job.cancelled = True
             self.discard()
             self._release(self.was_cancelled)
             log.info("job %s was cancelled, or a later attempt has it; cleaned up", self.job_id)
             return {"status": "cancelled"}
-        # Hatchet stopped the run (its timeout, or a cancel there) while the row
-        # is still running: record it, so the job does not stay "running".
+        # Its timeout in the queue, or a cancel there, while the row is still running:
+        # record it, so the job does not stay "running".
         self._failed(self.was_stopped)
         return {"status": "stopped"}
 

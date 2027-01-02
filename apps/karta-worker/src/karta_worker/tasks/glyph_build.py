@@ -24,15 +24,11 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 import psycopg
-from hatchet_sdk import Context, Hatchet
-from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_job_types import GlyphBuildJob
 from karta_worker import fonts, gdal, messages
@@ -40,12 +36,10 @@ from karta_worker.db import Database
 from karta_worker.job_run import JobRun
 from karta_worker.jobs import safe_error
 from karta_worker.storage import Storage
-from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
 TASK_NAME = "glyph_build"
-TIMEOUT_SECONDS = 900
 UPLOAD_THREADS = 8
 FONT_EXTENSIONS = (".ttf", ".otf")
 PBF_CONTENT_TYPE = "application/x-protobuf"
@@ -56,7 +50,6 @@ __all__ = [
     "build_prefix",
     "check_clash",
     "clash_message",
-    "register",
     "run",
     "source_filename",
 ]
@@ -224,30 +217,12 @@ def run(
     db: Database | None = None,
     storage: Storage | None = None,
     bundled: frozenset[str] | None = None,
-    run_id: str | None = None,
-    stop: Callable[[], bool] = lambda: False,
-    timeout: float = TIMEOUT_SECONDS,
+    **run: Any,
 ) -> dict[str, Any]:
     return GlyphBuild(
         payload,
         db=db or Database.from_env(),
         storage=storage or Storage.from_env(),
         bundled=bundled,  # None: the names in deploy/fonts/fonts.json
-        run_id=run_id,
-        stop=stop,
-        timeout=timeout,
+        **run,
     ).run()
-
-
-def register(hatchet: Hatchet) -> list[BaseWorkflow]:
-    @hatchet.task(
-        name=TASK_NAME,
-        input_validator=GlyphBuildJob,
-        execution_timeout=timedelta(seconds=TIMEOUT_SECONDS),
-        schedule_timeout=WAIT_LIMIT,
-        retries=0,  # a retry is a new run started from the API (contract)
-    )
-    def glyph_build(payload: GlyphBuildJob, ctx: Context) -> dict[str, Any]:
-        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled)
-
-    return [glyph_build]

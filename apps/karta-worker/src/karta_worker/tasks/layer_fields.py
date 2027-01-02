@@ -32,12 +32,10 @@ import logging
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import psycopg
-from hatchet_sdk import Context, Hatchet
-from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import LayerFieldsJob
@@ -59,16 +57,13 @@ from karta_worker.fields import (
     column_sql,
     name_taken,
 )
-from karta_worker.jobs import JobNotRunning, JobRecord
-from karta_worker.queue import JobQueue, RunTask, hatchet_runner
+from karta_worker.job_run import JobRun, Stopped
 from karta_worker.rebuild import record_rebuild
 from karta_worker.rules import rule_problems
-from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
 TASK_NAME = "layer_fields"
-EXECUTION_TIMEOUT = timedelta(hours=1)
 
 # How long live tiles may have to wait behind this job, each time it tries.
 LOCK_TIMEOUT = "1s"
@@ -93,22 +88,16 @@ class _Building(Exception):
     """A build of the layer is queued or running: wait for it."""
 
 
-class _Stopped(Exception):
-    """The job was cancelled, or the task runner stopped the task."""
-
-
 @dataclass(slots=True)
 class FieldsDeps:
     db: Database
-    queue: JobQueue
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
     give_up_after: float = GIVE_UP_AFTER_SECONDS
 
     @classmethod
-    def from_env(cls, run_task: RunTask | None = None) -> FieldsDeps:
-        db = Database.from_env()
-        return cls(db=db, queue=JobQueue(lambda: db.connect(), run_task))
+    def from_env(cls) -> FieldsDeps:
+        return cls(db=Database.from_env())
 
 
 @dataclass(slots=True)
@@ -129,68 +118,39 @@ def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-class _LayerFields:
-    def __init__(
-        self,
-        payload: LayerFieldsJob,
-        deps: FieldsDeps,
-        stop: Callable[[], bool],
-        run_id: str | None,
-    ) -> None:
+class _LayerFields(JobRun):
+    name = TASK_NAME
+    error = FieldError
+    fault = messages.internal_error("The field could not be changed.")
+
+    def __init__(self, payload: LayerFieldsJob, deps: FieldsDeps, **run: Any) -> None:
+        super().__init__(payload.job_id, db=deps.db, **run)
         self.payload = payload
         self.deps = deps
         self.schema = deps.db.data_schema
-        self.job_id = str(payload.job_id)
         self.layer_id = str(payload.layer_id)
         self.action = payload.action.value
-        self.name = payload.name
+        self.field = payload.name
         self.new_name = payload.new_name or ""
         self.field_type = payload.type.value if payload.type is not None else ""
-        self.job = JobRecord(
-            payload.job_id, lambda: deps.db.connect(), quick=lambda: deps.db.connect(quick=True)
-        )
-        self.stop = stop
-        self.run_id = run_id
 
-    def run(self) -> dict[str, Any]:
-        if self.job.start(self.run_id) is None:
-            log.info("job %s is not queued or running; nothing to do", self.job_id)
-            return {"status": "skipped"}
-        try:
-            self._check_payload()
-            result, rebuild = self._until_free()
-        except _Stopped, JobNotRunning:
-            return self._stopped()
-        except FieldError as e:
-            self.job.fail(str(e))
-            raise
-        except Exception as e:
-            log.exception("layer_fields %s failed", self.job_id)
-            self.job.fail(messages.internal_error("The field could not be changed."))
-            raise FieldError("internal error") from e
-        if rebuild is not None:  # after commit (D-061); a failure is recorded on the rebuild
-            self.deps.queue.enqueue(rebuild)
+    def work(self, tmp: Path) -> dict[str, Any]:
+        self._check_payload()
+        result = self._until_free()
         log.info("job %s: %s a field of layer %s", self.job_id, self.action, self.layer_id)
         return result
-
-    def _stopped(self) -> dict[str, Any]:
-        if self.job.cancelled or not self.job.is_running():
-            log.info("job %s was cancelled; nothing changed", self.job_id)
-            return {"status": "cancelled"}
-        self.job.fail(messages.stopped())
-        return {"status": "stopped"}
 
     def _check_payload(self) -> None:
         if self.action == "add":
             if not self.field_type:
                 raise FieldError("A new field needs a type.")
-            check_name(self.name)
+            check_name(self.field)
         elif self.action == "rename":
             if not self.new_name:
                 raise FieldError("A field needs a name.")
             check_name(self.new_name)
 
-    def _until_free(self) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    def _until_free(self) -> dict[str, Any]:
         """The transaction, again while someone else holds a lock it needs."""
         until = self.deps.clock() + self.deps.give_up_after
         pause = FIRST_PAUSE_SECONDS
@@ -226,18 +186,16 @@ class _LayerFields:
         left = seconds
         while left > 0:
             if self.stop() or not self.job.still_running():
-                raise _Stopped
+                raise Stopped
             step = min(left, 2.0)
             self.deps.sleep(step)
             left -= step
         if self.stop() or not self.job.still_running():
-            raise _Stopped
+            raise Stopped
 
     # --- The transaction ---
 
-    def _change(
-        self, conn: psycopg.Connection[Any]
-    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    def _change(self, conn: psycopg.Connection[Any]) -> dict[str, Any]:
         conn.execute(sql.SQL("SET LOCAL lock_timeout = {}").format(sql.Literal(LOCK_TIMEOUT)))
         layer = self._locked_layer(conn)
         table = sql.Identifier(self.schema, str(layer["source_table"]))
@@ -273,20 +231,20 @@ class _LayerFields:
                 self.layer_id,
             ),
         )
-        rebuild_id, rebuild = None, None
+        rebuild_id = None
         if layer["mode"] == "published":
-            rebuild_id, rebuild = record_rebuild(conn, layer, self.job_id)
+            rebuild_id = record_rebuild(conn, layer, self.job_id)
         self._notify(conn, "layer", self.layer_id)
         # Last: from here on nobody else reads or writes the table until the commit.
         conn.execute(change.ddl)
         result = {
             "action": self.action,
-            "name": self.name,
+            "name": self.field,
             **change.result,
             "build_job_id": rebuild_id,
         }
         self.job.complete(conn, result, self.layer_id)
-        return result, rebuild
+        return result
 
     def _locked_layer(self, conn: psycopg.Connection[Any]) -> dict[str, Any]:
         layer = conn.execute(
@@ -341,11 +299,11 @@ class _LayerFields:
     def _existing(self, layer: Mapping[str, Any], columns: set[str]) -> None:
         names = {str(a["name"]) for a in layer["attributes"] or []}
         if (
-            self.name not in names
-            or self.name not in columns
-            or self.name in (layer["primary_key"], layer["geometry_column"])
+            self.field not in names
+            or self.field not in columns
+            or self.field in (layer["primary_key"], layer["geometry_column"])
         ):
-            raise FieldError(f'The layer has no field "{self.name}".')
+            raise FieldError(f'The layer has no field "{self.field}".')
 
     def _check_free(
         self,
@@ -376,7 +334,7 @@ class _LayerFields:
                 "rest": NAME_REST_SECONDS,
                 "name": name,
                 # Renamed back: it is the same column.
-                "same": self.name if self.action == "rename" else None,
+                "same": self.field if self.action == "rename" else None,
             },
         ).fetchone()
         if freed is not None:
@@ -392,22 +350,22 @@ class _LayerFields:
         columns: set[str],
         rules: list[dict[str, Any]],
     ) -> _Change:
-        self._check_free(conn, self.name, columns, rules)
+        self._check_free(conn, self.field, columns, rules)
         attributes = list(layer["attributes"] or [])
         if sum(a["name"] != layer["primary_key"] for a in attributes) >= MAX_FIELDS:
             raise FieldError(f"A layer can have at most {MAX_FIELDS} fields.")
-        self._forget(conn, self.name)
-        attributes.append({"name": self.name, "type": COLUMN_TYPES[self.field_type][1]})
+        self._forget(conn, self.field)
+        attributes.append({"name": self.field, "type": COLUMN_TYPES[self.field_type][1]})
         return _Change(
             attributes=attributes,
             # A replace can drop a column and leave its settings; they are not the new field's.
-            fields=[f for f in layer["fields"] or [] if f["name"] != self.name],
+            fields=[f for f in layer["fields"] or [] if f["name"] != self.field],
             popup_title=layer["popup_title"],
             search_attributes=list(layer["search_attributes"] or []),
             time_attribute=layer["time_attribute"],
             feature_id_column=layer["feature_id_column"],
             ddl=sql.SQL("ALTER TABLE {} ADD COLUMN {}").format(
-                table, column_sql(self.name, self.field_type)
+                table, column_sql(self.field, self.field_type)
             ),
         )
 
@@ -419,7 +377,7 @@ class _LayerFields:
         columns: set[str],
         rules: list[dict[str, Any]],
     ) -> _Change:
-        old, new = self.name, self.new_name
+        old, new = self.field, self.new_name
         self._existing(layer, columns)
         if new == old:
             raise FieldError("The field already has this name.")
@@ -464,7 +422,7 @@ class _LayerFields:
         columns: set[str],
         rules: list[dict[str, Any]],
     ) -> _Change:
-        name = self.name
+        name = self.field
         self._existing(layer, columns)
         self._expire_exports(conn, name)
         # No map or team is named here: whoever reads the job may not know of them.
@@ -542,7 +500,7 @@ class _LayerFields:
         after: list[dict[str, Any]],
     ) -> None:
         for rule in rules:
-            renamed = rename_in_rule(rule["row_filter"], self.name, self.new_name)
+            renamed = rename_in_rule(rule["row_filter"], self.field, self.new_name)
             if renamed == rule["row_filter"]:
                 continue
             # A rule that stops being valid would shut the team out; it can't happen by a rename.
@@ -560,7 +518,7 @@ class _LayerFields:
             (self.layer_id,),
         ).fetchall()
         for style in styles:
-            renamed = rename_in_style(style["spec"], self.name, self.new_name)
+            renamed = rename_in_style(style["spec"], self.field, self.new_name)
             if renamed != style["spec"]:
                 conn.execute(
                     "UPDATE karta.styles SET spec = %s::jsonb, updated_at = now() WHERE id = %s",
@@ -587,10 +545,10 @@ class _LayerFields:
             (self.layer_id,),
         ).fetchall()
         for row in rows:
-            renamed = rename_in_rule(row["filter"], self.name, self.new_name)
-            texts = rename_in_interaction(row["interaction"], self.name, self.new_name)
-            style = row["style"] and rename_in_style(row["style"], self.name, self.new_name)
-            design = rename_in_design(row["design"], str(self.layer_id), self.name, self.new_name)
+            renamed = rename_in_rule(row["filter"], self.field, self.new_name)
+            texts = rename_in_interaction(row["interaction"], self.field, self.new_name)
+            style = row["style"] and rename_in_style(row["style"], self.field, self.new_name)
+            design = rename_in_design(row["design"], str(self.layer_id), self.field, self.new_name)
             if (renamed, texts, style, design) == (
                 row["filter"],
                 row["interaction"],
@@ -625,7 +583,7 @@ class _LayerFields:
             (self.layer_id,),
         ).fetchall()
         for row in rows:
-            old, new = self.name, self.new_name
+            old, new = self.field, self.new_name
             rule = rename_in_rule(row["access_rule"], old, new)
             filters = rename_in_rule(row["filters"], old, new)
             attributes = row["attributes"]
@@ -664,7 +622,7 @@ class _LayerFields:
             WHERE layer_id = %(layer)s
               AND (before->'properties' ? %(old)s OR after->'properties' ? %(old)s)
             """,
-            {"old": self.name, "new": self.new_name, "layer": self.layer_id},
+            {"old": self.field, "new": self.new_name, "layer": self.layer_id},
         )
 
     def _move_attachments(self, conn: psycopg.Connection[Any], old: str, new: str) -> None:
@@ -687,29 +645,6 @@ class _LayerFields:
         )
 
 
-def run(
-    payload: LayerFieldsJob,
-    *,
-    run_id: str | None = None,
-    stop: Callable[[], bool] = lambda: False,
-    deps: FieldsDeps | None = None,
-) -> dict[str, Any]:
+def run(payload: LayerFieldsJob, *, deps: FieldsDeps | None = None, **run: Any) -> dict[str, Any]:
     """Change one field. Raises :class:`FieldError` after recording a failure."""
-    return _LayerFields(payload, deps or FieldsDeps.from_env(), stop, run_id).run()
-
-
-def register(hatchet: Hatchet) -> list[BaseWorkflow]:
-    runner = hatchet_runner(hatchet)
-
-    @hatchet.task(
-        name=TASK_NAME,
-        input_validator=LayerFieldsJob,
-        execution_timeout=EXECUTION_TIMEOUT,
-        schedule_timeout=WAIT_LIMIT,
-        retries=0,  # a retry is a new run started from the API (contract)
-    )
-    def layer_fields(payload: LayerFieldsJob, ctx: Context) -> dict[str, Any]:
-        deps = FieldsDeps.from_env(run_task=runner)
-        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled, deps=deps)
-
-    return [layer_fields]
+    return _LayerFields(payload, deps or FieldsDeps.from_env(), **run).run()

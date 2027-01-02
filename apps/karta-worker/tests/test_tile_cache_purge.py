@@ -241,10 +241,10 @@ def test_stop_between_batches(env: Env) -> None:
     env.tiles(layer, 1, 7)
     job_id = env.job(layer)
 
-    # Hatchet stopped the run: the row is still running, so it is marked failed.
+    # The queue stopped the run: the row is still running, so it is marked failed.
     result = env.run(job_id, batch_size=3, stop=lambda: True)
 
-    assert result == {"status": "cancelled", "deleted": 3}
+    assert result == {"status": "stopped"}
     assert env.count(layer) == 4
     row = env.job_row(job_id)
     assert row["status"] == "failed"

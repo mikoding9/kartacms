@@ -11,7 +11,7 @@ import psycopg
 import pytest
 from psycopg import sql
 
-from karta_worker import app, loads
+from karta_worker import app
 from karta_worker.recipe_raster import edges, height_unit, max_pixels_from_env, slope_system
 from karta_worker.recipes import (
     Plan,
@@ -23,7 +23,6 @@ from karta_worker.recipes import (
     read_sql,
     step_sql,
 )
-from karta_worker.slots import heavy_slot_cost
 from karta_worker.tasks import recipe_run
 
 SCHEMAS = next(p for p in Path(__file__).resolve().parents if (p / "packages").is_dir())
@@ -215,7 +214,6 @@ def test_the_most_pixels() -> None:
 def test_the_worker_refuses_a_wrong_number_of_pixels(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KARTA_RECIPE_MAX_PIXELS", "many")
     monkeypatch.setattr(app, "refuse_example_secrets", lambda: None)
-    monkeypatch.delenv("HATCHET_CLIENT_TOKEN", raising=False)
     with pytest.raises(SystemExit, match="KARTA_RECIPE_MAX_PIXELS must be"):
         app.main([])
 
@@ -262,34 +260,15 @@ def test_at_most_ten_layers() -> None:
     ("read", "name", "least"),
     [
         (recipe_run.max_features_from_env, recipe_run.MAX_FEATURES_ENV, 1),
-        (recipe_run.timeout_from_env, recipe_run.TIMEOUT_ENV, 60),
         (recipe_run.max_bytes_from_env, recipe_run.MAX_BYTES_ENV, 1),
     ],
 )
 def test_settings(read: Any, name: str, least: int) -> None:
-    assert read({}) == read({name: " "}) in (1_000_000, 900, 10 * 1024**3)
+    assert read({}) == read({name: " "}) in (1_000_000, 10 * 1024**3)
     assert read({name: str(least)}) == least
     for wrong in ("0", "-1", "two", "1.5", "٣", str(least - 1)):
         with pytest.raises(ValueError, match=name):
             read({name: wrong})
-
-
-def test_it_is_a_load_and_heavy(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in (loads.ENV, "KARTA_WORKER_SLOTS", recipe_run.TIMEOUT_ENV):
-        monkeypatch.delenv(name, raising=False)
-
-    class FakeHatchet:
-        options: dict[str, Any]
-
-        def task(self, **options: Any) -> Any:
-            self.options = options
-            return lambda fn: fn
-
-    hatchet = FakeHatchet()
-    recipe_run.register(hatchet)  # type: ignore[arg-type]
-    assert hatchet.options["concurrency"] == loads.per_person()
-    assert hatchet.options["slot_cost"] == heavy_slot_cost()
-    assert hatchet.options["execution_timeout"].total_seconds() == 900
 
 
 def test_no_memory_for_a_step_in_words_for_people() -> None:

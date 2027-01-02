@@ -1,7 +1,7 @@
 """attachment_process and the cleanup of attachments, with PostgreSQL and storage (D-186, D-187).
 
 Needs what test_cleanup_integration.py needs, with every migration applied. Each test has
-its own layer; whatever it makes is removed. The tasks run directly, without Hatchet.
+its own layer; whatever it makes is removed. The tasks run directly, without the queue.
 """
 
 from __future__ import annotations
@@ -412,7 +412,7 @@ def test_nothing_waits(env: Env) -> None:
 
 
 def test_a_job_started_twice(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Hatchet gives a run to another worker when one goes silent. The first to end wins."""
+    """The queue gives a run to another worker when one goes silent. The first to end wins."""
     attachment_id = env.attachment(photo())
     job_id = env.job(attachment_id)
     env.before_first_put(monkeypatch, lambda: env.process(attachment_id, job_id) and None)

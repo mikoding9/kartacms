@@ -2,8 +2,8 @@
 
 ``attachment_import_read`` lists the zip, the person looks at karta-app's preview, and
 ``attachment_import`` adds the files. Both work on one row of ``karta.attachment_imports``,
-and both can be started twice for the same job: Hatchet gives a run to another worker when
-one goes silent, and the silent one may still be alive.
+and both can be started twice for the same job: the queue gives a run to another worker
+when one goes silent, and the silent one may still be alive.
 
 So every write is made in a transaction that first *holds* (:meth:`ImportRun.hold`) the
 layer, the import and the job, in this order everywhere, and finds that:
@@ -24,9 +24,10 @@ from typing import Any, ClassVar
 
 import psycopg
 
+from karta_job_types.generated.tasks import TASKS
 from karta_worker import gdal, messages
 from karta_worker.db import Database
-from karta_worker.jobs import JobNotRunning, JobRecord
+from karta_worker.jobs import JobNotRunning, JobRecord, Stop, StopCheck
 from karta_worker.storage import Storage, StorageError
 from karta_worker.untrusted_zip import ZipRefused
 
@@ -134,12 +135,14 @@ def end_by_replace(conn: psycopg.Connection[Any], layer_id: str) -> None:
 class ImportRun:
     """One attempt of a task on an import. Subclasses say what it does in ``work``."""
 
+    name: ClassVar[str]
+    """The task's, as in tasks.json."""
     status: ClassVar[str]
     """The import's status while the task may work on it."""
     fault: ClassVar[str]
     """What people read on an import that failed by a fault of ours."""
     ran_out: ClassVar[str]
-    """And on one whose run was ended by the task runner, for good."""
+    """And on one whose run was ended by the queue, for good."""
 
     def __init__(
         self,
@@ -148,9 +151,10 @@ class ImportRun:
         *,
         db: Database,
         storage: Storage,
-        run_id: str | None,
-        stop: Callable[[], bool],
-        last_try: bool,
+        run_id: str | None = None,
+        stop: StopCheck = lambda: None,
+        timeout: float | None = None,
+        last_try: bool = False,
     ) -> None:
         self.id = str(import_id)
         self.job_id = str(job_id)
@@ -158,6 +162,7 @@ class ImportRun:
         self.storage = storage
         self.run_id = run_id
         self.stop = stop
+        self.timeout = timeout or TASKS[self.name]["timeoutSeconds"]
         self.last_try = last_try
         self.job = JobRecord(job_id, lambda: db.connect(), quick=lambda: db.connect(quick=True))
         self.layer_id: str | None = None
@@ -202,7 +207,7 @@ class ImportRun:
     # --- While it works ---
 
     def should_stop(self) -> bool:
-        return self.stop() or not self.job.heartbeat()
+        return bool(self.stop()) or not self.job.heartbeat()
 
     def beat(self) -> None:
         if self.should_stop():
@@ -281,8 +286,9 @@ class ImportRun:
 
     def _stopped(self, why: Exception) -> dict[str, Any]:
         if self.job.is_running():
-            # Out of time, or the worker shuts down: a person's stop ends the job first.
-            if not self.last_try:
+            # A person's stop ends the job first. A shutdown of the worker costs no attempt.
+            later = self.stop() is Stop.LATER
+            if later or (isinstance(why, Interrupted) and not self.last_try):
                 raise Interrupted(self.job_id) from why
             self._fail(messages.stopped(messages.SEND_ZIP_AGAIN), self.ran_out)
             return {"status": "stopped"}

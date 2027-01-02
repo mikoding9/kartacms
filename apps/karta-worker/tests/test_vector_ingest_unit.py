@@ -4,7 +4,6 @@ import io
 import re
 import uuid
 import zipfile
-from datetime import timedelta
 
 import pytest
 from zips import Member, make_zip
@@ -330,16 +329,6 @@ def test_gdal_message_hides_storage_paths() -> None:
     message = vi.gdal_message(stderr, "file.gpkg")
     assert message == "file.gpkg not recognized as being in a supported file format."
     assert "vsis3" not in message
-
-
-def test_ingest_timeout_seconds() -> None:
-    assert vi.ingest_timeout_seconds({}) == 7200
-    assert vi.ingest_timeout_seconds({"KARTA_INGEST_TIMEOUT_SECONDS": "600"}) == 600
-    with pytest.raises(ValueError):
-        vi.ingest_timeout_seconds({"KARTA_INGEST_TIMEOUT_SECONDS": "10"})
-    with pytest.raises(ValueError):
-        vi.ingest_timeout_seconds({"KARTA_INGEST_TIMEOUT_SECONDS": "2h"})
-    assert timedelta(seconds=vi.ingest_timeout_seconds({})) == timedelta(hours=2)
 
 
 class ZipStorage:

@@ -293,7 +293,7 @@ def test_a_cancel_stops_the_statement(env: Env, monkeypatch: pytest.MonkeyPatch)
     assert env.row(job_id)["status"] == "cancelled"
 
 
-def test_a_stop_by_hatchet_is_recorded(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_stop_by_the_queue_is_recorded(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     slow_steps(monkeypatch)
     monkeypatch.setattr(recipe_run, "WATCH_SECONDS", 0.05)
     job_id = env.job(points(env), [BUFFER])
@@ -566,10 +566,14 @@ def test_a_published_layer_is_built_again(env: Env) -> None:
         build_id,
         layer_id,
     )
-    env.enqueued.clear()
     result = env.make(source, [BUFFER], layer_id=layer_id)
-    ((task, payload),) = env.enqueued
-    assert (task, payload["job_id"]) == ("vector_tile_build", result["rebuild_job_id"])
+    run_id = env.row(result["rebuild_job_id"])["run_id"]
+    run = env.one("SELECT task_type, payload FROM workhorse.task WHERE id = %s::uuid", run_id)
+    payload = run["payload"]
+    assert (run["task_type"], payload["job_id"]) == (
+        "vector_tile_build",
+        result["rebuild_job_id"],
+    )
     assert (env.layer(layer_id)["mode"], payload["max_zoom"]) == ("published", 9)
 
 

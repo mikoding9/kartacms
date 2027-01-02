@@ -5,7 +5,7 @@ tools on PATH, which in practice means inside the worker container (see
 AGENTS.md for the command). KARTA_TEST_ADMIN_DATABASE_URL is a superuser: the
 test uses it to create its own schema and table (granting them to
 ``karta_worker`` as a database owner would), its layer and job rows, and to
-check and remove them. The task runs as the worker's role, without Hatchet.
+check and remove them. The task runs as the worker's role, without the queue.
 """
 
 from __future__ import annotations

@@ -3,8 +3,8 @@ from typing import Any
 
 QUEUES: dict[str, dict[str, Any]] = {
     "heavy": {"perWorker": 2, "perKey": 1, "turns": True},
-    "loads": {"turns": True},
-    "light": {"perKey": 1},
+    "loads": {"perWorker": 8, "turns": True},
+    "light": {"perWorker": 12, "perKey": 1},
     "downloads": {"perWorker": 4, "atOnce": 4, "perKey": 1},
 }
 TASKS: dict[str, dict[str, Any]] = {

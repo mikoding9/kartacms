@@ -32,15 +32,12 @@ import os
 import re
 import shutil
 import zipfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import psycopg
-from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
-from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import ExportJob
@@ -51,7 +48,6 @@ from karta_worker.jobs import safe_error
 from karta_worker.rules import RuleError, RuleLayer, compile_rules
 from karta_worker.storage import Storage
 from karta_worker.tasks.vector_tile_build import unreadable_message
-from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -59,7 +55,6 @@ TASK_NAME = "export"
 EXPORTABLE_SOURCES = ("postgis_table", "upload")
 
 TIMEOUT_ENV = "KARTA_EXPORT_TIMEOUT_SECONDS"
-CONCURRENCY_ENV = "KARTA_EXPORT_CONCURRENCY"
 MAX_FEATURES_ENV = "KARTA_EXPORT_MAX_FEATURES"
 MAX_BYTES_ENV = "KARTA_EXPORT_MAX_BYTES"
 
@@ -130,8 +125,6 @@ def _int_setting(env: Mapping[str, str], name: str, default: int, low: int) -> i
 
 @dataclass(frozen=True, slots=True)
 class ExportSettings:
-    timeout_seconds: int = 3600
-    concurrency: int = 2
     max_features: int = 1_000_000
     max_bytes: int = 2 * 1024**3
 
@@ -139,8 +132,6 @@ class ExportSettings:
     def from_env(cls, env: Mapping[str, str] | None = None) -> ExportSettings:
         env = os.environ if env is None else env
         return cls(
-            timeout_seconds=_int_setting(env, TIMEOUT_ENV, 3600, 60),
-            concurrency=_int_setting(env, CONCURRENCY_ENV, 2, 1),
             max_features=_int_setting(env, MAX_FEATURES_ENV, 1_000_000, 1),
             max_bytes=_int_setting(env, MAX_BYTES_ENV, 2 * 1024**3, 1),
         )
@@ -395,21 +386,13 @@ class _Export(JobRun):
     too_slow = TOO_SLOW
     was_stopped = messages.stopped(messages.NEW_EXPORT)
 
-    def __init__(
-        self,
-        payload: ExportJob,
-        deps: ExportDeps,
-        stop: Callable[[], bool],
-        run_id: str | None = None,
-    ) -> None:
+    def __init__(self, payload: ExportJob, deps: ExportDeps, **run: Any) -> None:
         super().__init__(
             payload.job_id,
             db=deps.db,
             storage=deps.storage,
-            run_id=run_id,
-            stop=stop,
-            timeout=deps.settings.timeout_seconds,
             tmp_root=deps.tmp_root,
+            **run,
         )
         self.payload = payload
         self.deps = deps
@@ -702,35 +685,9 @@ class _Export(JobRun):
         self.uploaded.clear()  # it belongs to the export now
 
 
-def run(
-    payload: ExportJob,
-    *,
-    run_id: str | None = None,
-    stop: Callable[[], bool] = lambda: False,
-    deps: ExportDeps | None = None,
-) -> dict[str, Any]:
+def run(payload: ExportJob, *, deps: ExportDeps | None = None, **run: Any) -> dict[str, Any]:
     """Run one export. Raises :class:`ExportError` after recording a failure."""
-    return _Export(payload, deps or ExportDeps.from_env(), stop, run_id).run()
-
-
-def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[BaseWorkflow]:
-    settings = ExportSettings.from_env(env)
-
-    @hatchet.task(
-        name=TASK_NAME,
-        input_validator=ExportJob,
-        execution_timeout=timedelta(seconds=settings.timeout_seconds),
-        schedule_timeout=WAIT_LIMIT,
-        retries=0,  # a new export is a new request (D-100)
-        # At most KARTA_EXPORT_CONCURRENCY exports at once, over all users (D-100).
-        concurrency=ConcurrencyStrategy(
-            expression="'export'", max_runs=settings.concurrency, strategy="GROUP_ROUND_ROBIN"
-        ),
-    )
-    def export(payload: ExportJob, ctx: Context) -> dict[str, Any]:
-        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled)
-
-    return [export]
+    return _Export(payload, deps or ExportDeps.from_env(), **run).run()
 
 
 __all__ = [
@@ -743,7 +700,6 @@ __all__ = [
     "family_sql",
     "ogr2ogr_args",
     "parse_crs",
-    "register",
     "run",
     "specific_type",
     "zip_folder",

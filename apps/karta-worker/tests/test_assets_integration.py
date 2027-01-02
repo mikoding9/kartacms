@@ -4,7 +4,7 @@ Runs only when KARTA_TEST_INGEST=true and spreet and build_pbf_glyphs are on
 PATH, which in practice means inside the worker container (see
 test_ingest_integration.py for the command; KARTA_TEST_ADMIN_DATABASE_URL is
 needed too). The tests create the sprite sets, icons, fonts and jobs rows that
-karta-app would create, run the tasks directly without Hatchet, and remove
+karta-app would create, run the tasks directly without the queue, and remove
 every row and object they made.
 """
 
@@ -204,6 +204,26 @@ def png_size(data: bytes) -> tuple[int, int]:
 
 
 # --- sprite_build ---------------------------------------------------------------------------
+
+
+def test_an_older_sprite_build_gives_way(env: Env) -> None:
+    """One that was given back to the queue may end after the one for the newer icons."""
+    set_id = env.sprite_set(["circle"])
+    job_id = env.new_job("sprite_build", {"sprite_set_id": set_id})
+    newer: list[dict[str, Any]] = []
+
+    def stop() -> None:
+        if not newer:
+            newer.append(env.build_sprite(set_id)[1])
+
+    payload = SpriteBuildJob(job_id=uuid.UUID(job_id), sprite_set_id=uuid.UUID(set_id))
+    result = sprite_build.run(payload, db=env.db, storage=env.storage, stop=stop)
+    row = env.one("SELECT revision, storage_prefix FROM karta.sprite_sets WHERE id = %s", set_id)
+    assert result == {"revision": row["revision"], "icons": 1, "newer": True}
+    assert newer[0]["revision"] == row["revision"]
+    assert env.one("SELECT status FROM karta.jobs WHERE id = %s", job_id)["status"] == "succeeded"
+    builds = env.storage.list(f"{row['storage_prefix'].rsplit('/', 1)[0]}/")
+    assert {o.key.rsplit("/", 1)[0] for o in builds} == {row["storage_prefix"]}
 
 
 def test_sprite_with_two_icons(env: Env) -> None:

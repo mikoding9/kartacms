@@ -38,22 +38,18 @@ import os
 import shutil
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import psycopg
-from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
-from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_job_types import RasterBuildJob
-from karta_worker import gdal, loads, messages, pmtiles, raster, teams, uploads
+from karta_worker import gdal, messages, pmtiles, raster, teams, uploads
 from karta_worker.db import Database
 from karta_worker.job_run import JobRun, Stopped
 from karta_worker.raster import RasterError, RasterLimits
-from karta_worker.slots import MAX_REASSIGNMENTS, heavy_slot_cost
 from karta_worker.storage import Storage
 from karta_worker.styles import load_raster_styles, raster_style
 from karta_worker.tasks.vector_ingest import (
@@ -67,9 +63,7 @@ from karta_worker.tasks.vector_ingest import (
 )
 from karta_worker.tasks.vector_tile_build import (
     TIMEOUT_ENV,
-    build_timeout_seconds,
 )
-from karta_worker.waiting import LOAD_WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -115,7 +109,6 @@ class RasterDeps:
     storage: Storage
     styles: dict[str, dict[str, Any]]
     limits: RasterLimits = field(default_factory=RasterLimits)
-    timeout_seconds: float = 2 * 3600
     environ: dict[str, str] = field(default_factory=lambda: dict(os.environ))
     tmp_root: str | None = None
     python: str = GDAL_PYTHON
@@ -127,7 +120,6 @@ class RasterDeps:
             storage=Storage.from_env(),
             styles=load_raster_styles(),
             limits=RasterLimits.from_env(),
-            timeout_seconds=build_timeout_seconds(),
         )
 
 
@@ -178,21 +170,13 @@ class _Build(JobRun):
     too_slow = TOO_SLOW
     was_cancelled = "Processing was cancelled."
 
-    def __init__(
-        self,
-        payload: RasterBuildJob,
-        deps: RasterDeps,
-        stop: Callable[[], bool],
-        run_id: str | None = None,
-    ) -> None:
+    def __init__(self, payload: RasterBuildJob, deps: RasterDeps, **run: Any) -> None:
         super().__init__(
             payload.job_id,
             db=deps.db,
             storage=deps.storage,
-            run_id=run_id,
-            stop=stop,
-            timeout=deps.timeout_seconds,
             tmp_root=deps.tmp_root,
+            **run,
         )
         self.payload = payload
         self.deps = deps
@@ -794,38 +778,9 @@ class _Build(JobRun):
         )
 
 
-def run(
-    payload: RasterBuildJob,
-    *,
-    run_id: str | None = None,
-    stop: Callable[[], bool] = lambda: False,
-    deps: RasterDeps | None = None,
-) -> dict[str, Any]:
+def run(payload: RasterBuildJob, *, deps: RasterDeps | None = None, **run: Any) -> dict[str, Any]:
     """Run one raster build. Raises :class:`RasterError` after recording a failure."""
-    return _Build(payload, deps or RasterDeps.from_env(), stop, run_id).run()
-
-
-def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[BaseWorkflow]:
-    @hatchet.task(
-        name=TASK_NAME,
-        input_validator=RasterBuildJob,
-        execution_timeout=timedelta(seconds=build_timeout_seconds(env)),
-        schedule_timeout=LOAD_WAIT_LIMIT,
-        retries=0,  # a retry is a new run started from the API (contract)
-        slot_cost=heavy_slot_cost(env),
-        max_reassignments_allowed=MAX_REASSIGNMENTS,
-        # One build per upload at a time (contract).
-        concurrency=[
-            ConcurrencyStrategy(
-                expression="input.upload_id", max_runs=1, strategy="GROUP_ROUND_ROBIN"
-            ),
-            loads.per_person(),
-        ],
-    )
-    def raster_build(payload: RasterBuildJob, ctx: Context) -> dict[str, Any]:
-        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled)
-
-    return [raster_build]
+    return _Build(payload, deps or RasterDeps.from_env(), **run).run()
 
 
 __all__ = [
@@ -833,7 +788,6 @@ __all__ = [
     "RasterDeps",
     "cog_key",
     "open_upload",
-    "register",
     "run",
     "tile_format",
     "tiles_key",
