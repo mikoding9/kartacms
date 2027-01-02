@@ -154,6 +154,12 @@ def test_run_tool_reports_progress_and_output() -> None:
     assert seen == sorted(seen)
 
 
+def test_run_tool_keeps_a_character_that_comes_in_two_reads() -> None:
+    script = "import sys; sys.stdout.buffer.write(('x' + 'é' * 20_000).encode())"
+    result = gdal.run_tool([PY, "-c", script], env={}, timeout=10, poll=0.02)
+    assert result.stdout == "x" + "é" * 20_000
+
+
 def test_run_tool_raises_on_failure() -> None:
     with pytest.raises(gdal.ToolFailed) as e:
         gdal.run_tool(
