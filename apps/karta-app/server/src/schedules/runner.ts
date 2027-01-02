@@ -543,10 +543,10 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
   }
 
   /**
-   * What a person chose when they loaded the layer's current file: the
-   * coordinate system of a CSV (D-119), and the table of a file with several
-   * (D-117). Without them the next file could load wrong, or not at all. They
-   * mean nothing for a file of another kind.
+   * What a person chose when they loaded the layer's current file, a retry
+   * included: its coordinate system (D-119, D-281), and the table of a file with
+   * several (D-117). Without them the next file could load wrong, or not at all.
+   * They mean nothing for a file of another kind.
    */
   async function choices(
     layer: Layer,
@@ -566,7 +566,9 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
       )
       .orderBy(desc(schema.jobs.createdAt))
       .limit(1);
-    if (!job || extensionOf(job.filename) !== extension) return {};
+    // Both are GeoJSON, and an address often gives the other.
+    const format = (ext: string) => (ext === ".json" ? ".geojson" : ext);
+    if (!job || format(extensionOf(job.filename)) !== format(extension)) return {};
     const payload = (job.payload ?? {}) as { source_table?: unknown; source_srid?: unknown };
     return {
       ...(typeof payload.source_table === "string" ? { sourceTable: payload.source_table } : {}),

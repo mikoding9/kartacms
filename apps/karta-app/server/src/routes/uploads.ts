@@ -14,7 +14,7 @@ import {
   type UploadService,
 } from "../uploads/service.js";
 import { type NamePeople, nameOwn } from "../users/names.js";
-import { JobSchema, tooManyLoads } from "./jobs.js";
+import { JobSchema, SourceSrid, tooManyLoads } from "./jobs.js";
 import { LayerRefSchema } from "./layers.js";
 import { anyOf, Limit, Offset, parseListQuery, Search, sortParam, Total } from "./list-query.js";
 
@@ -88,10 +88,9 @@ const CompleteBody = z.strictObject({
     description:
       "With `replaceLayerId`, vector only: go ahead although the photos and PDFs on the layer's features are lost, as the new data has other features (D-186).",
   }),
-  // D-119: the coordinate system of a CSV's coordinates; WGS84 when absent.
-  sourceSrid: z.number().int().min(1).max(999_999).optional().meta({
+  sourceSrid: SourceSrid.optional().meta({
     description:
-      "CSV only: the SRID of the file's coordinates, one PostGIS knows (D-119). Without it, the coordinates are longitude and latitude (EPSG:4326), and values outside ±180/±90 fail the job. Also with `replaceLayerId`.",
+      "Vector only, and not KML or KMZ: the SRID of the coordinate system to read the file's coordinates in, one PostGIS knows (D-119, D-281). It converts nothing, and goes before what the file says. Without it, the file's own system counts; a CSV's coordinates are longitude and latitude (EPSG:4326). Also with `replaceLayerId`.",
   }),
 });
 
@@ -550,7 +549,7 @@ export const uploadDocs: RouteDoc[] = [
       "",
       "Only who started the upload completes it, or an admin. A publisher must still be in its team, and to replace must manage the layer (D-169). Their replace never removes a row rule: a file without the column of one fails the job.",
       "",
-      "A CSV's coordinates are longitude and latitude unless `sourceSrid` names their coordinate system (D-119). It is checked before the file in storage is touched.",
+      'The coordinates are read in the system that the file names, and those of a CSV as longitude and latitude, unless `sourceSrid` names another (D-119, D-281). It is checked before the file in storage is touched. When the system is missing or can\'t be right, the job fails with `problem: "coordinate_system"` in its `result`: retry it with `sourceSrid`, without sending the file again.',
     ].join("\n"),
     bodyOptional: true,
     auth: "publisher",
@@ -580,7 +579,7 @@ export const uploadDocs: RouteDoc[] = [
       {
         status: 400,
         code: "invalid_body",
-        when: "`sourceTable`, `allowDroppedColumns: true` or `dropAttachments: true` is given without `replaceLayerId`, or for a raster; or `sourceSrid` is given for a file that is not a CSV.",
+        when: "`sourceTable`, `allowDroppedColumns: true` or `dropAttachments: true` is given without `replaceLayerId`, or for a raster; or `sourceSrid` is given for a raster, a KML or a KMZ.",
       },
       ...notYours,
       replaceManageRequired,

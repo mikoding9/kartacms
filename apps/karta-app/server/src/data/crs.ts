@@ -7,6 +7,7 @@
  * for the life of the process, never per request.
  */
 import { sql } from "drizzle-orm";
+import { escapeLike } from "../catalogue/service.js";
 import type { Db } from "../db/client.js";
 
 export const CRS84 = "http://www.opengis.net/def/crs/OGC/1.3/CRS84";
@@ -128,4 +129,55 @@ export async function validateExtraCrs(db: Db, codes: readonly number[]): Promis
       } not an EPSG system in spatial_ref_sys.`,
     );
   }
+}
+
+/** A coordinate system as people choose it. */
+export interface CoordinateSystem {
+  srid: number;
+  code: string;
+  name: string;
+}
+
+export type FindCoordinateSystems = (q: string, limit: number) => Promise<CoordinateSystem[]>;
+
+/** Offered before anything is typed: WGS 84 and Web Mercator. */
+const USUAL_SRIDS = [4326, 3857];
+
+/**
+ * The systems with every word of `q` in their name or code (D-281). "wgs84" and
+ * "lambert93" are found too: each word is also looked for in the name without its
+ * spaces, underscores and hyphens. Without a definition, or with geocentric
+ * coordinates, a system can't be a file's.
+ */
+export async function findCoordinateSystems(
+  db: Db,
+  q: string,
+  limit: number,
+): Promise<CoordinateSystem[]> {
+  const words = q.split(/[\s,]+/).filter(Boolean);
+  const patterns = words.map((word) => `%${escapeLike(word)}%`);
+  const numbers = words.flatMap((word) => /^(?:epsg:)?(\d{1,6})$/i.exec(word)?.[1] ?? []);
+  const wanted = words.length
+    ? sql`concat_ws(' ', name, code, translate(name, ' _-', '')) ilike all (${sql.param(patterns)}::text[])`
+    : sql`srid = any (${sql.param(USUAL_SRIDS)}::integer[])`;
+  const { rows } = await db.execute<{ srid: number; code: string; name: string }>(sql`
+    select srid, code, name
+    from (
+      select srid, auth_name || ':' || auth_srid as code,
+        -- The first quoted text is the system's own name, in a BOUNDCRS that of its source.
+        substring(srtext from '"([^"]*)"') as name
+      from spatial_ref_sys
+      where coalesce(proj4text, '') not like '%+proj=geocent%' and srtext !~ '^(GEOCCS|GEODCRS)'
+    ) systems
+    where name is not null and code is not null and ${wanted}
+    order by srid = any (${sql.param(numbers.map(Number))}::integer[]) desc,
+      code ilike 'EPSG:%' desc,
+      name ilike '%(deprecated)%',
+      length(name),
+      -- Before WGS 72, whose names are as long.
+      name like 'WGS 84%' desc,
+      srid
+    limit ${limit}
+  `);
+  return rows;
 }

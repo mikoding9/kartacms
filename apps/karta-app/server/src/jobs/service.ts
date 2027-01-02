@@ -49,6 +49,7 @@ import { payloadAgain } from "../recipes/retry.js";
 import { refuseFieldChange, refuseOpenJobs, refuseScheduled } from "../registry/open-jobs.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import type { StorageLimit } from "../uploads/limit.js";
+import { checkSourceSrid } from "../uploads/loads.js";
 import { type PersonRef, personRef } from "../users/names.js";
 import {
   assertMayCancel,
@@ -272,9 +273,10 @@ export interface JobService {
   get(id: string, user: JobUser): Promise<SeenJob>;
   /**
    * failed/cancelled → queued, then a new run (contract: job_not_retryable
-   * otherwise). The person must be able to start the same work now.
+   * otherwise). The person must be able to start the same work now. With
+   * `sourceSrid`, the file is read in that coordinate system from now on (D-281).
    */
-  retry(id: string, user: JobUser): Promise<JobRow>;
+  retry(id: string, user: JobUser, options?: { sourceSrid?: number | undefined }): Promise<JobRow>;
   /** queued/running → cancelled, and its run with it. */
   cancel(
     id: string,
@@ -567,7 +569,7 @@ export function createJobService(
     get,
     layersOf,
 
-    async retry(id, user) {
+    async retry(id, user, { sourceSrid } = {}) {
       const current = await get(id, user);
       const never = neverRetried(current);
       if (never) throw new ApiError(409, "job_not_retryable", never);
@@ -632,17 +634,27 @@ export function createJobService(
             }
           }
         }
+        if (sourceSrid !== undefined && current.type !== "vector_ingest") {
+          throw new ApiError(
+            400,
+            "invalid_body",
+            "A coordinate system can be chosen only for a job that loads a file with vector data.",
+          );
+        }
         // The file must still be there (D-156). The key-share lock makes a
         // delete of the upload wait, and then see this job queued.
         const uploadId = (current.payload as { upload_id?: unknown } | null)?.upload_id;
         if (typeof uploadId === "string") {
           const [upload] = await tx
-            .select({ id: schema.uploads.id })
+            .select({ filename: schema.uploads.filename })
             .from(schema.uploads)
             .where(eq(schema.uploads.id, uploadId))
             .for("key share");
           if (!upload) {
             throw new ApiError(409, "job_not_retryable", "The uploaded file was deleted.");
+          }
+          if (sourceSrid !== undefined) {
+            await checkSourceSrid(tx, { kind: "vector", filename: upload.filename }, sourceSrid);
           }
         }
         const again =
@@ -652,6 +664,16 @@ export function createJobService(
         if (user !== "system" && isLoad(current.type) && current.createdBy) {
           await refuseMoreLoads(tx, current.createdBy, maxLoads, { lock: true });
         }
+        const changes = {
+          // An admin's replace may have allowed what a publisher's (D-169) or a
+          // key's (D-172) never does.
+          ...((!isAdmin || (user !== "system" && user.key)) &&
+          current.type === "vector_ingest" &&
+          typeof layerId === "string"
+            ? { keep_row_rules: true }
+            : {}),
+          ...(sourceSrid !== undefined ? { source_srid: sourceSrid } : {}),
+        };
         // Guarded: two retries at once start one run, not two.
         const [job] = await tx
           .update(schema.jobs)
@@ -662,14 +684,7 @@ export function createJobService(
             result: null,
             startedAt: null,
             finishedAt: null,
-            ...(again ? { payload: again } : {}),
-            // An admin's replace may have allowed what a publisher's (D-169) or a
-            // key's (D-172) never does.
-            ...((!isAdmin || (user !== "system" && user.key)) &&
-            current.type === "vector_ingest" &&
-            typeof layerId === "string"
-              ? { payload: { ...(current.payload as object), keep_row_rules: true } }
-              : {}),
+            payload: again ?? sql`${schema.jobs.payload} || ${JSON.stringify(changes)}::jsonb`,
           })
           .where(and(eq(schema.jobs.id, id), inArray(schema.jobs.status, ["failed", "cancelled"])))
           .returning();

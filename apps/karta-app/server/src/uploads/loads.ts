@@ -14,13 +14,28 @@ import { managesLayerSql, readsLayerSql } from "../permissions/managed.js";
 import { refuseRecipe } from "../recipes/made.js";
 import { refuseFieldChange } from "../registry/open-jobs.js";
 import type { UploadUser } from "./access.js";
+import { extensionOf } from "./files.js";
 import type { ReplaceTarget, UploadKind, UploadRow } from "./types.js";
 
+/** KML is always in longitude and latitude. */
+const WITHOUT_SYSTEMS = [".kml", ".kmz"];
+
 /**
- * Whether PostGIS knows the SRID a CSV's coordinates are in (D-119): 422
- * srid_not_found otherwise.
+ * Whether the file's coordinates may be read in this system (D-119, D-281): 400
+ * invalid_body for a raster or KML, 422 srid_not_found when PostGIS doesn't know it.
  */
-export async function checkSourceSrid(tx: DbOrTx, srid: number): Promise<void> {
+export async function checkSourceSrid(
+  tx: DbOrTx,
+  file: { kind: UploadKind; filename: string },
+  srid: number,
+): Promise<void> {
+  if (file.kind === "raster" || WITHOUT_SYSTEMS.includes(extensionOf(file.filename))) {
+    throw new ApiError(
+      400,
+      "invalid_body",
+      "A coordinate system can be chosen only for a file with vector data, and not for KML or KMZ.",
+    );
+  }
   const found = await tx.execute(sql`select 1 from spatial_ref_sys where srid = ${srid}`);
   if (found.rows.length === 0) {
     throw new ApiError(

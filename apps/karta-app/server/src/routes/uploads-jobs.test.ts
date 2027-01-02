@@ -645,6 +645,16 @@ describe("job routes", () => {
     expect(missing.status).toBe(404);
   });
 
+  it("passes the coordinate system of a retry to the service (D-281)", async () => {
+    const path = `/api/jobs/${JOB.id}/retry`;
+    await req(make(), "POST", path);
+    await req(make(), "POST", path, { body: { sourceSrid: 32748 } });
+    expect(calls.filter((c) => c.name === "retry").map((c) => c.args)).toEqual([
+      [JOB.id, ADMIN, {}],
+      [JOB.id, ADMIN, { sourceSrid: 32748 }],
+    ]);
+  });
+
   it("retries and cancels, mapping 409s", async () => {
     expect(await json(await req(make(), "POST", `/api/jobs/${JOB.id}/retry`))).toMatchObject({
       job: { status: "queued" },

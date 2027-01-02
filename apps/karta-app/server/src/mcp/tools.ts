@@ -824,7 +824,9 @@ const finishUpload = tool({
     sourceSrid: z
       .int()
       .optional()
-      .describe("Only for a CSV: the EPSG code of its coordinates, if not longitude and latitude."),
+      .describe(
+        "Only if the file names no coordinate system or a wrong one: the EPSG code of the one its coordinates are in. Converts nothing. Not for rasters or KML.",
+      ),
   }),
   async run({ uploadId, ...rest }, { call }) {
     let { upload } = await call<{ upload: UploadJson }>("GET", `/uploads/${uploadId}`);

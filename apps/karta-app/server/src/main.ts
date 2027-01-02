@@ -21,7 +21,7 @@ import { createCatalogueService } from "./catalogue/service.js";
 import { createSettingsService } from "./catalogue/settings.js";
 import { createThumbnailService, thumbnailDropper } from "./catalogue/thumbnails.js";
 import { loadConfig, redactSmtpUrl } from "./config.js";
-import { validateExtraCrs } from "./data/crs.js";
+import { findCoordinateSystems, validateExtraCrs } from "./data/crs.js";
 import { createDataService } from "./data/service.js";
 import { createTotalsService } from "./data/totals.js";
 import { createFeatureEditService } from "./data/write.js";
@@ -423,6 +423,7 @@ async function main(): Promise<void> {
       audit,
       webhooks: createWebhookService(db, { secrets, poster: webhookPoster, sender: webhookSender }),
       teams,
+      coordinateSystems: (q, limit) => findCoordinateSystems(db, q, limit),
       stats: createStatsService(db),
       storageUse: { use: () => storageUse(db), limit: () => storageMaxBytes },
       people: createNamePeople(db),
