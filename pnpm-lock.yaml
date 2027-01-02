@@ -141,8 +141,8 @@ importers:
         specifier: ^6.0.2
         version: 6.0.2
       '@fontsource-variable/outfit':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.0
+        version: 6.0.0
       '@fontsource-variable/playfair-display':
         specifier: ^5.3.1
         version: 5.3.1
@@ -1349,8 +1349,8 @@ packages:
   '@fontsource-variable/nunito@6.0.2':
     resolution: {integrity: sha512-eGfJQv5VPjITzOCZk2kENATPr6mPXC42j45jrOyruEbJHS1Mg4Z3zp4lDSqu8lav058qSW+EjQS5zkKqqd8oSA==}
 
-  '@fontsource-variable/outfit@5.3.1':
-    resolution: {integrity: sha512-o4c2iq5H9aqz5Rwq+JIG+HWDWms24n1FBPsAFp8r5a02iez7e6OYfv5bjpopzeDEhm+UC2k4azdkyMyFlLNfxg==}
+  '@fontsource-variable/outfit@6.0.0':
+    resolution: {integrity: sha512-hwzsy4fgMO65Rmb3brRQT2LE3EhrgPX7iK+gHWy/hoqcOCPSWXjHmKgtbR0Of690AaCdJ8p0WN6NxHqRHr1T9A==}
 
   '@fontsource-variable/playfair-display@5.3.1':
     resolution: {integrity: sha512-mdMgIReoDsChVlJ+HMEVLtSV0TdeMA0mCQxmMuBZhPQvJ2Cz92swOUx7L+f7tgZBj+iJF51auwTsAoItvL+ehw==}
@@ -5503,7 +5503,7 @@ snapshots:
 
   '@fontsource-variable/nunito@6.0.2': {}
 
-  '@fontsource-variable/outfit@5.3.1': {}
+  '@fontsource-variable/outfit@6.0.0': {}
 
   '@fontsource-variable/playfair-display@5.3.1': {}
 
