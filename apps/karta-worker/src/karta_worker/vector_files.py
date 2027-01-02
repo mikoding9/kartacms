@@ -84,6 +84,8 @@ class LayerPlan:
     """CSV: the encoding guessed for a file that is not UTF-8 (``windows-1252``)."""
     drop_defaults: bool = False
     """The table is made without the defaults of the file's columns."""
+    json_as_text: bool = False
+    """Fields that GDAL takes for JSON become text: they have values that are not JSON."""
 
 
 def flat_geometry_type(geometry_type: str) -> str:
