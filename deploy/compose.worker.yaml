@@ -1,5 +1,5 @@
-# karta-worker alone (D-144): a worker machine. Point it at PostgreSQL, S3 and
-# Hatchet in .env; scale it with `docker compose up -d --scale karta-worker=N`.
+# karta-worker alone (D-144): a worker machine. Point it at PostgreSQL and
+# S3 in .env; scale it with `docker compose up -d --scale karta-worker=N`.
 
 name: kartacms
 

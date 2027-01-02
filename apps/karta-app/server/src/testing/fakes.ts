@@ -1,53 +1,36 @@
-/** In-memory stand-ins for Hatchet and object storage, for tests. */
-import type { JobQueue, RunState } from "../jobs/queue.js";
+/** In-memory stand-ins for the job queue and object storage, for tests. */
+import type { JobQueue, NewRun } from "../jobs/queue.js";
 import type { GetResult, HeadResult, Storage, UploadedPart } from "../storage/types.js";
 
 export interface FakeQueue extends JobQueue {
-  enqueued: {
-    task: string;
-    input: Record<string, unknown>;
-    runId: string;
-    metadata?: Record<string, string>;
-  }[];
+  /** The runs added, also by a transaction that was rolled back. */
+  added: (NewRun & { runId: string })[];
   cancelled: string[];
-  /** When set, enqueue rejects with this error. */
+  /** When set, add rejects with this error. */
   failWith: Error | undefined;
   /** When set, cancel rejects with this error. */
   failCancelWith: Error | undefined;
-  /** Runs whose state was asked for, in order. */
-  asked: string[];
-  /** What each run's state is; `active` for a run not listed. An Error makes runState reject. */
-  states: Map<string, RunState | Error>;
-  /** Runs while a state is being asked for: what happens between the check and the update. */
-  whileAsked: ((runId: string) => Promise<void>) | undefined;
 }
+
+/** The id of the nth run that a fake queue adds. */
+export const runOf = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 export function fakeQueue(): FakeQueue {
   let n = 0;
   const queue: FakeQueue = {
-    enqueued: [],
+    added: [],
     cancelled: [],
     failWith: undefined,
     failCancelWith: undefined,
-    asked: [],
-    states: new Map(),
-    whileAsked: undefined,
-    async enqueue(task, input, metadata) {
+    async add(_tx, run) {
       if (queue.failWith) throw queue.failWith;
-      const runId = `run-${++n}`;
-      queue.enqueued.push({ task, input, runId, ...(metadata ? { metadata } : {}) });
+      const runId = runOf(++n);
+      queue.added.push({ ...run, runId });
       return runId;
     },
-    async cancel(runId) {
+    async cancel(_tx, runId) {
       if (queue.failCancelWith) throw queue.failCancelWith;
       queue.cancelled.push(runId);
-    },
-    async runState(runId) {
-      queue.asked.push(runId);
-      await queue.whileAsked?.(runId);
-      const state = queue.states.get(runId) ?? "active";
-      if (state instanceof Error) throw state;
-      return state;
     },
   };
   return queue;

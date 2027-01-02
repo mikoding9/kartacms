@@ -292,20 +292,16 @@ def test_shapefile_size_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_settings() -> None:
-    assert ex.ExportSettings.from_env({}) == ex.ExportSettings(3600, 2, 1_000_000, 2 * 1024**3)
+    assert ex.ExportSettings.from_env({}) == ex.ExportSettings(1_000_000, 2 * 1024**3)
     custom = ex.ExportSettings.from_env(
         {
-            "KARTA_EXPORT_TIMEOUT_SECONDS": "120",
-            "KARTA_EXPORT_CONCURRENCY": "4",
             "KARTA_EXPORT_MAX_FEATURES": "10",
             "KARTA_EXPORT_MAX_BYTES": "2048",
         }
     )
-    assert custom == ex.ExportSettings(120, 4, 10, 2048)
-    with pytest.raises(ValueError, match="KARTA_EXPORT_TIMEOUT_SECONDS"):
-        ex.ExportSettings.from_env({"KARTA_EXPORT_TIMEOUT_SECONDS": "30"})
-    with pytest.raises(ValueError, match="KARTA_EXPORT_CONCURRENCY"):
-        ex.ExportSettings.from_env({"KARTA_EXPORT_CONCURRENCY": "0"})
+    assert custom == ex.ExportSettings(10, 2048)
+    with pytest.raises(ValueError, match="KARTA_EXPORT_MAX_FEATURES"):
+        ex.ExportSettings.from_env({"KARTA_EXPORT_MAX_FEATURES": "0"})
     with pytest.raises(ValueError, match="whole number"):
         ex.ExportSettings.from_env({"KARTA_EXPORT_MAX_BYTES": "2GB"})
 

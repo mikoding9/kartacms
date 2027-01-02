@@ -1,6 +1,6 @@
 # RustFS alone (D-147), and the job that creates its bucket. Combine with
-# compose.hatchet.yaml when the database comes from a provider:
-#   COMPOSE_FILE=deploy/compose.hatchet.yaml:deploy/compose.storage.yaml
+# compose.full.yaml when only the database comes from a provider:
+#   COMPOSE_FILE=deploy/compose.full.yaml:deploy/compose.storage.yaml
 
 name: kartacms
 

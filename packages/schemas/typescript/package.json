@@ -7,6 +7,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./tasks": "./src/tasks.ts",
     "./row-rule": "./src/row-rule.ts",
     "./recipe": "./src/recipe.ts",
     "./recipe-file": "./src/recipe-file.ts",

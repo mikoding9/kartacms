@@ -15,11 +15,11 @@
     "db:migrate": "tsx --env-file-if-exists=../../../.env --env-file-if-exists=../../../.env.dev src/cli/migrate.ts"
   },
   "dependencies": {
-    "@hatchet-dev/typescript-sdk": "^1.53.1",
     "@hono/node-server": "^2.2.0",
     "@karta/job-types": "workspace:*",
     "@maplibre/maplibre-gl-style-spec": "^27.7.0",
     "@modelcontextprotocol/server": "^2.6.0",
+    "@stablemates/workhorse": "1.5.0",
     "better-auth": "^1.7.32",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.6",
@@ -40,6 +40,7 @@
     "pbf": "^5.2.1",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "workhorse-1-4": "npm:@stablemates/workhorse@1.4.0"
   }
 }

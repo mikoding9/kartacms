@@ -25,9 +25,8 @@ export function BackgroundWarning() {
       </p>
       <p className="mt-2">
         For whoever runs the server: {APP_NAME} needs a running karta-app with the role{" "}
-        <code>background</code> or <code>all</code> (<code>KARTA_SERVER_ROLE</code>), and Hatchet,
-        the service that starts this work. Check that both run and can reach each other; the log of
-        that karta-app says what is wrong.
+        <code>background</code> or <code>all</code> (<code>KARTA_SERVER_ROLE</code>). Check that it
+        runs and can reach the database; its log says what is wrong.
       </p>
     </Alert>
   );
@@ -47,11 +46,12 @@ function WorkerWarning({ seenAt }: { seenAt: string | null }) {
           </>
         )}
         Until it runs, uploads, map tiles, exports and other jobs stay queued. They start by
-        themselves once it is back, and maps and layers stay available.
+        themselves once it is back. Jobs that wait for a day or longer may fail, and can be retried.
+        Maps and layers stay available.
       </p>
       <p className="mt-2">
-        For whoever runs the server: check that <code>karta-worker</code> runs and can reach
-        Hatchet; its log says what is wrong.
+        For whoever runs the server: check that <code>karta-worker</code> runs and can reach the
+        database; its log says what is wrong.
       </p>
     </Alert>
   );

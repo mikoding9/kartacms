@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { USER_ROLES, type UserRole } from "./auth/roles.js";
 import { parseExtraCrsList } from "./data/crs.js";
+import { type Tasks, tasksWith } from "./jobs/tasks.js";
 import { type AllowPrivate, parseAllowPrivate } from "./net/addresses.js";
 import { parseSecretsKey } from "./secrets.js";
 
@@ -99,8 +100,8 @@ export interface Config {
    * they must choose their own password at their first sign-in (D-259).
    */
   firstAdmin: { email: string; password: string; temporary: boolean } | undefined;
-  /** Hatchet client settings (D-061); undefined for tiles alone, which starts no jobs. */
-  hatchet: HatchetSettings | undefined;
+  /** How each task of the job queue runs, with the operator's limits. */
+  tasks: Tasks;
   /** Largest file a browser may upload, in bytes (D-060). */
   uploadMaxBytes: number;
   /** The most each person may store, in bytes (D-196); undefined: no limit. */
@@ -237,15 +238,6 @@ export interface ProxySettings {
   queueTimeoutMs: number;
 }
 
-export interface HatchetSettings {
-  token: string;
-  /** gRPC address, e.g. localhost:7077 (host dev) or hatchet-lite:7077 (Compose). */
-  hostPort: string;
-  tlsStrategy: "tls" | "mtls" | "none";
-  /** REST address for cancelling runs; defaults to the address in the token. */
-  apiUrl: string | undefined;
-}
-
 /**
  * `sslmode=require` as PostgreSQL's own tools and the worker read it: encrypted, without a
  * check of who signed the certificate. node-postgres takes it for `verify-full`, which
@@ -342,7 +334,15 @@ export function redactSmtpUrl(value: string): string {
   return url.toString();
 }
 
-const needsHatchet = (role: ServerRoles) => role.api || role.background;
+/** A setting of a task (packages/schemas/jobs/tasks.json has the defaults); empty counts as unset. */
+const taskNumber = (min: number, max: number) =>
+  z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.coerce.number().int().min(min).max(max).optional(),
+  );
+const atOnce = taskNumber(1, 1000);
+/** A week at most. */
+const taskSeconds = taskNumber(60, 7 * 24 * 60 * 60);
 
 const bool = z.enum(["true", "false", "1", "0"]).transform((v) => v === "true" || v === "1");
 
@@ -384,7 +384,7 @@ function hasExamplePassword(value: string): boolean {
 function refuseExampleSecrets(env: Record<string, string | undefined>, publicAppUrl: string): void {
   if (isLocalhost(new URL(publicAppUrl).hostname)) return;
   const found = Object.entries(env).flatMap(([name, value]) => {
-    if (!value || !/^(KARTA|HATCHET)_/.test(name)) return [];
+    if (!value || !name.startsWith("KARTA_")) return [];
     if (isExample(value)) return [name];
     if (!hasExamplePassword(value)) return [];
     const from = DATABASE_PASSWORDS[name];
@@ -566,18 +566,6 @@ const EnvSchema = z
     KARTA_ADMIN_PASSWORD: z.string().min(12, "must be at least 12 characters").optional(),
     // The first admin must choose their own password at their first sign-in (D-259).
     KARTA_ADMIN_PASSWORD_TEMPORARY: bool.default(false),
-    // Empty counts as unset: Compose passes `${HATCHET_CLIENT_TOKEN:-}`.
-    HATCHET_CLIENT_TOKEN: z
-      .string()
-      .optional()
-      .transform((v) => v || undefined),
-    HATCHET_CLIENT_HOST_PORT: z
-      .string()
-      .regex(/^[^\s/:]+:\d{1,5}$/, 'must look like "host:port", e.g. "localhost:7077"')
-      .optional(),
-    HATCHET_CLIENT_TLS_STRATEGY: z.enum(["tls", "mtls", "none"]).default("tls"),
-    // Hatchet's REST API (cancelling runs); the worker reads the same name.
-    HATCHET_CLIENT_SERVER_URL: httpUrl.optional(),
     // 2 GiB by default (D-060).
     KARTA_UPLOAD_MAX_BYTES: z.coerce
       .number()
@@ -621,6 +609,13 @@ const EnvSchema = z
       (v) => (v === "" ? undefined : v),
       z.coerce.number().int().min(0).max(36_500).optional(),
     ),
+    // The worker's settings of the same names: who adds a run to the queue says how many
+    // may run at once, and for how long.
+    KARTA_USER_LOAD_CONCURRENCY: atOnce,
+    KARTA_EXPORT_CONCURRENCY: atOnce,
+    KARTA_INGEST_TIMEOUT_SECONDS: taskSeconds,
+    KARTA_BUILD_TIMEOUT_SECONDS: taskSeconds,
+    KARTA_RECIPE_TIMEOUT_SECONDS: taskSeconds,
     KARTA_USER_UNFINISHED_LOADS: z.coerce.number().int().min(1).max(100_000).default(100),
     // 20 MB and 20 files by default (D-186). The worker reads a file whole.
     KARTA_ATTACHMENT_MAX_BYTES: z.coerce
@@ -825,15 +820,6 @@ const EnvSchema = z
     message: "must not be shorter than KARTA_SIGNED_URL_TTL_SECONDS (D-100)",
     path: ["KARTA_EXPORT_TTL_HOURS"],
   })
-  .refine((e) => !needsHatchet(e.KARTA_SERVER_ROLE) || e.HATCHET_CLIENT_TOKEN !== undefined, {
-    message:
-      "is required for the api and background roles (deploy/hatchet/create-token.sh makes one)",
-    path: ["HATCHET_CLIENT_TOKEN"],
-  })
-  .refine((e) => !needsHatchet(e.KARTA_SERVER_ROLE) || e.HATCHET_CLIENT_HOST_PORT !== undefined, {
-    message: 'is required for the api and background roles, e.g. "localhost:7077"',
-    path: ["HATCHET_CLIENT_HOST_PORT"],
-  })
   .refine((e) => (e.KARTA_ADMIN_EMAIL === undefined) === (e.KARTA_ADMIN_PASSWORD === undefined), {
     message: "set both KARTA_ADMIN_EMAIL and KARTA_ADMIN_PASSWORD, or neither",
     path: ["KARTA_ADMIN_PASSWORD"],
@@ -983,15 +969,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
             temporary: e.KARTA_ADMIN_PASSWORD_TEMPORARY,
           }
         : undefined,
-    hatchet:
-      needsHatchet(e.KARTA_SERVER_ROLE) && e.HATCHET_CLIENT_TOKEN && e.HATCHET_CLIENT_HOST_PORT
-        ? {
-            token: e.HATCHET_CLIENT_TOKEN,
-            hostPort: e.HATCHET_CLIENT_HOST_PORT,
-            tlsStrategy: e.HATCHET_CLIENT_TLS_STRATEGY,
-            apiUrl: e.HATCHET_CLIENT_SERVER_URL,
-          }
-        : undefined,
+    tasks: tasksWith(e),
     uploadMaxBytes: e.KARTA_UPLOAD_MAX_BYTES,
     userStorageMaxBytes: e.KARTA_USER_STORAGE_MAX_BYTES,
     storageMaxBytes: e.KARTA_STORAGE_MAX_BYTES,

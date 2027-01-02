@@ -19,7 +19,7 @@ Every upload is untrusted input to GDAL. The hardening, in layers:
 - **Secrets**: the storage credentials and the database password go into the
   tool's environment, not its command line (other processes can read a command
   line). The tool's environment is built from scratch: only ``PATH``, locale
-  and the GDAL/PROJ data settings are inherited, never ``HATCHET_*`` or
+  and the GDAL/PROJ data settings are inherited, never ``KARTA_*`` or
   ``KARTA_*``.
 """
 

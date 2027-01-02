@@ -13,13 +13,13 @@ import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { hasPlainTable } from "../data/plain-tables.js";
 import { type FeatureIdKind, featureIdInfo, source } from "../data/query.js";
-import { type EditUser, layerNotFound, layerRights, type Tx, UUID } from "../data/write.js";
-import type { Db } from "../db/client.js";
+import { type EditUser, layerNotFound, layerRights, UUID } from "../data/write.js";
+import type { Db, Tx } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
-import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
+import type { DbOrTx, JobService } from "../jobs/service.js";
 import { assertManages } from "../permissions/manage.js";
 import { reason } from "../reason.js";
 import { refuseRecipe } from "../recipes/made.js";
@@ -243,7 +243,7 @@ export function createImportEnder(
 export function createAttachmentImportService(
   db: Db,
   options: {
-    jobs: Pick<JobService, "record" | "enqueue" | "cancel">;
+    jobs: Pick<JobService, "record" | "cancel">;
     uploads: Pick<UploadService, "createZip" | "completeZip" | "dropZip">;
     perFeature: number;
     dataSchema?: string | undefined;
@@ -688,23 +688,20 @@ export function createAttachmentImportService(
       const layer = await transact(db, (tx) => wholeLayer(tx, user, layerId));
       const seen = await find(db, layer.id, id);
       if (seen.status !== "uploading" || !seen.uploadId) return showOne(db, layer, seen.id);
-      let job: JobRow;
       try {
-        ({ job } = await uploads.completeZip(seen.uploadId, parts, user, async (tx) => {
+        await uploads.completeZip(seen.uploadId, parts, user, async (tx) => {
           const data = dataOf(await wholeLayer(tx, user, layerId));
           const row = await find(tx, layer.id, id, true);
           if (row.status !== "uploading") throw importNotFound(id);
           if (row.sourceTable !== data.sourceTable) throw dataReplaced();
           await tx.update(i).set({ status: "reading" }).where(eq(i.id, row.id));
-          return {
-            job: await jobs.record(tx, {
-              type: "attachment_import_read",
-              payload: { import_id: row.id },
-              layerId: layer.id,
-              createdBy: user.id,
-            }),
-          };
-        }));
+          return jobs.record(tx, {
+            type: "attachment_import_read",
+            payload: { import_id: row.id },
+            layerId: layer.id,
+            createdBy: user.id,
+          });
+        });
       } catch (e) {
         // Completed by another request meanwhile, or ended: say how it is now.
         const now = await showOne(db, layer, id);
@@ -713,8 +710,6 @@ export function createAttachmentImportService(
         }
         throw e;
       }
-      // After commit (D-061). A failure ends the import.
-      await jobs.enqueue(job);
       return showOne(db, layer, id);
     },
 
@@ -750,7 +745,7 @@ export function createAttachmentImportService(
     },
 
     async start(user, layerId, id, { field, way, fingerprint }) {
-      const { layer, matched, job } = await looking(() =>
+      const { layer, matched } = await looking(() =>
         transact(db, async (tx) => {
           const layer = await wholeLayer(tx, user, layerId);
           const row = await find(tx, layer.id, id, true);
@@ -798,7 +793,7 @@ export function createAttachmentImportService(
             .update(i)
             .set({ status: "importing", field, way, idColumn: data.idColumn, error: null })
             .where(eq(i.id, row.id));
-          const job = await jobs.record(tx, {
+          await jobs.record(tx, {
             type: "attachment_import",
             payload: { import_id: row.id },
             layerId: layer.id,
@@ -810,11 +805,9 @@ export function createAttachmentImportService(
             adding: found.more,
             reader: row.createdBy === user.id ? "self" : "other",
           });
-          return { layer, matched: found.matched, job };
+          return { layer, matched: found.matched };
         }),
       );
-      // After commit (D-061). A failure ends the import.
-      await jobs.enqueue(job);
       return { import: await showOne(db, layer, id), matched };
     },
 

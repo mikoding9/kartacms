@@ -1,7 +1,7 @@
 """Each step of a recipe against PostGIS, with results worked out by hand (D-253).
 
 Needs KARTA_TEST_INGEST=true, KARTA_TEST_ADMIN_DATABASE_URL and KARTA_WORKER_DATABASE_URL,
-as the other database tests of the worker. No GDAL, no storage, no Hatchet.
+as the other database tests of the worker. No GDAL, no storage, no queue.
 """
 
 from __future__ import annotations

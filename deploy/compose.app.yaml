@@ -1,6 +1,6 @@
 # karta-app alone (D-147), for a proxy of your own instead of Caddy:
 #   COMPOSE_FILE=deploy/compose.worker.yaml:deploy/compose.app.yaml
-# Point .env at PostgreSQL, S3 and Hatchet; put the proxy in front of
+# Point .env at PostgreSQL and S3; put the proxy in front of
 # KARTA_APP_PORT (127.0.0.1:3000 by default) and of the storage.
 
 name: kartacms

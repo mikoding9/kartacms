@@ -238,11 +238,11 @@ describe.skipIf(!adminUrl)("attachments (integration)", () => {
       const complete = `/layers/${layer.id}/attachments/${attachment.id}/complete`;
       expect(code(await post(complete))).toBe("409 upload_incomplete");
       api.storage.objects.set(`attachments/${layer.id}/${attachment.id}/original`, 100);
-      const before = api.queue.enqueued.length;
+      const before = api.queue.added.length;
       const done = await post(complete);
       expectDocumented("completeAttachment", 200, done.body);
       expect((await post(complete)).body.attachment.status).toBe("processing");
-      expect(api.queue.enqueued.slice(before)).toMatchObject([
+      expect(api.queue.added.slice(before)).toMatchObject([
         { task: "attachment_process", input: { attachment_id: attachment.id } },
       ]);
 
@@ -927,20 +927,14 @@ describe.skipIf(!adminUrl)("attachments (integration)", () => {
       expect(code(await post(`/jobs/${job}/retry`))).toBe("409 job_not_retryable");
     });
 
-    it("frees its attachment when it can't start or is lost", async () => {
-      api.queue.failWith = new Error("Hatchet is away");
-      const first = await sent();
-      api.queue.failWith = undefined;
-      expect(first.status).toBe("failed");
-
+    it("frees its attachment when it is lost", async () => {
       const { job } = await sent();
-      const [{ hatchet_run_id: run }] = await sql(
-        "update karta.jobs set updated_at = now() - interval '1 hour' where id = $1 returning hatchet_run_id",
-        [job],
-      );
-      api.queue.states.set(run, "ended");
-      await api.jobs.failLost({ olderThanMs: 60_000 });
-      expect((await list(eve)).map((a: Json) => a.status)).toEqual(["failed", "failed"]);
+      // The real queue knows nothing of the fake one's run.
+      expect(
+        (await sql("select run_id from karta.jobs where id = $1", [job]))[0].run_id,
+      ).toBeTruthy();
+      await api.jobs.failLost();
+      expect((await list(eve)).map((a: Json) => a.status)).toEqual(["failed"]);
     });
   });
 

@@ -5,7 +5,8 @@
  */
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import pg from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuditService } from "./audit/service.js";
 import { auditTrail } from "./audit/trail.js";
 import type { AuthEnv, CurrentUser } from "./auth/guard.js";
@@ -13,6 +14,8 @@ import { createDb, type Db } from "./db/client.js";
 import { setupDatabase } from "./db/setup.js";
 import { ApiError } from "./errors.js";
 import { createJobService, type JobService } from "./jobs/service.js";
+import { tasksWith } from "./jobs/tasks.js";
+import { createWorkhorseQueue } from "./jobs/workhorse.js";
 import { advisoryLock, CLEANUP_LOCK_KEY } from "./maintenance.js";
 import { createLayerRegistry, type LayerRegistry } from "./registry/layers.js";
 import { allStartingStyles } from "./registry/starting-styles.js";
@@ -20,10 +23,17 @@ import { layerRoutes } from "./routes/layers.js";
 import { uploadRoutes } from "./routes/uploads.js";
 import { createStorage } from "./storage/storage.js";
 import { asUser, testUser } from "./testing/as-user.js";
-import { type FakeQueue, type FakeStorage, fakeQueue, fakeStorage } from "./testing/fakes.js";
+import {
+  type FakeQueue,
+  type FakeStorage,
+  fakeQueue,
+  fakeStorage,
+  runOf,
+} from "./testing/fakes.js";
 import { expectDocumented } from "./testing/openapi.js";
 import { addPerson } from "./testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "./testing/pg.js";
+import { addRun, endRun } from "./testing/runs.js";
 import { createUploadService, type UploadService } from "./uploads/service.js";
 import { unusedBytes } from "./uploads/unused.js";
 
@@ -31,7 +41,7 @@ const env = process.env;
 const MiB = 1024 * 1024;
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-const LOST = "The run was lost before it finished. Retry the job.";
+const LOST = "This job was interrupted before it finished. Retry it.";
 
 async function apiError(promise: Promise<unknown>): Promise<string> {
   try {
@@ -67,7 +77,6 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       [id, minutes],
     );
   let admin: CurrentUser;
-  const failLost = () => jobs.failLost({ olderThanMs: 15 * MINUTE });
   const abortAbandoned = () => uploads.abortAbandoned({ olderThanMs: DAY });
 
   async function newUpload(status = "done", filename = "rivers.gpkg"): Promise<string> {
@@ -117,7 +126,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
   beforeEach(async () => {
     await testDb.query(
       "superuser",
-      "delete from karta.layers; delete from karta.jobs; delete from karta.uploads; delete from karta.send_addresses; delete from karta.fonts",
+      "delete from karta.layers; delete from karta.jobs; delete from karta.uploads; delete from karta.send_addresses; delete from karta.fonts; delete from workhorse.task",
     );
     logged = [];
     const log = (m: string) => logged.push(m);
@@ -178,17 +187,28 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
   });
 
   describe("lost jobs", () => {
-    it("fails a job whose run is unknown or has ended, with its upload", async () => {
+    const failLost = () => jobs.failLost();
+    const runId = async (id: string): Promise<string> => (await jobRow(id)).run_id;
+    const forget = (run: string) => one("delete from workhorse.task where id = $1", [run]);
+    const running = (id: string) =>
+      one("update karta.jobs set status = 'running' where id = $1", [id]);
+
+    beforeEach(() => {
+      jobs = createJobService(db, createWorkhorseQueue(db, tasksWith({})), {
+        log: (m) => logged.push(m),
+      });
+    });
+
+    it("fails a job whose run is unknown or has ended, with its upload, at once", async () => {
       const [a, b] = [await newUpload("uploaded"), await newUpload("processing")];
-      const [queued, running] = [await ingest(a), await ingest(b)];
-      await one("update karta.jobs set status = 'running' where id = $1", [running.id]);
-      await age("jobs", queued.id, 16);
-      await age("jobs", running.id, 16);
-      queue.states.set("run-1", "unknown").set("run-2", "ended");
+      const [queued, begun] = [await ingest(a), await ingest(b)];
+      await running(begun.id);
+      await forget(await runId(queued.id));
+      await endRun(testDb, await runId(begun.id));
       expect(await failLost()).toBe(2);
       for (const [job, upload] of [
         [queued.id, a],
-        [running.id, b],
+        [begun.id, b],
       ] as const) {
         const row = await jobRow(job);
         expect(row).toMatchObject({ status: "failed", error: LOST });
@@ -198,165 +218,96 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       // And it can be retried.
       expect((await jobs.retry(queued.id, "system")).status).toBe("queued");
       expect((await uploadRow(a)).status).toBe("uploaded");
-    });
-
-    it("fails a job that was never enqueued without asking, but not a fresh one", async () => {
-      const old = await jobs.record(db, { type: "noop", payload: {} });
-      const fresh = await jobs.record(db, { type: "noop", payload: {} });
-      await age("jobs", old.id, 16);
-      await age("jobs", fresh.id, 14);
-      expect(await failLost()).toBe(1);
-      expect((await jobRow(old.id)).error).toBe(
-        "The job's start could not be confirmed. Retry it.",
-      );
-      expect((await jobRow(fresh.id)).status).toBe("queued");
-      expect(queue.asked).toEqual([]);
-    });
-
-    it("never fails a running job without a run id: the worker has it", async () => {
-      const upload = await newUpload("processing");
-      const job = await jobs.record(db, {
-        type: "vector_ingest",
-        payload: { upload_id: upload },
-        uploadId: upload,
-      });
-      await one("update karta.jobs set status = 'running' where id = $1", [job.id]);
-      await age("jobs", job.id, 3 * 24 * 60);
       expect(await failLost()).toBe(0);
-      expect(queue.asked).toEqual([]);
-      expect((await jobRow(job.id)).status).toBe("running");
-      expect((await uploadRow(upload)).status).toBe("processing");
-      // Once the worker has stored its run, that run is asked about.
-      await one("update karta.jobs set hatchet_run_id = 'own' where id = $1", [job.id]);
-      await age("jobs", job.id, 16);
-      queue.states.set("own", "ended");
-      expect(await failLost()).toBe(1);
     });
 
-    it("lets a queued job that the worker starts between the read and the update win", async () => {
-      const first = await jobs.start({ type: "noop", payload: {} });
-      const queued = await jobs.record(db, { type: "noop", payload: {} });
-      await age("jobs", first.id, 16);
-      await age("jobs", queued.id, 16);
-      queue.whileAsked = async () => {
-        await one("update karta.jobs set status = 'running', updated_at = now() where id = $1", [
-          queued.id,
-        ]);
-      };
-      expect(await failLost()).toBe(0);
-      expect((await jobRow(queued.id)).status).toBe("running");
-    });
-
-    it("leaves a run that is still active for days", async () => {
+    it("leaves a run that is still in the queue, however long nothing was heard of it", async () => {
       const upload = await newUpload("processing");
       const job = await ingest(upload);
-      await age("jobs", job.id, 5 * 24 * 60);
+      await running(job.id);
+      await one("update workhorse.task set created_at = now() - interval '30 days'");
+      await age("jobs", job.id, 30 * 24 * 60);
       expect(await failLost()).toBe(0);
-      expect(queue.asked).toEqual(["run-1"]);
-      expect((await jobRow(job.id)).status).toBe("queued");
+      expect((await jobRow(job.id)).status).toBe("running");
       expect((await uploadRow(upload)).status).toBe("processing");
     });
 
-    it("changes nothing when Hatchet cannot be asked, asks once and logs once", async () => {
-      const [a, b] = [
-        await jobs.start({ type: "noop", payload: {} }),
-        await jobs.start({ type: "noop", payload: {} }),
-      ];
-      const never = await jobs.record(db, { type: "noop", payload: {} });
-      await age("jobs", a.id, 30);
-      await age("jobs", b.id, 20);
-      await age("jobs", never.id, 60);
-      queue.states.set("run-1", new Error("connect ECONNREFUSED")).set("run-2", "unknown");
-      expect(await failLost()).toBe(0);
-      expect(queue.asked).toEqual(["run-1"]);
-      expect(logged).toEqual([
-        "Could not ask Hatchet about quiet jobs; left as they are: connect ECONNREFUSED",
-      ]);
-      const { rows } = await testDb.query("superuser", "select distinct status from karta.jobs");
-      expect(rows).toEqual([{ status: "queued" }]);
-    });
-
-    it("lets a job that finishes between the check and the update win", async () => {
-      const upload = await newUpload("processing");
-      const job = await ingest(upload);
-      await one("update karta.jobs set status = 'running' where id = $1", [job.id]);
-      await age("jobs", job.id, 16);
-      queue.states.set("run-1", "ended");
-      queue.whileAsked = async () => {
-        await testDb.query(
-          "karta_worker",
-          `begin;
-           update karta.uploads set status = 'done', updated_at = now() where id = '${upload}';
-           update karta.jobs set status = 'succeeded', finished_at = now(), updated_at = now()
-             where id = '${job.id}' and status = 'running';
-           commit`,
-        );
-      };
-      expect(await failLost()).toBe(0);
-      expect(await jobRow(job.id)).toMatchObject({ status: "succeeded", error: null });
-      expect((await uploadRow(upload)).status).toBe("done");
-    });
-
-    it("lets progress between the check and the update win, though the status is the same", async () => {
-      const job = await jobs.start({ type: "noop", payload: {} });
-      await one("update karta.jobs set status = 'running' where id = $1", [job.id]);
-      await age("jobs", job.id, 16);
-      queue.states.set("run-1", "unknown");
-      queue.whileAsked = async () => {
-        // One microsecond: a comparison in milliseconds would miss it.
-        await one(
-          "update karta.jobs set updated_at = updated_at + interval '1 microsecond' where id = $1",
-          [job.id],
-        );
-      };
-      expect(await failLost()).toBe(0);
-      expect((await jobRow(job.id)).status).toBe("running");
-    });
-
-    it("lets a job retried between the check and the update win", async () => {
+    it("fails a job that waited longer than its task may, and takes its run back", async () => {
       const upload = await newUpload("uploaded");
-      const job = await ingest(upload);
-      await age("jobs", job.id, 16);
-      queue.states.set("run-1", "ended");
-      queue.whileAsked = async () => {
-        queue.whileAsked = undefined;
-        await jobs.cancel(job.id, "system");
-        await jobs.retry(job.id, "system");
-      };
+      const [load, quick] = [await ingest(upload), await jobs.start({ type: "noop", payload: {} })];
+      const waited = (hours: number) =>
+        one("update workhorse.task set created_at = now() - make_interval(hours => $1)", [hours]);
+      await waited(23);
       expect(await failLost()).toBe(0);
-      expect(await jobRow(job.id)).toMatchObject({ status: "queued", hatchet_run_id: "run-2" });
-      expect((await uploadRow(upload)).status).toBe("uploaded");
+      // A load may wait three days, the others one.
+      await waited(25);
+      expect(await failLost()).toBe(1);
+      const TOO_LONG = "This job waited too long for its turn. Retry it.";
+      expect(await jobRow(quick.id)).toMatchObject({ status: "failed", error: TOO_LONG });
+      await waited(73);
+      expect(await failLost()).toBe(1);
+      expect(await jobRow(load.id)).toMatchObject({ status: "failed", error: TOO_LONG });
+      expect(await uploadRow(upload)).toMatchObject({ status: "failed", error: TOO_LONG });
+      expect(await one("select count(*)::int as n from workhorse.task_runtime")).toEqual({ n: 0 });
+      // The time counts from the retry.
+      await jobs.retry(quick.id, "system");
+      expect(await failLost()).toBe(0);
     });
 
-    it("goes by the last change, not by when the job was made", async () => {
-      const job = await jobs.start({ type: "noop", payload: {} });
-      await one("update karta.jobs set created_at = now() - interval '3 days' where id = $1", [
-        job.id,
-      ]);
-      queue.states.set("run-1", "unknown");
-      expect(await failLost()).toBe(0);
-      expect(queue.asked).toEqual([]);
+    it("lets whoever changes the job while it is being checked win", async () => {
+      const upload = await newUpload("processing");
+      const finished = await ingest(upload);
+      const again = await jobs.start({ type: "noop", payload: {} });
+      await running(finished.id);
+      const old = [await runId(finished.id), await runId(again.id)];
+      for (const run of old) await endRun(testDb, run);
+      const other = new pg.Client({ connectionString: testDb.urlFor("karta_app") });
+      await other.connect();
+      try {
+        await other.query("begin");
+        await other.query(
+          "update karta.jobs set status = 'succeeded', finished_at = now() where id = $1",
+          [finished.id],
+        );
+        await other.query("update karta.jobs set run_id = $2 where id = $1", [
+          again.id,
+          await addRun(testDb),
+        ]);
+        const check = failLost();
+        await vi.waitFor(async () => {
+          const { n } = await one(
+            `select count(*)::int as n from pg_stat_activity
+             where datname = current_database() and wait_event_type = 'Lock'`,
+          );
+          expect(n).toBe(1);
+        });
+        await other.query("commit");
+        expect(await check).toBe(0);
+      } finally {
+        await other.end();
+      }
+      expect(await jobRow(finished.id)).toMatchObject({ status: "succeeded", error: null });
+      expect((await uploadRow(upload)).status).toBe("processing");
+      expect((await jobRow(again.id)).status).toBe("queued");
     });
 
     it("leaves the done upload of a reprocess, and follows a font unless it is ready", async () => {
       const upload = await newUpload("done", "dem.tif");
-      const rebuild = await jobs.start({
+      await jobs.start({
         type: "raster_build",
         payload: { upload_id: upload },
         uploadId: upload,
       });
-      await age("jobs", rebuild.id, 16);
       const fonts: string[] = [];
       for (const status of ["pending", "ready"]) {
         const { id } = await one(
           `insert into karta.fonts (filename, source_key, status) values ('a.ttf', $1, $2) returning id`,
           [`fonts/${status}`, status],
         );
-        const job = await jobs.start({ type: "glyph_build", payload: { font_id: id } });
-        await age("jobs", job.id, 16);
+        await jobs.start({ type: "glyph_build", payload: { font_id: id } });
         fonts.push(id);
       }
-      for (const run of ["run-1", "run-2", "run-3"]) queue.states.set(run, "unknown");
+      await one("delete from workhorse.task");
       expect(await failLost()).toBe(3);
       expect(await uploadRow(upload)).toMatchObject({ status: "done", error: null });
       const font = (id?: string) =>
@@ -366,9 +317,9 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
     });
 
     it("stops between jobs when asked to", async () => {
-      const job = await jobs.record(db, { type: "noop", payload: {} });
-      await age("jobs", job.id, 16);
-      expect(await jobs.failLost({ olderThanMs: 1000, signal: AbortSignal.abort() })).toBe(0);
+      const job = await jobs.start({ type: "noop", payload: {} });
+      await one("delete from workhorse.task");
+      expect(await jobs.failLost({ signal: AbortSignal.abort() })).toBe(0);
       expect((await jobRow(job.id)).status).toBe("queued");
     });
   });
@@ -465,7 +416,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       expect(await abortAbandoned()).toBe(1);
       expect(await completing).toBe("409 upload_not_pending");
       expect(storage.completed).toEqual([]);
-      expect(queue.enqueued).toEqual([]);
+      expect(queue.added).toEqual([]);
       expect((await uploadRow(upload.id)).status).toBe("aborted");
     });
 
@@ -740,7 +691,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       await uploads.delete(id, admin);
       expect(await retrying).toBe("409 job_not_retryable");
       expect((await jobRow(job.id)).status).toBe("cancelled");
-      expect(queue.enqueued).toHaveLength(1);
+      expect(queue.added).toHaveLength(1);
     });
 
     it("a load that commits its layer while the delete waits for the row is seen", async () => {
@@ -798,7 +749,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
         storage.head = head;
         expect(storage.objects.has(key)).toBe(false);
       }
-      expect(queue.enqueued).toEqual([]);
+      expect(queue.added).toEqual([]);
     });
 
     it("of two completions at once, the one that loses keeps the file", async () => {
@@ -819,7 +770,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
         "409 upload_not_pending",
       );
       expect(storage.objects.has(key)).toBe(true);
-      expect(queue.enqueued).toHaveLength(1);
+      expect(queue.added).toHaveLength(1);
     });
 
     it("leaves the pool free while storage hangs", async () => {
@@ -853,7 +804,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       );
       storage.objects.set((await uploadRow(upload.id)).storage_key, 5);
       await uploads.complete(upload.id.toUpperCase(), undefined, admin);
-      expect(queue.enqueued[0]?.input.upload_id).toBe(upload.id);
+      expect(queue.added[0]?.input.upload_id).toBe(upload.id);
     });
   });
 
@@ -1341,7 +1292,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       expect(await uploadRow(id)).toBeUndefined();
       expect(storage.objects.size).toBe(0);
       // The job that drops the table goes on without the upload.
-      expect(queue.enqueued.map((e) => e.task)).toEqual(["drop_uploaded_table"]);
+      expect(queue.added.map((e) => e.task)).toEqual(["drop_uploaded_table"]);
       const [event] = await events();
       expect(event).toMatchObject({
         action: "delete",
@@ -1404,7 +1355,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       expect(answer).toMatchObject({ status: 409, body: { error: "upload_changed" } });
       expect((await registry.get(layerId)).uploadId).toBe(newer);
       expect(storage.objects.size).toBe(2);
-      expect(queue.enqueued).toEqual([]);
+      expect(queue.added).toEqual([]);
     });
 
     it("deletes nothing when a replace commits between the check and the delete", async () => {
@@ -1425,7 +1376,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       expect(await uploadRow(newer)).toBeDefined();
       // Deleting without a file drops the table the layer has now.
       expect((await call(`/layers/${layerId}`, "DELETE")).status).toBe(200);
-      expect(queue.enqueued.map((e) => e.input.table)).toEqual([table]);
+      expect(queue.added.map((e) => e.input.table)).toEqual([table]);
     });
 
     it("keeps the file and says so when storage fails after the layer is gone", async () => {

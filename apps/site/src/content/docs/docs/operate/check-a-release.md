@@ -39,6 +39,6 @@ Each image also has a signed list of the packages in it (an SBOM). The [operatio
 
 It proves that Karta's release workflow built the file or image on GitHub, from the code of that version.
 
-It does not prove that the code has no mistakes. It also says nothing about the other images that Karta runs beside: PostgreSQL, RustFS, Hatchet and Caddy. Karta's files name the exact version of each.
+It does not prove that the code has no mistakes. It also says nothing about the other images that Karta runs beside: PostgreSQL, RustFS and Caddy. Karta's files name the exact version of each.
 
 A scan looks for known vulnerabilities every week. Its result is public, in [one issue](https://github.com/mikoding9/kartacms/issues?q=label%3Avulnerability-scan).

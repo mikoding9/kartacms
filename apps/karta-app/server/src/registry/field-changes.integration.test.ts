@@ -145,7 +145,7 @@ describe.skipIf(!adminUrl)("changing a layer's fields (integration)", () => {
       name: "Height",
       type: "decimal",
     });
-    expect(api.queue.enqueued.at(-1)?.task).toBe("layer_fields");
+    expect(api.queue.added.at(-1)?.task).toBe("layer_fields");
     await end(added.body.job.id);
 
     const renamed = await call("PATCH", fields("/name"), { name: "Label" });

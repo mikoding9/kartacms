@@ -3,7 +3,7 @@
 Decisions D-052, D-081, D-100, D-117, D-123, D-145, D-157, D-177, D-181,
 D-187, D-190 and D-247.
 
-Runs on the Hatchet cron in ``KARTA_CLEANUP_CRON`` (hourly by default, ``off``
+Runs on the schedule in ``KARTA_CLEANUP_CRON`` (hourly by default, in UTC, ``off``
 for none) and records its own job row of type ``cleanup`` with no layer.
 
 1. **Superseded builds**: a build whose ``superseded_at`` is older than the
@@ -97,19 +97,17 @@ import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import psycopg
-from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
-from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_worker import messages
 from karta_worker.attachment_imports import DROP_ZIP_SQL
 from karta_worker.attachments import BELONGS_SQL
 from karta_worker.db import Database
-from karta_worker.jobs import JobNotRunning, JobRecord
+from karta_worker.job_run import JobRun, Stopped
 from karta_worker.layer_data import RETIRED_SQL, drop_retired
-from karta_worker.schedule import crons_from_env
 from karta_worker.storage import Storage
 from karta_worker.tasks import attachment_import, tile_cache_purge
 
@@ -117,7 +115,6 @@ log = logging.getLogger(__name__)
 
 TASK_NAME = "cleanup"
 JOB_TYPE = "cleanup"
-EXECUTION_TIMEOUT = timedelta(minutes=30)
 BUILDS_PREFIX = "builds/"
 EXPORTS_PREFIX = "exports/"
 THUMBNAILS_PREFIX = "thumbnails/"
@@ -159,8 +156,9 @@ _FONT_KEYS = (
 )
 
 INSERT_JOB_SQL = """
-INSERT INTO karta.jobs (id, type, status, payload, hatchet_run_id, started_at)
+INSERT INTO karta.jobs (id, type, status, payload, run_id, started_at)
 VALUES (%s, %s, 'running', %s::jsonb, %s, now())
+ON CONFLICT (id) DO NOTHING
 """
 SUPERSEDED_SQL = """
 SELECT b.id, b.storage_key, b.tiles_key FROM karta.builds b
@@ -455,15 +453,24 @@ def check_settings(env: Mapping[str, str] | None = None) -> CleanupSettings:
     """The start-up check (D-081): settings and cron are valid, or a SettingsError."""
     settings = CleanupSettings.from_env(env)
     try:
-        cleanup_crons(env)
+        cleanup_cron(env)
     except ValueError as e:
         raise SettingsError(str(e)) from e
     return settings
 
 
-def cleanup_crons(env: Mapping[str, str] | None = None) -> list[str]:
-    """The cleanup's cron from ``KARTA_CLEANUP_CRON``: ``[]`` for ``off``."""
-    return crons_from_env(CRON_ENV, DEFAULT_CRON, env)
+def cleanup_cron(env: Mapping[str, str] | None = None) -> str | None:
+    """``KARTA_CLEANUP_CRON``, five fields in UTC; None for ``off`` (D-112)."""
+    env = os.environ if env is None else env
+    value = " ".join(env.get(CRON_ENV, "").split()) or DEFAULT_CRON
+    if value.lower() == "off":
+        return None
+    if len(value.split(" ")) != 5:
+        raise ValueError(
+            f'{CRON_ENV} must be a five-field cron expression such as "{DEFAULT_CRON}"'
+            f', or "off"; got {value!r}'
+        )
+    return value
 
 
 def parse_export_key(key: str) -> uuid.UUID | None:
@@ -1121,117 +1128,103 @@ def _batches[T](items: Iterable[T], size: int) -> Iterable[list[T]]:
         yield batch
 
 
+class _Cleanup(JobRun):
+    name = TASK_NAME
+    error = CleanupError
+    fault = messages.internal_error("Old files could not be cleaned up.", messages.NEXT_CLEANUP)
+    was_stopped = messages.stopped(messages.NEXT_CLEANUP)
+
+    def __init__(
+        self, job_id: uuid.UUID | str, grace: timedelta, options: dict[str, Any], **run: Any
+    ) -> None:
+        super().__init__(job_id, **run)
+        self.grace = grace
+        self.options = options
+
+    def work(self, tmp: Path) -> dict[str, Any]:
+        outcome = cleanup(
+            self.db,
+            self.storage,
+            grace=self.grace,
+            keep_going=lambda: not self.should_stop(),
+            **self.options,
+        )
+        result = {k: v for k, v in outcome.items() if k != "complete"}
+        if not outcome["complete"]:  # what was deleted stays deleted
+            log.info("cleanup job %s stopped: %s", self.job_id, result)
+            raise Stopped
+        with self.db.transaction() as conn:
+            self.job.complete(conn, result)
+        log.info(
+            "cleanup job %s: deleted %d tiles, %d builds, %d orphaned build files, %d exports, "
+            "%d orphaned export files, %d orphaned thumbnails, %d unused icon, sprite and font "
+            "files (%d bytes, %d storage errors), "
+            "%d retired tables, %d audit events, %d webhook deliveries, %d feature edits, "
+            "%d attachments, %d orphaned attachment files, %d imports of photos and %d of their "
+            "zips",
+            self.job_id,
+            result["deleted_tiles"],
+            result["deleted_builds"],
+            result["deleted_orphans"],
+            result["deleted_exports"],
+            result["deleted_export_orphans"],
+            result["deleted_thumbnails"],
+            result["deleted_asset_files"],
+            result["bytes"],
+            sum(n for name, n in result.items() if name.endswith("_errors")),
+            result["dropped_tables"],
+            result["deleted_audit_events"],
+            result["deleted_webhook_deliveries"],
+            result["deleted_feature_edits"],
+            result["deleted_attachments"],
+            result["deleted_attachment_files"],
+            result["deleted_attachment_imports"],
+            result["deleted_attachment_zips"],
+        )
+        return result
+
+
 def run(
     *,
-    hatchet_run_id: str | None = None,
     db: Database | None = None,
     storage: Storage | None = None,
     settings: CleanupSettings | None = None,
     grace: timedelta | None = None,
-    stop: Callable[[], bool] = lambda: False,
     only_layers: Sequence[uuid.UUID | str] | None = None,
     only_exports: Sequence[uuid.UUID | str] | None = None,
     only_thumbnails: Sequence[uuid.UUID | str] | None = None,
     only_assets: Sequence[uuid.UUID | str] | None = None,
+    run_id: str | None = None,
+    **run: Any,
 ) -> dict[str, Any]:
     """The ``cleanup`` task: records its own job row, then cleans up.
 
+    The job has its run's id, so that a run that begins again goes on with its row.
     ``grace`` overrides the setting (tests use it, with ``only_layers``,
     ``only_exports``, ``only_thumbnails`` and ``only_assets``).
     """
     db = db or Database.from_env()
-    storage = storage or Storage.from_env()
     settings = settings or CleanupSettings.from_env()
-    if grace is None:
-        grace = settings.grace
-    job_id = uuid.uuid4()
+    job_id = run_id or str(uuid.uuid4())
     with db.connect() as conn:
-        conn.execute(
-            INSERT_JOB_SQL,
-            (str(job_id), JOB_TYPE, json.dumps({"job_id": str(job_id)}), hatchet_run_id),
-        )
-    job = JobRecord(job_id, lambda: db.connect(), quick=lambda: db.connect(quick=True))
-    if job.start(hatchet_run_id) is None:  # counts the attempt and starts the throttling clocks
-        return {"status": "skipped"}
-    try:
-        outcome = cleanup(
-            db,
-            storage,
-            grace=grace,
-            keep_going=lambda: not stop() and job.heartbeat(),
-            only_layers=only_layers,
-            only_exports=only_exports,
-            only_thumbnails=only_thumbnails,
-            only_assets=only_assets,
-            audit_retention_days=settings.audit_retention_days,
-            edit_history_days=settings.edit_history_days,
-        )
-        result = {k: v for k, v in outcome.items() if k != "complete"}
-        if not outcome["complete"]:
-            log.info("cleanup job %s stopped: %s", job_id, result)
-            if not job.cancelled:  # Hatchet stopped the run; the row still says running
-                job.fail(messages.stopped(messages.NEXT_CLEANUP))
-            return {"job_id": str(job_id), "status": "cancelled", **result}
-        with db.transaction() as conn:
-            job.complete(conn, result)
-    except JobNotRunning:
-        log.info("cleanup job %s was cancelled; what was deleted stays deleted", job_id)
-        return {"job_id": str(job_id), "status": "cancelled"}
-    except Exception as e:
-        log.exception("cleanup %s failed", job_id)
-        job.fail(
-            messages.internal_error("Old files could not be cleaned up.", messages.NEXT_CLEANUP)
-        )
-        raise CleanupError("internal error") from e
-    log.info(
-        "cleanup job %s: deleted %d tiles, %d builds, %d orphaned build files, %d exports, "
-        "%d orphaned export files, %d orphaned thumbnails, %d unused icon, sprite and font "
-        "files (%d bytes, %d storage errors), "
-        "%d retired tables, %d audit events, %d webhook deliveries, %d feature edits, "
-        "%d attachments, %d orphaned attachment files, %d imports of photos and %d of their zips",
+        conn.execute(INSERT_JOB_SQL, (job_id, JOB_TYPE, json.dumps({"job_id": job_id}), run_id))
+    result = _Cleanup(
         job_id,
-        result["deleted_tiles"],
-        result["deleted_builds"],
-        result["deleted_orphans"],
-        result["deleted_exports"],
-        result["deleted_export_orphans"],
-        result["deleted_thumbnails"],
-        result["deleted_asset_files"],
-        result["bytes"],
-        sum(n for name, n in result.items() if name.endswith("_errors")),
-        result["dropped_tables"],
-        result["deleted_audit_events"],
-        result["deleted_webhook_deliveries"],
-        result["deleted_feature_edits"],
-        result["deleted_attachments"],
-        result["deleted_attachment_files"],
-        result["deleted_attachment_imports"],
-        result["deleted_attachment_zips"],
-    )
-    return {"job_id": str(job_id), **result}
-
-
-def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[BaseWorkflow]:
-    settings = CleanupSettings.from_env(env)
-
-    @hatchet.task(
-        name=TASK_NAME,
-        on_crons=cleanup_crons(env),
-        execution_timeout=EXECUTION_TIMEOUT,
-        retries=0,  # the next cleanup runs on schedule
-        # One cleanup at a time: a run that is still going makes the next one drop.
-        concurrency=ConcurrencyStrategy(
-            expression="'cleanup'", max_runs=1, strategy="CANCEL_NEWEST"
-        ),
-    )
-    def cleanup_task(_input: Any, ctx: Context) -> dict[str, Any]:
-        return run(
-            hatchet_run_id=ctx.workflow_run_id,
-            settings=settings,
-            stop=lambda: ctx.is_cancelled,
-        )
-
-    return [cleanup_task]
+        settings.grace if grace is None else grace,
+        {
+            "only_layers": only_layers,
+            "only_exports": only_exports,
+            "only_thumbnails": only_thumbnails,
+            "only_assets": only_assets,
+            "audit_retention_days": settings.audit_retention_days,
+            "edit_history_days": settings.edit_history_days,
+        },
+        db=db,
+        storage=storage or Storage.from_env(),
+        run_id=run_id,
+        **run,
+    ).run()
+    return {"job_id": job_id, **result}
 
 
 __all__ = [
@@ -1245,7 +1238,7 @@ __all__ = [
     "cleanup_attachment_imports",
     "cleanup_attachments",
     "cleanup_catalogue_images",
-    "cleanup_crons",
+    "cleanup_cron",
     "cleanup_thumbnails",
     "delete_old_audit_events",
     "delete_old_deliveries",
@@ -1257,6 +1250,5 @@ __all__ = [
     "parse_duration",
     "parse_export_key",
     "parse_thumbnail_key",
-    "register",
     "run",
 ]

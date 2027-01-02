@@ -13,7 +13,7 @@
 #     scripts/browser-tests-stack.sh up
 #
 # A second one beside it, from another checkout: BROWSER_TESTS_PROJECT,
-# BROWSER_TESTS_APP_PORT and BROWSER_TESTS_STORAGE_PORT (it and the four after it).
+# BROWSER_TESTS_APP_PORT and BROWSER_TESTS_STORAGE_PORT (it and the two after it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -47,8 +47,6 @@ case "${1:-}" in
       KARTA_RUSTFS_PORT="$STORAGE_PORT" \
       KARTA_RUSTFS_CONSOLE_PORT="$((STORAGE_PORT + 1))" \
       KARTA_POSTGRES_PORT="$((STORAGE_PORT + 2))" \
-      KARTA_HATCHET_PORT="$((STORAGE_PORT + 3))" \
-      KARTA_HATCHET_GRPC_PORT="$((STORAGE_PORT + 4))" \
       KARTA_PUBLIC_APP_URL="$APP_URL" \
       KARTA_PUBLIC_STORAGE_URL="http://localhost:$STORAGE_PORT" \
       KARTA_STORAGE_CORS_ORIGINS="$APP_URL" > "$DIR/ci-env.log"
@@ -56,14 +54,11 @@ case "${1:-}" in
     [[ -z ${GITHUB_ACTIONS:-} ]] || cat "$DIR/ci-env.log"
     rm "$DIR/ci-env.log"
     chmod 600 .env
-    docker compose up -d --wait hatchet-lite
-    deploy/hatchet/create-token.sh
-    grep -qE '^HATCHET_CLIENT_TOKEN=.+' .env
     # Without Caddy: the tests talk to karta-app itself.
     docker compose up -d --wait karta-app karta-worker
     echo "Ready at $APP_URL. Now: pnpm test:browsers"
     ;;
   down) down ;;
-  logs) cd "$DIR" && docker compose logs --no-color karta-app karta-worker hatchet-lite rustfs postgres ;;
+  logs) cd "$DIR" && docker compose logs --no-color karta-app karta-worker rustfs postgres ;;
   *) sed -n '2,8p' "$0"; exit 2 ;;
 esac

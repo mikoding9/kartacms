@@ -11,6 +11,8 @@
 # Runs with the stack up: the database is dumped first, then storage is copied. Build
 # artefacts are never overwritten (rule 7), so the copy holds every file the dump
 # references as long as it finishes within KARTA_BUILD_GRACE_PERIOD (24 hours by default).
+# The job queue (the schema workhorse) is left out: karta.jobs is the record of the jobs,
+# and karta-app makes the queue again when it starts.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck source=scripts/backup-lib.sh
@@ -50,7 +52,7 @@ trap 'echo "error: the backup in $dir is incomplete; delete it" >&2' ERR
 
 # --- Database ------------------------------------------------------------------------
 say "dumping the karta database ($scope)"
-dump_args=(-U postgres -d karta -Fc --exclude-table-data=karta.tile_cache)
+dump_args=(-U postgres -d karta -Fc --exclude-table-data=karta.tile_cache --exclude-schema=workhorse)
 if [[ "$scope" == karta-only ]]; then
   dump_args+=(-n karta -n "$data_schema")
 fi

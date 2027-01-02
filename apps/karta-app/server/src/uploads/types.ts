@@ -217,9 +217,9 @@ export interface UploadService {
   /**
    * In the caller's transaction, what `complete` with `replace` does for a
    * person, as the server itself: it locks the layer, and never removes a row
-   * rule or a setting. Enqueue the job after the commit.
+   * rule or a setting.
    */
-  recordReplace(tx: DbOrTx, id: string, replace: SystemReplace): Promise<JobRow>;
+  recordReplace(tx: Tx, id: string, replace: SystemReplace): Promise<JobRow>;
   /**
    * Stores the sample data as the person's own upload, and records and starts its load
    * (D-219), with the checks of `create` and `complete`. 409 sample_exists when they have

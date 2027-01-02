@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "noop.schema.json",
   "title": "NoopJob",
-  "description": "Payload of the no-op task. It proves that karta-app can enqueue a job and karta-worker can run it.",
+  "description": "Payload of the no-op task. It proves that karta-app can start a job and karta-worker can run it.",
   "type": "object",
   "properties": {
     "job_id": {

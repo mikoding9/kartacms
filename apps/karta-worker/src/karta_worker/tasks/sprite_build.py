@@ -14,9 +14,9 @@ Flow (M3 contract):
 5. One transaction (D-049): the set's ``storage_prefix`` and ``revision + 1``, the
    job ``succeeded`` with ``{revision, icons}``, and the catalog NOTIFY.
 
-Runs for one set are serialised by Hatchet (a concurrency key on the set id), so
-an older build can never replace a newer one. Old builds are left for the
-cleanup task (rule 7). Retries are off; the timeout is 10 minutes.
+The queue runs one build of a set at a time, but not always in order, and one that lost
+its worker may come back late. So a build that began before one that is already done
+leaves the set as it is. Old builds are left for the cleanup task (rule 7).
 """
 
 from __future__ import annotations
@@ -27,25 +27,20 @@ import re
 import struct
 import uuid
 import zlib
-from collections.abc import Callable
-from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
-from hatchet_sdk.runnables.workflow import BaseWorkflow
+import psycopg
 
 from karta_job_types import SpriteBuildJob
 from karta_worker import gdal, messages
 from karta_worker.db import Database
 from karta_worker.job_run import JobRun
 from karta_worker.storage import Storage
-from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
 TASK_NAME = "sprite_build"
-TIMEOUT_SECONDS = 600
 
 ICON_NAME = re.compile(r"^[a-z0-9_-]{1,64}$")
 OUTPUTS = {
@@ -134,6 +129,15 @@ def check_index(path: Path, names: set[str], ratio: int) -> None:
         raise SpriteFault("spreet wrote an unexpected index.")
 
 
+# Another build of this job's set that read the icons later, and is done.
+NEWER_SQL = """
+SELECT 1 FROM karta.jobs mine JOIN karta.jobs other ON other.type = mine.type
+  AND other.payload ->> 'sprite_set_id' = mine.payload ->> 'sprite_set_id'
+WHERE mine.id = %s AND other.status = 'succeeded' AND other.started_at > mine.started_at
+LIMIT 1
+"""
+
+
 class SpriteBuild(JobRun):
     name = TASK_NAME
     error = SpriteError
@@ -187,22 +191,36 @@ class SpriteBuild(JobRun):
         self.job.progress(0.9)
 
         with self.db.transaction() as conn:
-            row = conn.execute(
-                "UPDATE karta.sprite_sets "
-                "SET storage_prefix = %s, revision = revision + 1, updated_at = now() "
-                "WHERE id = %s RETURNING revision",
-                (prefix, self.set_id),
+            held = conn.execute(
+                "SELECT revision FROM karta.sprite_sets WHERE id = %s FOR UPDATE", (self.set_id,)
             ).fetchone()
-            if row is None:
-                raise SpriteError("The sprite set no longer exists.")
-            result = {"revision": row["revision"], "icons": len(icons)}
-            self.job.complete(conn, result)
-            conn.execute(
-                "SELECT pg_notify('karta_catalog', %s)",
-                (json.dumps({"entity": "sprite_set", "id": self.set_id, "action": "update"}),),
-            )
+            if held is not None and conn.execute(NEWER_SQL, (self.job_id,)).fetchone():
+                result = {"revision": held["revision"], "icons": len(icons), "newer": True}
+                self.job.complete(conn, result)
+                newer = True
+            else:
+                result, newer = self._use(conn, prefix, len(icons)), False
+        if newer:
+            self.discard()
         self.uploaded.clear()  # they belong to the set now
-        log.info("job %s: built sprite set %s, revision %s", self.job_id, self.set_id, result)
+        log.info("job %s: built sprite set %s: %s", self.job_id, self.set_id, result)
+        return result
+
+    def _use(self, conn: psycopg.Connection[Any], prefix: str, icons: int) -> dict[str, Any]:
+        row = conn.execute(
+            "UPDATE karta.sprite_sets "
+            "SET storage_prefix = %s, revision = revision + 1, updated_at = now() "
+            "WHERE id = %s RETURNING revision",
+            (prefix, self.set_id),
+        ).fetchone()
+        if row is None:
+            raise SpriteError("The sprite set no longer exists.")
+        result = {"revision": row["revision"], "icons": icons}
+        self.job.complete(conn, result)
+        conn.execute(
+            "SELECT pg_notify('karta_catalog', %s)",
+            (json.dumps({"entity": "sprite_set", "id": self.set_id, "action": "update"}),),
+        )
         return result
 
     def _spreet(self, args: list[str]) -> None:
@@ -226,36 +244,14 @@ def run(
     *,
     db: Database | None = None,
     storage: Storage | None = None,
-    run_id: str | None = None,
-    stop: Callable[[], bool] = lambda: False,
-    timeout: float = TIMEOUT_SECONDS,
+    **run: Any,
 ) -> dict[str, Any]:
     return SpriteBuild(
         payload,
         db=db or Database.from_env(),
         storage=storage or Storage.from_env(),
-        run_id=run_id,
-        stop=stop,
-        timeout=timeout,
+        **run,
     ).run()
-
-
-def register(hatchet: Hatchet) -> list[BaseWorkflow]:
-    @hatchet.task(
-        name=TASK_NAME,
-        input_validator=SpriteBuildJob,
-        execution_timeout=timedelta(seconds=TIMEOUT_SECONDS),
-        schedule_timeout=WAIT_LIMIT,
-        retries=0,  # a retry is a new run started from the API (contract)
-        # One run per set at a time, in order: an older build never wins.
-        concurrency=ConcurrencyStrategy(
-            expression="input.sprite_set_id", max_runs=1, strategy="GROUP_ROUND_ROBIN"
-        ),
-    )
-    def sprite_build(payload: SpriteBuildJob, ctx: Context) -> dict[str, Any]:
-        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled)
-
-    return [sprite_build]
 
 
 __all__ = [
@@ -263,7 +259,6 @@ __all__ = [
     "build_prefix",
     "check_index",
     "icon_path",
-    "register",
     "run",
     "spreet_args",
     "transparent_png",

@@ -1,6 +1,6 @@
 // Generates one TypeScript file per job schema into src/generated/,
 // plus src/index.ts re-exporting them. Run with `pnpm codegen` from the root.
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileFromFile } from "json-schema-to-typescript";
@@ -34,4 +34,11 @@ for (const schemaDir of schemaDirs) {
 modules.sort();
 const index = `${banner}\n${modules.map((m) => `export type * from "./generated/${m}.ts";`).join("\n")}\n`;
 await writeFile(join(here, "../src/index.ts"), index);
+
+// How each task runs, as data: the type is beside it in src/tasks.ts.
+const tasks = JSON.parse(await readFile(join(here, "../../jobs/tasks.json"), "utf8"));
+await writeFile(
+  join(outDir, "tasks.ts"),
+  `${banner}\n\nexport const TASK_DATA = ${JSON.stringify(tasks, null, 2)} as const;\n`,
+);
 console.log(`Generated TypeScript types for ${modules.length} schema(s).`);

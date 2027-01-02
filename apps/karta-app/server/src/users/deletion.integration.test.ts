@@ -1015,15 +1015,9 @@ describe.skipIf(!adminUrl)("deleting a person with their data (integration, D-19
         if (dead) throw new Error("the server died");
       };
       bench.api.storage.beforeDelete = gone;
-      const enqueue = bench.api.queue.enqueue;
-      bench.api.queue.enqueue = async (...args) => {
-        gone();
-        return enqueue(...args);
-      };
       const { status } = await deleteWithData(bench, w.vi.id, fingerprint);
       bench.statements.reset();
       bench.api.storage.beforeDelete = undefined;
-      bench.api.queue.enqueue = enqueue;
       if (!dead) {
         expect(status).toBe(200);
         return false;
@@ -1080,19 +1074,6 @@ describe.skipIf(!adminUrl)("deleting a person with their data (integration, D-19
       expect(await count("karta.uploads where id = $1", [w.files.spare.id])).toBe(1);
       await expectHalfway(w);
       bench.api.storage.beforeDelete = undefined;
-      await goOn(w, fingerprint);
-    });
-
-    it("leaves no table behind when Hatchet was away", async () => {
-      const w = await newWorld();
-      const { fingerprint } = await lookAt(bench, w.vi.id);
-      bench.api.queue.failWith = new Error("Hatchet is away");
-      for (let n = 0; n < 2; n++) {
-        const { status, json } = await deleteWithData(bench, w.vi.id, fingerprint);
-        expect([status, json.error]).toEqual([503, "deletion_stopped"]);
-        expect(await statusOf(w.vi.id)).toBe("disabled");
-      }
-      bench.api.queue.failWith = undefined;
       await goOn(w, fingerprint);
     });
   });

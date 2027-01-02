@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Karta admin API",
-    "version": "0.18.0",
+    "version": "0.19.0",
     "description": "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, teams, API keys and exports.\n\n- **Sign in** with `POST /api/auth/sign-in/email`; the session cookie then authenticates every call. Changes must come from the app's own origin.\n- **Or send an API key**, from a script: `Authorization: Bearer karta_…` (D-172). Each operation says which key it takes: any personal key, one with write access, or none. A key never opens data to others, manages people, teams, permissions or keys, or reads the audit log. A bad key is `401 invalid_api_key`, and too many from one address are `429 rate_limited`. `?api_key=` is refused here with `400 api_key_in_url`.\n- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.\n- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.\n- **A temporary password** (D-259): while `GET /api/me` says `mustChangePassword`, every other operation answers `403 password_change_required`, to the person's API keys too. They choose their own password in the panel, or with `POST /api/auth/change-password` and `{currentPassword, newPassword}`.\n- Operations marked **Stable** are part of the [API promise](https://kartacms.com/docs/reference/api-stability/): from version 1.0.0 on, they change in a way that breaks a script only with a new major version. Those marked **Experimental** are new: try them, but they may change in any version. Those marked **Internal** serve the admin panel and may change without notice.",
     "license": {
       "name": "AGPL-3.0-only",
@@ -1159,7 +1159,7 @@
           "Service"
         ],
         "summary": "Get the state of the background work",
-        "description": "Whether the background work runs (D-185): schedules, webhooks and clean-up, on a replica that Hatchet has as a worker. When it stands still, schedules don't start, and webhooks and clean-up may stand still too: check the replicas with the `background` role, and Hatchet.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** any personal key.",
+        "description": "Whether the background work runs (D-185): schedules, webhooks and clean-up, on a replica that the job queue has as a worker. When it stands still, schedules don't start, and webhooks and clean-up may stand still too: check the replicas with the `background` role.\n\n**Stable:** part of the API promise.\n\nAdmins only.\n\n**API key:** any personal key.",
         "x-stability-level": "stable",
         "responses": {
           "200": {
@@ -1179,11 +1179,11 @@
                           "type": "null"
                         }
                       ],
-                      "description": "When the background work last ran, written each minute; null before the first time."
+                      "description": "When a replica that does the background work was last there, to the minute; null before the first time."
                     },
                     "stalled": {
                       "type": "boolean",
-                      "description": "It has not run for more than 5 minutes. Not in the first 2 minutes after a replica has started the work again."
+                      "description": "None has been there for more than 5 minutes. Not in the first 2 minutes after a replica has started the work again."
                     },
                     "workerSeenAt": {
                       "anyOf": [
@@ -1195,7 +1195,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "When Hatchet last had a `karta-worker` that takes jobs, looked at each minute; null before the first time."
+                      "description": "When a `karta-worker` that takes jobs was last there, to the minute; null before the first time."
                     },
                     "workerStalled": {
                       "type": "boolean",
@@ -3058,7 +3058,7 @@
           "Service"
         ],
         "summary": "Health check",
-        "description": "Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer \"Forgot password?\"; `sso` names the single sign-on provider, or is null (D-137); `catalogue` is the public catalogue when it is on, so the sign-in page can link to it, or null (D-148); `storage` says whether the storage key may do what Karta needs (D-221); `hatchetToken` says when the token for the job service needs a new one (D-223).\n\n**Stable:** part of the API promise.",
+        "description": "Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer \"Forgot password?\"; `sso` names the single sign-on provider, or is null (D-137); `catalogue` is the public catalogue when it is on, so the sign-in page can link to it, or null (D-148); `storage` says whether the storage key may do what Karta needs (D-221).\n\n**Stable:** part of the API promise.",
         "x-stability-level": "stable",
         "responses": {
           "200": {
@@ -3158,34 +3158,6 @@
                         "status",
                         "refused"
                       ]
-                    },
-                    "hatchetToken": {
-                      "anyOf": [
-                        {
-                          "type": "object",
-                          "properties": {
-                            "status": {
-                              "type": "string",
-                              "enum": [
-                                "expires_soon",
-                                "expired"
-                              ]
-                            },
-                            "expiresAt": {
-                              "type": "string",
-                              "format": "date-time"
-                            }
-                          },
-                          "required": [
-                            "status",
-                            "expiresAt"
-                          ]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ],
-                      "description": "From 30 days before the server's token for Hatchet ends (D-223); null before, and for a token without an end. After it no job starts, but the rest works, so `status` stays `ok`."
                     }
                   },
                   "required": [
@@ -3193,8 +3165,7 @@
                     "version",
                     "email",
                     "sso",
-                    "catalogue",
-                    "hatchetToken"
+                    "catalogue"
                   ]
                 }
               }

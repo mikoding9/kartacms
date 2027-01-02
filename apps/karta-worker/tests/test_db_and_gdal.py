@@ -105,7 +105,7 @@ def test_hardened_read_config() -> None:
     env = gdal.tool_environment(
         config,
         {"PGPASSWORD": "pw"},
-        base={"PATH": "/bin", "HATCHET_CLIENT_TOKEN": "t", "KARTA_X": "y", "AWS_PROFILE": "p"},
+        base={"PATH": "/bin", "KARTA_TOKEN": "t", "KARTA_X": "y", "AWS_PROFILE": "p"},
     )
     assert env == {
         "PATH": "/bin",

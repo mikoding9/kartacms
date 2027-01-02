@@ -180,7 +180,6 @@ class Env:
             storage=self.storage,
             styles=load_raster_styles(),
             limits=limits or RasterLimits(),
-            timeout_seconds=900,
             tmp_root=str(self.tmp),
         )
 

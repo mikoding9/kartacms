@@ -12,9 +12,9 @@ import { createAuditService } from "./audit/service.js";
 import { createAuth } from "./auth/auth.js";
 import { ensureFirstAdmin } from "./auth/bootstrap.js";
 import { sessionResolver } from "./auth/guard.js";
-import { startHatchetWorker } from "./background/hatchet.js";
-import { type Background, MAX_RUNS, startBackground, uploadCleanup } from "./background/service.js";
+import { type Background, startBackground, uploadCleanup } from "./background/service.js";
 import { createBackgroundStatusService, recordRound, recordStart } from "./background/status.js";
+import { startDownloadWorker } from "./background/worker.js";
 import { createBasemapService } from "./basemaps/service.js";
 import { CatalogCache, loadCatalog } from "./catalog/cache.js";
 import { createCatalogueService } from "./catalogue/service.js";
@@ -28,14 +28,13 @@ import { createFeatureEditService } from "./data/write.js";
 import { createDb } from "./db/client.js";
 import { createPublicDb, publicShare } from "./db/public.js";
 import { setupDatabase } from "./db/setup.js";
-import { waitForDatabase, waitForSchema } from "./db/wait.js";
+import { missingFrom, waitForDatabase, waitForSchema } from "./db/wait.js";
 import { createExportService } from "./exports/service.js";
 import { createGeocoder } from "./geocode/geocoder.js";
 import { JobEventHub } from "./jobs/events.js";
-import { createHatchetQueue } from "./jobs/hatchet.js";
-import { watchHatchetToken } from "./jobs/hatchet-token.js";
 import { noJobQueue } from "./jobs/queue.js";
 import { createJobService } from "./jobs/service.js";
+import { createWorkhorseQueue } from "./jobs/workhorse.js";
 import { createApiKeyService } from "./keys/service.js";
 import { createKeyUsage } from "./keys/usage.js";
 import { createMailer } from "./mail/mailer.js";
@@ -84,9 +83,6 @@ import { createUserService } from "./users/service.js";
 import { createWebhookSender, SEND_TIMEOUT_MS, WEBHOOKS_CHANNEL } from "./webhooks/sender.js";
 import { createWebhookService } from "./webhooks/service.js";
 
-/** How long a queued or running job may stay unchanged before its run is checked (D-155). */
-const LOST_JOB_AFTER_MS = 15 * 60_000;
-
 const log = (message: string) => console.log(`[karta-app] ${message}`);
 
 async function main(): Promise<void> {
@@ -102,9 +98,13 @@ async function main(): Promise<void> {
     await setupDatabase({
       migrationDatabaseUrl: config.migrationDatabaseUrl,
       dataSchema: config.dataSchema,
+      tasks: config.tasks,
       basemapSeedFile: config.basemapSeedFile,
       log,
     });
+    // Asked as the role that serves: its rights may be missing where its name is another.
+    const lack = await missingFrom(config.databaseUrl);
+    if (lack !== undefined) throw new Error(`The database is not ready after migrating: ${lack}.`);
   } else {
     // Another replica migrates, and may start later than this one (D-185).
     await waitForSchema(config.databaseUrl, { log });
@@ -197,9 +197,8 @@ async function main(): Promise<void> {
     onKeyUsed: keyUsage.used,
   });
 
-  // Jobs start from /api and from schedules; the tiles role runs without Hatchet (D-061).
-  const queue = config.hatchet ? createHatchetQueue(config.hatchet) : noJobQueue;
-  const hatchetToken = watchHatchetToken(config.hatchet?.token, log);
+  // Jobs start from /api and from schedules; the tiles role starts none (D-061).
+  const queue = role.api || role.background ? createWorkhorseQueue(db, config.tasks) : noJobQueue;
   const jobs = createJobService(db, queue, {
     log,
     maxUnfinishedLoads: config.userUnfinishedLoads,
@@ -309,7 +308,7 @@ async function main(): Promise<void> {
   const scheduleRunner = createScheduleRunner({
     db,
     queue,
-    // Hatchet shows it to whoever may see its dashboard (D-185).
+    // Whoever may look at the queue sees it (D-185).
     hostKey: (host) =>
       createHmac("sha256", config.authSecret).update(`schedule host ${host}`).digest("hex"),
     downloader,
@@ -351,7 +350,6 @@ async function main(): Promise<void> {
     metrics,
     clientAddress: clientAddress(config.trustProxy),
     storageHealth: storageWatch.current,
-    hatchetToken: hatchetToken.current,
     api: {
       authHandler: auth.handler,
       resolveUser: sessionResolver(auth, db),
@@ -561,34 +559,31 @@ async function main(): Promise<void> {
           // The lock belongs to a session, so it needs the direct connection, as LISTEN does.
           lock: advisoryLock(config.listenDatabaseUrl),
           tasks: {
-            "lost jobs": (signal) => jobs.failLost({ olderThanMs: LOST_JOB_AFTER_MS, signal }),
+            "lost jobs": (signal) => jobs.failLost({ signal }),
             "lost runs": (signal) => scheduleRunner.failLost({ signal }),
           },
           log,
         })
       : undefined;
 
-  // The background work (D-185, D-191). Its replicas share it: Hatchet deals out the
+  // The background work (D-185, D-191). Its replicas share it: the queue deals out the
   // downloads, the schedules that are due and the webhooks' messages are claimed one
   // by one, and one replica at a time cleans up.
-  const { hatchet } = config;
   if (role.background) {
     await recordStart(db).catch((e: unknown) =>
       log(`Background: could not record the start: ${reason(e)}`),
     );
-  }
-  if (role.background && hatchet) {
-    background = startBackground(
-      {
-        runner: scheduleRunner,
-        finishSamples: () => sample.finish(),
-        recordWorking: (found) => recordRound(db, found),
-        downloadTimeoutMs: config.scheduleTimeoutMs,
+    background = startBackground({
+      runner: scheduleRunner,
+      worker: startDownloadWorker({
+        databaseUrl: config.listenDatabaseUrl,
+        run: scheduleRunner.run,
         log,
-      },
-      (tasks, onConnected) =>
-        startHatchetWorker(hatchet, { tasks, slots: MAX_RUNS, onConnected, log }),
-    );
+      }),
+      finishSamples: () => sample.finish(),
+      recordRound: () => recordRound(db),
+      log,
+    });
   }
   // Apart from the checks above: it may take long, and has its own lock.
   const cleanup = role.background
@@ -631,7 +626,6 @@ async function main(): Promise<void> {
           return jobEvents.stop();
         },
         "storage check": async () => storageWatch.stop(),
-        "Hatchet token check": async () => hatchetToken.stop(),
         catalog: () => catalog.stop(),
         maintenance: () => maintenance?.stop(),
         "clean-up": () => cleanup?.stop(),

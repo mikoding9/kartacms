@@ -4,8 +4,7 @@
 -- admin role that may create roles and databases. kartaCMS itself never needs
 -- superuser.
 --
--- psql variables: owner_pw, app_pw, worker_pw, data_schema, and hatchet_pw
--- (leave it unset when Hatchet keeps its data elsewhere, e.g. Hatchet Cloud).
+-- psql variables: owner_pw, app_pw, worker_pw and data_schema.
 -- Running it again changes nothing that exists, passwords included.
 --
 -- With `instance` set, it makes one of several instances on this server (D-209):
@@ -73,24 +72,13 @@ WHERE NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
 SELECT format('CREATE DATABASE %I', :'db') WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db')
 \gexec
 
--- Nobody connects to a database unless granted; Hatchet cannot reach karta.
+-- Nobody connects to the database unless granted.
 REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"db" TO :"owner_role", :"app_role", :"worker_role";
 -- The migration role creates kartaCMS's schemas (CREATE SCHEMA IF NOT EXISTS
--- checks this privilege even when the schema exists).
-GRANT CREATE ON DATABASE :"db" TO :"owner_role";
-
-\if :{?hatchet_pw}
-SELECT format('CREATE ROLE hatchet LOGIN PASSWORD %L', :'hatchet_pw')
-WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'hatchet')
-\gexec
-SELECT 'GRANT hatchet TO CURRENT_USER' WHERE NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
-\gexec
-SELECT 'CREATE DATABASE hatchet OWNER hatchet' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'hatchet')
-\gexec
-REVOKE ALL ON DATABASE hatchet FROM PUBLIC;
-GRANT CONNECT ON DATABASE hatchet TO hatchet;
-\endif
+-- checks this privilege even when the schema exists). The job queue makes temporary
+-- tables, as that role, when it makes the tables for its next days.
+GRANT CREATE, TEMPORARY ON DATABASE :"db" TO :"owner_role";
 
 \connect :"db"
 SET client_min_messages = warning;

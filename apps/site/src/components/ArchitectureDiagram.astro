@@ -6,9 +6,16 @@
  * narrow on purpose: its words stay readable on a phone.
  */
 const services = [
-  { x: 10, name: "Storage", note: "S3, RustFS", app: "files", worker: "files" },
-  { x: 140, name: "PostgreSQL", note: "with PostGIS", app: "reads, edits", worker: "loads data" },
-  { x: 270, name: "Hatchet", note: "job queue", app: "adds jobs", worker: "takes jobs" },
+  { x: 10, w: 150, line: 85, name: "Storage", note: "S3, RustFS", app: "files", worker: "files" },
+  {
+    x: 180,
+    w: 210,
+    line: 230,
+    name: "PostgreSQL",
+    note: "with PostGIS and the job queue",
+    app: "reads, edits, adds jobs",
+    worker: "takes jobs, loads data",
+  },
 ];
 ---
 
@@ -16,7 +23,7 @@ const services = [
   <svg
     viewBox="0 0 400 440"
     role="img"
-    aria-label="Browsers, QGIS and other apps talk to karta-app, and send and fetch files straight from the storage. karta-app and karta-worker both use the storage and PostgreSQL. karta-app adds jobs to Hatchet, and karta-worker takes them."
+    aria-label="Browsers, QGIS and other apps talk to karta-app, and send and fetch files straight from the storage. karta-app and karta-worker both use the storage and PostgreSQL. The job queue is in PostgreSQL: karta-app adds jobs, and karta-worker takes them."
   >
     <defs>
       <marker
@@ -45,21 +52,21 @@ const services = [
     <text class="note" x="230" y="145">admin panel, APIs and tiles</text>
 
     {
-      services.map(({ x, name, note, app, worker }) => (
+      services.map(({ x, w, line, name, note, app, worker }) => (
         <g>
-          <path class="line" d={`M${x === 10 ? 85 : x + 40} 158 V222`} />
-          <text class="label" x={(x === 10 ? 85 : x + 40) + 8} y="194">
+          <path class="line" d={`M${line} 158 V222`} />
+          <text class="label" x={line + 8} y="194">
             {app}
           </text>
-          <rect class="service" x={x} y="224" width="120" height="56" rx="6" />
-          <text class="name" x={x + 60} y="248">
+          <rect class="service" x={x} y="224" width={w} height="56" rx="6" />
+          <text class="name" x={x + w / 2} y="248">
             {name}
           </text>
-          <text class="note" x={x + 60} y="267">
+          <text class="note" x={x + w / 2} y="267">
             {note}
           </text>
-          <path class="line" d={`M${x === 10 ? 85 : x + 40} 346 V282`} />
-          <text class="label" x={(x === 10 ? 85 : x + 40) + 8} y="318">
+          <path class="line" d={`M${line} 346 V282`} />
+          <text class="label" x={line + 8} y="318">
             {worker}
           </text>
         </g>

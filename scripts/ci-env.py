@@ -47,8 +47,6 @@ def main(argv: list[str]) -> None:
             value = secrets.token_hex(24)
             if m[1] == "KARTA_SECRETS_KEY":
                 value = base64.b64encode(secrets.token_bytes(32)).decode()
-            if m[1] == "HATCHET_ADMIN_PASSWORD":
-                value += "Aa1"  # Hatchet wants upper case, lower case and a digit
             replaced[m[2]] = value
             print(f"::add-mask::{value}")
 

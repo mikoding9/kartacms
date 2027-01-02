@@ -116,7 +116,7 @@ describe.skipIf(!adminUrl)("the sample data (integration, D-219)", () => {
       expect(upload).toMatchObject({ team_id: team.id, counts_for: user.id, status: "uploaded" });
       const file = await readFile(SAMPLE_FILE_PATH);
       expect(Buffer.from(bench.api.storage.bodies.get(upload.storage_key) ?? [])).toEqual(file);
-      expect(bench.api.queue.enqueued.at(-1)).toMatchObject({
+      expect(bench.api.queue.added.at(-1)).toMatchObject({
         task: "vector_ingest",
         input: { upload_id: upload.id, team_id: team.id },
       });
@@ -155,11 +155,15 @@ describe.skipIf(!adminUrl)("the sample data (integration, D-219)", () => {
 
     it("can be done again after it failed, and leaves nothing of the first time", async () => {
       const { user, team } = await publisher();
-      bench.api.queue.failWith = new Error("no queue");
-      const first = await call(user, "POST", "/sample", { teamId: team.id });
-      expect(first.json.sample.state).toBe("failed");
-      expect(first.json.sample.error).toBeTruthy();
-      bench.api.queue.failWith = undefined;
+      await call(user, "POST", "/sample", { teamId: team.id });
+      await sql(
+        `with u as (update karta.uploads set status = 'failed', error = 'Broken.'
+           where uploaded_by = $1 returning id)
+         update karta.jobs set status = 'failed', error = 'Broken.' where upload_id in (select id from u)`,
+        [user.id],
+      );
+      const first = await call(user, "GET", "/sample");
+      expect(first.json.sample).toMatchObject({ state: "failed", error: "Broken." });
       const [old] = await sql("select id from karta.uploads where uploaded_by = $1", [user.id]);
       const second = await call(user, "POST", "/sample", { teamId: team.id });
       expect(second.status).toBe(201);

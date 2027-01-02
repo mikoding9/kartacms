@@ -7,8 +7,6 @@ name: kartacms
 include:
   - path: compose/compose.postgres.yaml
     project_directory: ..
-  - path: compose/compose.hatchet.yaml
-    project_directory: ..
   - path: compose/compose.worker.yaml
     project_directory: ..
   - path: compose/compose.app.yaml
@@ -18,22 +16,14 @@ include:
 
 # Start-up order inside this preset.
 services:
-  hatchet-lite:
-    depends_on:
-      postgres:
-        condition: service_healthy
   karta-worker:
     depends_on:
       postgres:
         condition: service_healthy
-      hatchet-lite:
-        condition: service_started
   karta-app:
     depends_on:
       postgres:
         condition: service_healthy
-      hatchet-lite:
-        condition: service_started
   caddy:
     depends_on:
       karta-app:

@@ -38,7 +38,7 @@ import {
   refuseLosing,
   releaseAttachments,
 } from "../attachments/data.js";
-import type { Db } from "../db/client.js";
+import type { Db, Tx } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError, notThere } from "../errors.js";
@@ -59,17 +59,12 @@ import {
   visibleJobs,
 } from "./access.js";
 import { OWN_NEWS_JOB_TYPE, QUIET_JOB_TYPES } from "./events.js";
-import {
-  DEFAULT_UNFINISHED_LOADS,
-  isLoad,
-  PERSON_KEY,
-  personOf,
-  refuseMoreLoads,
-} from "./loads.js";
-import type { JobQueue, RunState } from "./queue.js";
+import { DEFAULT_UNFINISHED_LOADS, isLoad, personOf, refuseMoreLoads } from "./loads.js";
+import type { JobQueue } from "./queue.js";
 import { seesSourcesSql, shownErrorSql, withoutToolWords } from "./tool-words.js";
+import { isInQueue, isOverdue } from "./workhorse.js";
 
-/** Job type = Hatchet task name = payload schema file name (packages/schemas/jobs). */
+/** Job type = the queue's task name = payload schema file name (packages/schemas/jobs). */
 export interface JobPayloads {
   noop: NoopJob;
   vector_ingest: VectorIngestJob;
@@ -126,8 +121,8 @@ export type JobStatus = (typeof JOB_STATUSES)[number];
 
 export type JobRow = typeof schema.jobs.$inferSelect;
 
-/** The database or a transaction: a job can be recorded inside the caller's transaction. */
-export type DbOrTx = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
+/** The database or a transaction, for what may be asked of either. */
+export type DbOrTx = Db | Tx;
 
 export interface NewJob<T extends JobType = JobType> {
   type: T;
@@ -177,7 +172,7 @@ export interface JobPage {
  */
 export type SeenJob = JobRow & { seesCounts?: boolean; seesSources?: boolean };
 
-/** The job as the API returns it: no payload, no Hatchet run id. */
+/** The job as the API returns it: no payload, no run id of the queue. */
 export interface JobJson {
   id: string;
   type: string;
@@ -262,16 +257,14 @@ export function jobToJson(job: SeenJob, user?: JobUser): JobJson {
 
 export interface JobService {
   /**
-   * Inserts the job row (`queued`) in the caller's transaction. Call enqueue
-   * with the row after that transaction commits (D-061). 409 too_many_loads for a
-   * load too many of the person (D-223).
+   * Inserts the job row (`queued`) and adds its run to the queue, both in the caller's
+   * transaction: after the commit it starts by itself, and after a rollback there is
+   * neither. 409 too_many_loads for a load too many of the person (D-223).
    */
-  record<T extends JobType>(tx: DbOrTx, job: NewJob<T>): Promise<JobRow>;
+  record<T extends JobType>(tx: Tx, job: NewJob<T>): Promise<JobRow>;
   /** The same 409 before a file is sent: whether they could record a load now. */
   refuseMoreLoads(tx: DbOrTx, userId: string): Promise<void>;
-  /** Enqueues a committed job and stores the run id; on failure marks it failed. */
-  enqueue(job: JobRow): Promise<JobRow>;
-  /** record + commit + enqueue. */
+  /** The same in a transaction of its own. */
   start<T extends JobType>(job: NewJob<T>): Promise<JobRow>;
   /** The jobs the person sees (D-169; see access.ts). */
   list(filter: JobFilter, user: JobUser): Promise<JobPage>;
@@ -282,20 +275,18 @@ export interface JobService {
    * otherwise). The person must be able to start the same work now.
    */
   retry(id: string, user: JobUser): Promise<JobRow>;
-  /** queued/running → cancelled, then asks the queue to cancel the run (best effort). */
+  /** queued/running → cancelled, and its run with it. */
   cancel(
     id: string,
     user: JobUser,
     options?: { within?: ((tx: DbOrTx) => Promise<void>) | undefined },
   ): Promise<JobRow>;
   /**
-   * Fails the jobs whose run is lost (D-155): queued or running, unchanged for
-   * `olderThanMs`, and with a run the queue no longer knows or says has ended;
-   * or queued without a run. A running job without one is left alone: the
-   * worker has it, and there is nothing to ask about. Stops when the queue cannot be asked. Resolves to
-   * how many it failed.
+   * Fails the jobs that no worker will finish (D-155): queued or running, and the queue no
+   * longer has their run, as after a restore; or queued for longer than their task may wait.
+   * Resolves to how many it failed.
    */
-  failLost(options: { olderThanMs: number; signal?: AbortSignal | undefined }): Promise<number>;
+  failLost(options?: { signal?: AbortSignal | undefined }): Promise<number>;
   /**
    * Deletes the records of cleanups and purges that succeeded over 30 days ago (D-247),
    * some thousands at a time. Resolves to how many.
@@ -330,20 +321,15 @@ function neverRetried(job: Pick<JobRow, "type" | "payload">): string | null {
   return null;
 }
 
-/** The error of a job whose run is lost (D-155): what happened, then what to do. */
-export function lostJobMessage(job: Pick<JobRow, "type" | "payload" | "hatchetRunId">): string {
-  const instead = neverRetried(job);
-  // Without a run id nobody knows: Hatchet may have made the run and its answer got lost.
-  return job.hatchetRunId === null
-    ? `The job's start could not be confirmed. ${instead ?? "Retry it."}`
-    : `The run was lost before it finished. ${instead ?? "Retry the job."}`;
-}
-
-/** The error of a job that could not be handed to Hatchet; why is the operator's, in the log. */
-export function notStartedMessage(job: Pick<JobRow, "type" | "payload">): string {
-  return `The job could not start, because the job service did not take it. ${
-    neverRetried(job) ?? "Retry the job in a few minutes."
-  } If it goes on, ask whoever runs this server to look up this job in the server's log.`;
+/** The error of a job that no worker finishes (D-155): what happened, then what to do. */
+export function lostJobMessage(
+  job: Pick<JobRow, "type" | "payload">,
+  { overdue = false } = {},
+): string {
+  const what = overdue
+    ? "This job waited too long for its turn."
+    : "This job was interrupted before it finished.";
+  return `${what} ${neverRetried(job) ?? "Retry it."}`;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -399,69 +385,47 @@ export function createJobService(
     return ids.flatMap((id) => byId.get(id) ?? []);
   }
 
-  async function record<T extends JobType>(tx: DbOrTx, job: NewJob<T>): Promise<JobRow> {
+  /** Adds the job's run to the queue, in the transaction that writes its row. */
+  async function addRun(
+    tx: Tx,
+    job: Pick<JobRow, "type" | "payload" | "createdBy" | "uploadId">,
+  ): Promise<string> {
+    return queue.add(tx, {
+      task: job.type as JobType,
+      input: job.payload as Record<string, unknown>,
+      person: await personOf(tx, job),
+    });
+  }
+
+  async function record<T extends JobType>(tx: Tx, job: NewJob<T>): Promise<JobRow> {
     if (isLoad(job.type) && job.createdBy) {
       await refuseMoreLoads(tx, job.createdBy, maxLoads, { lock: true });
     }
     const id = randomUUID();
+    const values = {
+      id,
+      type: job.type,
+      status: "queued" as const,
+      // The payload carries its own job id (contract), with ids only (D-061).
+      payload: { job_id: id, ...job.payload },
+      uploadId: job.uploadId ?? null,
+      layerId: job.layerId ?? null,
+      createdBy: job.createdBy ?? null,
+    };
+    const runId = await addRun(tx, values);
     const [row] = await tx
       .insert(schema.jobs)
-      .values({
-        id,
-        type: job.type,
-        status: "queued",
-        // The payload carries its own job id (contract), with ids only (D-061).
-        payload: { job_id: id, ...job.payload },
-        uploadId: job.uploadId ?? null,
-        layerId: job.layerId ?? null,
-        createdBy: job.createdBy ?? null,
-      })
+      .values({ ...values, runId })
       .returning();
     if (!row) throw new Error("Inserting the job returned no row.");
     return row;
   }
 
-  async function enqueue(job: JobRow): Promise<JobRow> {
-    let runId: string;
-    try {
-      const person = isLoad(job.type) ? await personOf(db, job) : null;
-      runId = await queue.enqueue(
-        job.type,
-        job.payload as Record<string, unknown>,
-        person === null ? undefined : { [PERSON_KEY]: person },
-      );
-    } catch (e) {
-      log(`Could not enqueue job ${job.id} (${job.type}): ${shortReason(e, 1000)}`);
-      // Only a job still queued: it may have been cancelled meanwhile.
-      const [failed] = await db
-        .update(schema.jobs)
-        .set({
-          status: "failed",
-          error: notStartedMessage(job),
-          finishedAt: new Date(),
-        })
-        .where(and(eq(schema.jobs.id, job.id), eq(schema.jobs.status, "queued")))
-        .returning();
-      if (failed) await releaseAttachments(db, failed);
-      return failed ?? get(job.id, "system");
-    }
-    // The worker may already have moved the job on. Only one run owns the row (D-155):
-    // a run that claimed it first keeps it, and the worker refuses this one.
-    const [stored] = await db
-      .update(schema.jobs)
-      .set({ hatchetRunId: sql`coalesce(${schema.jobs.hatchetRunId}, ${runId}::text)` })
-      .where(eq(schema.jobs.id, job.id))
-      .returning();
-    return stored ?? get(job.id, "system");
-  }
-
-  /** Fails one lost job and what it was working on, unless the row changed since it was read. */
+  /** Fails one lost job and what it was working on, unless it has moved on since it was read. */
   async function failLostJob(
-    job: Pick<JobRow, "id" | "type" | "status" | "payload" | "hatchetRunId"> & {
-      unchangedSince: string;
-    },
+    job: Pick<JobRow, "id" | "type" | "status" | "payload" | "runId"> & { overdue: boolean },
   ): Promise<boolean> {
-    const error = lostJobMessage(job);
+    const error = lostJobMessage(job, job);
     const failed = await transact(db, async (tx) => {
       await holdImport(tx, job);
       const [row] = await tx
@@ -471,12 +435,12 @@ export function createJobService(
           and(
             eq(schema.jobs.id, job.id),
             eq(schema.jobs.status, job.status),
-            sql`${schema.jobs.updatedAt} = ${job.unchangedSince}::timestamptz`,
-            sql`${schema.jobs.hatchetRunId} is not distinct from ${job.hatchetRunId}::text`,
+            sql`${schema.jobs.runId} is not distinct from ${job.runId}::text`,
           ),
         )
         .returning({ uploadId: schema.jobs.uploadId });
       if (!row) return false;
+      if (job.overdue && job.runId) await queue.cancel(tx, job.runId);
       // As the worker's own failure path does. A reprocess never claims its
       // upload, which is `done` and stays so.
       if ((job.type === "vector_ingest" || job.type === "raster_build") && row.uploadId) {
@@ -525,10 +489,9 @@ export function createJobService(
     record,
     deleteOld,
     refuseMoreLoads: (tx, userId) => refuseMoreLoads(tx, userId, maxLoads),
-    enqueue,
 
     async start(job) {
-      return enqueue(await record(db, job));
+      return transact(db, (tx) => record(tx, job));
     },
 
     async list(filter, user) {
@@ -699,7 +662,6 @@ export function createJobService(
             result: null,
             startedAt: null,
             finishedAt: null,
-            hatchetRunId: null,
             ...(again ? { payload: again } : {}),
             // An admin's replace may have allowed what a publisher's (D-169) or a
             // key's (D-172) never does.
@@ -724,7 +686,12 @@ export function createJobService(
               ),
             );
         }
-        return job;
+        const [started] = await tx
+          .update(schema.jobs)
+          .set({ runId: await addRun(tx, job) })
+          .where(eq(schema.jobs.id, id))
+          .returning();
+        return started;
       });
       if (!reset) {
         const job = await get(id, "system");
@@ -734,7 +701,7 @@ export function createJobService(
           `Only a failed or cancelled job can be retried; this one is ${job.status}.`,
         );
       }
-      return enqueue(reset);
+      return reset;
     },
 
     async cancel(id, user, { within } = {}) {
@@ -761,6 +728,7 @@ export function createJobService(
             );
         }
         if (cancelled) await releaseAttachments(tx, cancelled, { cancelled: true });
+        if (cancelled?.runId) await queue.cancel(tx, cancelled.runId);
         return cancelled;
       });
       if (!job) {
@@ -771,54 +739,25 @@ export function createJobService(
           `Only a queued or running job can be cancelled; this one is ${current.status}.`,
         );
       }
-      // The worker notices through its guarded updates; this only stops the run sooner.
-      if (job.hatchetRunId) {
-        await queue.cancel(job.hatchetRunId).catch((e: unknown) => {
-          log(`Could not cancel Hatchet run ${job.hatchetRunId}: ${shortReason(e, 1000)}`);
-        });
-      }
       return job;
     },
 
-    async failLost({ olderThanMs, signal }) {
-      // Read before the queue is asked: a job that moves on after this no longer
-      // matches the update. The time is kept as text, with PostgreSQL's
-      // microseconds; a JS Date would lose them and never match.
-      const quiet = await db
-        .select({
-          id: schema.jobs.id,
-          type: schema.jobs.type,
-          status: schema.jobs.status,
-          payload: schema.jobs.payload,
-          hatchetRunId: schema.jobs.hatchetRunId,
-          unchangedSince: sql<string>`${schema.jobs.updatedAt}::text`,
-        })
+    async failLost({ signal } = {}) {
+      const { runId, type, status } = schema.jobs;
+      // A row and its run are written in one transaction, so there is no moment at which a
+      // healthy job has none. How long one has been silent says nothing.
+      const overdue = sql<boolean>`(${status} = 'queued' and ${isOverdue(runId, type)})`;
+      const lost = await db
+        .select({ id: schema.jobs.id, type, status, payload: schema.jobs.payload, runId, overdue })
         .from(schema.jobs)
         .where(
-          and(
-            or(
-              eq(schema.jobs.status, "queued"),
-              and(eq(schema.jobs.status, "running"), isNotNull(schema.jobs.hatchetRunId)),
-            ),
-            sql`${schema.jobs.updatedAt} < now() - make_interval(secs => ${olderThanMs / 1000}::float8)`,
-          ),
+          and(inArray(status, ["queued", "running"]), or(sql`not ${isInQueue(runId)}`, overdue)),
         )
-        // Jobs with a run first: nothing changes when the queue cannot be asked.
-        .orderBy(sql`${schema.jobs.hatchetRunId} is null`, schema.jobs.updatedAt);
+        .orderBy(schema.jobs.createdAt);
 
       let count = 0;
-      for (const job of quiet) {
+      for (const job of lost) {
         if (signal?.aborted) break;
-        if (job.hatchetRunId !== null) {
-          let state: RunState;
-          try {
-            state = await queue.runState(job.hatchetRunId);
-          } catch (e) {
-            log(`Could not ask Hatchet about quiet jobs; left as they are: ${shortReason(e)}`);
-            break;
-          }
-          if (state === "active") continue;
-        }
         try {
           if (await failLostJob(job)) count++;
         } catch (e) {

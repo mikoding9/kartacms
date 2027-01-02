@@ -14,6 +14,23 @@ describe.skipIf(!adminUrl)("background status (integration)", () => {
   let testDb: TestDatabase;
   let db: Db;
   const sql = (text: string) => testDb.query("superuser", text);
+  /** Workers as the job queue lists them, last heard of so many minutes ago. */
+  async function workers(list: { queues: string[]; minutes?: number }[]) {
+    await sql("delete from workhorse.worker_registry");
+    for (const [i, { queues, minutes = 0 }] of list.entries()) {
+      await testDb.query(
+        "superuser",
+        `insert into workhorse.worker_registry (worker_id, instance_id, hostname, pid, queue_name,
+           queue_names, concurrency, lease_ms, heartbeat_ms, poll_ms, maintenance_interval_ms,
+           maintenance_routine_poll_ms, registry_interval_ms, last_heartbeat_at)
+         values ($1, gen_random_uuid(), 'h', 1, $2, $3, 1, 2, 1, 1, 100, 100, 100,
+           now() - make_interval(mins => $4))`,
+        [`w${i}`, queues[0], queues, minutes],
+      );
+    }
+  }
+  const APP = { queues: ["downloads"] };
+  const WORKER = { queues: ["loads", "light"] };
 
   beforeAll(async () => {
     testDb = await createTestDatabase();
@@ -92,7 +109,12 @@ describe.skipIf(!adminUrl)("background status (integration)", () => {
       workerStalled: false,
     });
 
-    await recordRound(db, { kartaWorker: true });
+    // A round that worked, while the queue has no worker of karta-app.
+    await workers([WORKER]);
+    await recordRound(db);
+    expect(await status()).toMatchObject({ lastRoundAt: null, stalled: true });
+    await workers([APP, { ...APP, minutes: 3 }]);
+    await recordRound(db);
     const now = await status();
     expect(now.stalled).toBe(false);
     expect(Math.abs(Date.now() - Date.parse(now.lastRoundAt))).toBeLessThan(60_000);
@@ -125,7 +147,8 @@ describe.skipIf(!adminUrl)("background status (integration)", () => {
     expect(await stalled()).toBe(true);
     await recordStart(db);
     expect(await stalled()).toBe(false);
-    await recordRound(db, { kartaWorker: true });
+    await workers([APP]);
+    await recordRound(db);
 
     await pass(60);
     expect(await stalled()).toBe(true);
@@ -137,7 +160,8 @@ describe.skipIf(!adminUrl)("background status (integration)", () => {
       await recordStart(db);
     }
     expect(await stalled()).toBe(true);
-    await recordRound(db, { kartaWorker: true });
+    await workers([APP]);
+    await recordRound(db);
     expect(await stalled()).toBe(false);
   });
 
@@ -151,14 +175,22 @@ describe.skipIf(!adminUrl)("background status (integration)", () => {
     const set = (values: string) => sql(`update karta.background_status set ${values}`);
     const ago = (minutes: number) => `now() - interval '${minutes} min'`;
 
-    await set(`started_at = ${ago(60)}`);
-    await recordRound(db, { kartaWorker: true });
+    await set(`started_at = ${ago(60)}, worker_seen_at = null`);
+    await workers([APP, WORKER]);
+    await recordRound(db);
     expect(await worker()).toBe(false);
+    // It signed off, or the queue has forgotten it: what was written down stays.
+    await workers([APP]);
     await set(`worker_seen_at = ${ago(4)}`);
-    await recordRound(db, { kartaWorker: false });
+    await recordRound(db);
     expect(await worker()).toBe(false);
     await set(`worker_seen_at = ${ago(6)}`);
-    await recordRound(db, { kartaWorker: false });
+    await recordRound(db);
+    expect(await worker()).toBe(true);
+    // It died: the queue still lists it, with the last time.
+    await workers([APP, { queues: ["heavy"], minutes: 6 }]);
+    await set("worker_seen_at = null");
+    await recordRound(db);
     expect(await worker()).toBe(true);
     // Both came back a moment ago: the worker may need its time.
     await set(`started_at = ${ago(1)}`);
@@ -171,7 +203,8 @@ describe.skipIf(!adminUrl)("background status (integration)", () => {
     expect(await worker()).toBe(false);
     await set(`started_at = ${ago(6)}`);
     expect(await worker()).toBe(true);
-    await recordRound(db, { kartaWorker: true });
+    await workers([APP, WORKER]);
+    await recordRound(db);
     expect(await worker()).toBe(false);
   });
 });

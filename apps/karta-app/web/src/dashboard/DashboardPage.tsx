@@ -31,7 +31,6 @@ import { Button, PageHeader } from "../ui/index.tsx";
 import { BackgroundWarning } from "./BackgroundWarning.tsx";
 import { Card, CardEmpty, CardError, CardRow, CardRowsSkeleton } from "./Card.tsx";
 import { Checklist } from "./Checklist.tsx";
-import { HatchetTokenWarning } from "./HatchetTokenWarning.tsx";
 import { StatTiles } from "./StatTiles.tsx";
 import { StorageCard } from "./StorageCard.tsx";
 import type { Stats } from "./types.ts";
@@ -93,7 +92,6 @@ export function DashboardPage() {
           </>
         }
       />
-      {admin && <HatchetTokenWarning />}
       <BackgroundWarning />
       <NoTeamNote />
       {stats.error ? <CardError /> : <StatTiles stats={stats.data} />}

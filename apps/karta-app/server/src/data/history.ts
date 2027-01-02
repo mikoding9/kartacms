@@ -21,7 +21,7 @@
 import { attributeKind, type RowRule } from "@karta/job-types/row-rule";
 import { and, desc, eq, lt, or, type SQL, sql } from "drizzle-orm";
 import { itemToken, showWithFeature } from "../attachments/data.js";
-import type { Db } from "../db/client.js";
+import type { Db, Tx } from "../db/client.js";
 import { pgError } from "../db/errors.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
@@ -49,7 +49,6 @@ import {
   recordSql,
   ruleSql,
   storedGeometrySql,
-  type Tx,
   UUID,
   type WriteTarget,
 } from "./write.js";

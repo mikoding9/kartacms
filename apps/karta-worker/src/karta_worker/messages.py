@@ -40,11 +40,8 @@ def internal_error(what: str, next_step: str = RETRY) -> str:
 
 
 def stopped(next_step: str = RETRY) -> str:
-    """Hatchet stopped the run: its time was up, the worker shut down, or someone did it there."""
-    return (
-        "The job was stopped before it finished. It may have taken too long, or the worker "
-        f"was restarted. {next_step}"
-    )
+    """The queue ended the run: its time was up, or someone cancelled it there."""
+    return f"The job was stopped before it finished. It may have taken too long. {next_step}"
 
 
 def more_time(setting: str) -> str:

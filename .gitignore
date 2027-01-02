@@ -40,6 +40,3 @@ apps/karta-app/server/glyphs/
 
 # The compiled map tools that CI keeps (scripts/ci-images.sh)
 .map-tools/
-
-# The stack of scripts/smoke/two-tenants.sh, while it runs
-.two-tenants/

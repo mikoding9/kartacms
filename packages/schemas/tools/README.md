@@ -1,6 +1,6 @@
 # Custom tools: manifest and protocol
 
-A custom tool is a small HTTP service that the operator runs beside `karta-worker`. **This contract can still change before 1.0, without a way to move over:** the changelog says how. The worker is the only client. A tool gets no database, storage or Hatchet access and needs none: the worker offers it the files and takes the result.
+A custom tool is a small HTTP service that the operator runs beside `karta-worker`. **This contract can still change before 1.0, without a way to move over:** the changelog says how. The worker is the only client. A tool gets no database, storage or job queue access and needs none: the worker offers it the files and takes the result.
 
 The worker speaks **OGC API - Processes 1.0** (18-062r2) to a tool, which offers one process. `tools/karta_tool.py` does all of it for a tool written in Python, from a manifest. For a tool in another language, software for the standard helps, but it isn't enough: the process needs the additions below, must fetch its files by link, and must give back a GeoPackage.
 

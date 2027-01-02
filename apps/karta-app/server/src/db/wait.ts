@@ -1,5 +1,6 @@
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import pg from "pg";
+import { queueProblem } from "../jobs/workhorse-schema.js";
 import * as schema from "./schema.js";
 
 /** How long karta-app waits for PostgreSQL at start (D-144). */
@@ -87,8 +88,11 @@ const COLUMNS = Object.values(schema).flatMap((table) => {
   return columns.map((column) => `${name}.${column.name}`);
 });
 
-/** A column that the database lacks; undefined when it has them all. Any role may ask. */
-async function missingColumn(url: string): Promise<string | undefined> {
+/**
+ * What the database lacks for this version: a column, or the job queue and the rights on it.
+ * Undefined when it has all. Any role may ask.
+ */
+export async function missingFrom(url: string): Promise<string | undefined> {
   const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
   try {
     await client.connect();
@@ -100,7 +104,8 @@ async function missingColumn(url: string): Promise<string | undefined> {
        where n.nspname = 'karta' and a.attnum > 0 and not a.attisdropped`,
     );
     const present = new Set(rows.map((r) => r.name));
-    return COLUMNS.find((column) => !present.has(column));
+    const column = COLUMNS.find((c) => !present.has(c));
+    return column === undefined ? await queueProblem(client) : `karta.${column} is missing`;
   } finally {
     await client.end().catch(() => {});
   }
@@ -122,27 +127,27 @@ export async function waitForSchema(
   const {
     timeoutMs = DATABASE_WAIT_MS,
     log = () => {},
-    missing = missingColumn,
+    missing = missingFrom,
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now = Date.now,
   } = options;
   const deadline = now() + timeoutMs;
   let logged = false;
   for (;;) {
-    const column = await missing(url);
-    if (column === undefined) {
+    const lack = await missing(url);
+    if (lack === undefined) {
       if (logged) log("The database is migrated.");
       return;
     }
     if (now() >= deadline) {
       throw new Error(
-        `The database is not migrated to this version: karta.${column} is missing. ` +
+        `The database is not migrated to this version: ${lack}. ` +
           "Start a karta-app of this version with KARTA_MIGRATE_ON_START=true first.",
       );
     }
     if (!logged) {
       log(
-        `Waiting for another karta-app to migrate the database (karta.${column} is missing), up to ${timeoutMs / 1000} s.`,
+        `Waiting for another karta-app to migrate the database (${lack}), up to ${timeoutMs / 1000} s.`,
       );
       logged = true;
     }

@@ -25,11 +25,10 @@ import {
   notEditable,
   ruleSql,
   type TargetUse,
-  type Tx,
   UUID,
   type WriteTarget,
 } from "../data/write.js";
-import type { Db } from "../db/client.js";
+import type { Db, Tx } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
@@ -143,7 +142,7 @@ export function createAttachmentService(
   options: {
     dataSchema: string;
     edits: Pick<FeatureEditService, "target">;
-    jobs: Pick<JobService, "record" | "enqueue">;
+    jobs: Pick<JobService, "record">;
     storage: Pick<Storage, "presignPut" | "presignGet" | "head" | "delete">;
     maxBytes: number;
     perFeature: number;
@@ -365,15 +364,15 @@ export function createAttachmentService(
               "The file that arrived has another size than was said. Add it again.",
             );
       }
-      const job = await transact(db, async (tx) => {
+      const started = await transact(db, async (tx) => {
         const { view, feature: of } = await find(tx, user, layerId, id, "write");
         const { row } = view;
         if (row.deletedAt) throw notFound(id);
-        if (row.status !== "pending") return undefined;
+        if (row.status !== "pending") return false;
         // One that comes after its address ended no longer had its place.
         const position = (await isGivenUp(tx, row.id)) ? await nextPosition(tx, of) : row.position;
         await tx.update(a).set({ status: "processing", position }).where(eq(a.id, row.id));
-        const job = await jobs.record(tx, {
+        await jobs.record(tx, {
           type: "attachment_process",
           payload: { attachment_id: row.id },
           layerId: row.layerId,
@@ -386,11 +385,9 @@ export function createAttachmentService(
           reader: row.createdBy === user.id ? "self" : "other",
           agreed: true,
         });
-        return job;
+        return true;
       });
-      // After commit (D-061). A failure frees the attachment.
-      if (job) await jobs.enqueue(job);
-      return { attachment: await toJson(await reload(db, id), user), started: job !== undefined };
+      return { attachment: await toJson(await reload(db, id), user), started };
     },
 
     async setCaption(user, layerId, id, caption) {

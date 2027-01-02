@@ -1,6 +1,6 @@
-# Karta itself (D-144): karta-app, karta-worker and Caddy, against PostgreSQL,
-# S3 and Hatchet run elsewhere (a provider, or compose.utils.yaml and
-# compose.hatchet.yaml, here or on other machines). Point .env at them.
+# Karta itself (D-144): karta-app, karta-worker and Caddy, against PostgreSQL
+# and S3 run elsewhere (a provider, or compose.utils.yaml, here or on another
+# machine). Point .env at them.
 # Without Caddy (a proxy of your own): see compose.app.yaml.
 
 name: kartacms

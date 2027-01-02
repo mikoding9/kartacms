@@ -377,8 +377,8 @@ export function createUploadSending({
         if (!user.isAdmin) await checkManagesReplaced(db, layerId, user.id);
         await checkReplace(db, layerId, kind, { dropAttachments });
       }
-      // Marks it uploaded and records the ingest in one transaction; enqueue after commit (D-061).
-      const recorded = await arrive(upload, parts, async (tx) => {
+      // Marks it uploaded and records the ingest in one transaction.
+      const job = await arrive(upload, parts, async (tx) => {
         // Checked again under the layer's lock: the person still manages it
         // (D-169), and one replace per layer at a time (D-116).
         let isAdmin = false;
@@ -404,9 +404,8 @@ export function createUploadSending({
           createdBy: user.id,
         });
         await assertStillRoom(tx, done, user);
-        return { done, job };
+        return job;
       });
-      const job = await jobs.enqueue(recorded.job);
       return { upload: await toJson(db, await load(db, id)), job: jobToJson(job, user) };
     },
 

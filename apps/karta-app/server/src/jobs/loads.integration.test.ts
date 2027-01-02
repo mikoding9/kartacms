@@ -64,14 +64,14 @@ describe.skipIf(!adminUrl)("loads of one person (integration, D-223)", () => {
   const end = (id: string, status: string) =>
     testDb.query("superuser", "update karta.jobs set status = $2 where id = $1", [id, status]);
 
-  it("tells the queue whose load it is, and nothing for other jobs", async () => {
+  it("tells the queue whose job it is", async () => {
     await complete(await sent(ada), ada);
     await complete(await sent(bo, "b.tif"), bo);
     await jobs.start({ type: "noop", payload: {}, createdBy: ada.id });
-    expect(queue.enqueued.map(({ task, metadata }) => [task, metadata])).toEqual([
-      ["vector_ingest", { person: ada.id }],
-      ["raster_build", { person: bo.id }],
-      ["noop", undefined],
+    expect(queue.added.map(({ task, person }) => [task, person])).toMatchObject([
+      ["vector_ingest", ada.id],
+      ["raster_build", bo.id],
+      ["noop", ada.id],
     ]);
   });
 
@@ -83,7 +83,7 @@ describe.skipIf(!adminUrl)("loads of one person (integration, D-223)", () => {
       id,
     ]);
     await jobs.start(load);
-    expect(queue.enqueued.map((e) => e.metadata)).toEqual([{ person: ada.id }, undefined]);
+    expect(queue.added.map((e) => e.person)).toEqual([ada.id, null]);
   });
 
   it("refuses one too many, also of several at once, and keeps the file for later", async () => {
@@ -98,7 +98,7 @@ describe.skipIf(!adminUrl)("loads of one person (integration, D-223)", () => {
     const { uploads: left } = await uploads.list({ status: ["pending"] }, ada);
     const waiting = left.filter((u) => files.includes(u.id));
     expect(waiting).toHaveLength(2);
-    const job = queue.enqueued[0]?.input.job_id as string;
+    const job = queue.added[0]?.input.job_id as string;
     await end(job, "succeeded");
     expect(await outcome(complete(waiting[0]?.id as string, ada))).toBe("done");
   });
@@ -114,6 +114,6 @@ describe.skipIf(!adminUrl)("loads of one person (integration, D-223)", () => {
     expect((await jobs.get(first, ada)).status).toBe("failed");
     await end(last, "cancelled");
     expect(await outcome(jobs.retry(first, ada))).toBe("done");
-    expect(queue.enqueued.at(-1)).toMatchObject({ metadata: { person: ada.id } });
+    expect(queue.added.at(-1)).toMatchObject({ person: ada.id });
   });
 });

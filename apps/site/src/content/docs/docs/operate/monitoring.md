@@ -11,8 +11,6 @@ Know that Karta is up, and see early when something is wrong.
 
 The same answer has `storage`. Its `status` is `ok` when the storage key of `karta-app` may do what Karta needs. With `refused`, the list beside it names what is missing. See [Storage keys](/docs/operate/docker-compose/#storage-keys).
 
-`hatchetToken` is null until 30 days before the access token of the job queue ends. Then it has the date, and admins see a warning on the dashboard. To renew the token, run `deploy/hatchet/create-token.sh --force` and then `docker compose up -d`. With Hatchet Cloud, make a new one in its dashboard and put it in `.env`.
-
 ## Metrics
 
 Karta reports numbers for [Prometheus](https://prometheus.io), once you set a token:
@@ -72,10 +70,10 @@ groups:
       - alert: KartaDatabaseBusy   # requests wait for a connection
         expr: karta_db_pool_waiting > 0
         for: 5m
-      - alert: KartaJobsNotStarting   # no worker, or no Hatchet
+      - alert: KartaJobsNotStarting   # no worker
         expr: sum(max by (type) (karta_jobs{state="queued"})) > 0 and sum(max by (type) (karta_jobs{state="running"}) or vector(0)) == 0
         for: 15m
-      - alert: KartaBackgroundStalled   # no replica with the role background, or no Hatchet
+      - alert: KartaBackgroundStalled   # no replica with the role background
         expr: |
           time() - max(karta_background_last_round_timestamp_seconds) > 300
             or absent(karta_background_last_round_timestamp_seconds)
@@ -101,8 +99,8 @@ Admins see this in the panel when schedules, webhooks and clean-up have not run 
 
 1. **Does a replica do that work?** Look at `docker compose ps`. If `KARTA_SERVER_ROLE` is `api,tiles`, there must be a `karta-background`.
 2. **What does it say?** Look at `docker compose logs karta-app`, or `karta-background`.
-3. **Does Hatchet run?** Look at `docker compose ps hatchet-lite`. If uploads wait too, it is Hatchet.
-4. **Is the token right?** If Hatchet's database is new, run `deploy/hatchet/create-token.sh --force`, then `docker compose up -d`.
+3. **Does PostgreSQL run?** Look at `docker compose ps postgres`. The job queue is in it.
+4. **Is there a pooler in between?** `KARTA_LISTEN_DATABASE_URL` must reach PostgreSQL directly.
 
 Nothing is lost. What was due runs once the work goes on.
 
@@ -110,6 +108,15 @@ Nothing is lost. What was due runs once the work goes on.
 
 Admins see this when schedules still run, but there has been no `karta-worker` for five minutes. Uploads, map tiles and exports stay queued. Look at `docker compose ps karta-worker` and `docker compose logs karta-worker`. The jobs start by themselves once it is back.
 
-## Hatchet's own page
+## Look into the job queue
 
-Hatchet Lite shows its tasks at `http://127.0.0.1:8888` on the server. Sign in with `HATCHET_ADMIN_EMAIL` and `HATCHET_ADMIN_PASSWORD`. From your own computer, use an SSH tunnel.
+The Jobs page in the panel shows every job, with its progress and its error. The queue behind it is in the schema `workhorse` of the `karta` database. This shows how much waits (`ready`) and runs (`active`):
+
+```sh
+docker compose exec postgres psql -U postgres -d karta -c \
+  'SELECT queue_name, state, count(*) FROM workhorse.task_runtime GROUP BY 1, 2 ORDER BY 1, 2'
+```
+
+Only look at these tables. Cancel and retry jobs on the Jobs page. The operations document has [more such queries](https://github.com/mikoding9/kartacms/blob/release/docs/operations.md#look-into-the-job-queue).
+
+**When PostgreSQL restarts,** no job is lost. One that is at work waits for it, or begins again, and Karta connects again by itself.

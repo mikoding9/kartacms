@@ -12,22 +12,20 @@
 |---|---|---|---|
 | `karta-app` | We build | Hono, React + Vite SPA, Drizzle, better-auth | CMS API on `/api`, OGC Tiles and Features on `/ogc`, public delivery on `/pub`, self-hosted auth, admin SPA on `/` |
 | `karta-worker` | We build | Python, GDAL-based image | Ingest, reproject, build PMTiles and COG, exports, sprites, glyphs, cleanup |
-| PostgreSQL + PostGIS | Hard dependency | | User tables, the `karta` schema (kartaCMS's own data, jobs, tile cache), the `karta_data` schema (datasets loaded from uploads) |
+| PostgreSQL + PostGIS | Hard dependency | | User tables, the `karta` schema (kartaCMS's own data, jobs, tile cache), the `karta_data` schema (datasets loaded from uploads), the `workhorse` schema (the job queue) |
 | S3-compatible storage | Hard dependency | RustFS by default | Uploads, PMTiles, COG, exports, sprite sheets, glyphs |
-| Hatchet | Hard dependency | Hatchet Lite by default | Task queue, retries, cron schedules |
+
+The job queue is not a container. [Workhorse](https://github.com/stablemates/workhorse) (Apache-2.0) is a library that both containers of ours use, with its tables and functions in the `karta` database (D-279). It hands out the jobs and keeps their limits, retries and schedules.
 
 ### Connections
 
 - Signed-in user → `karta-app`: admin panel and `/api`.
 - Map clients → `karta-app`: tiles, TileJSON and features on `/ogc`; assembled map styles, sprites, glyphs, the signed-URL redirect and the remote-layer proxy on `/pub`.
 - Map clients → storage: range reads of public files, or of private files through a signed URL.
-- `karta-app` → PostgreSQL: CRUD on the `karta` schema, `ST_AsMVT`, tile cache, LISTEN for catalog changes. It connects as `karta_app` (D-047).
+- `karta-app` → PostgreSQL: CRUD on the `karta` schema, `ST_AsMVT`, tile cache, LISTEN for catalog changes. It adds jobs to the queue there. A replica with the role `background` also takes jobs of its own from it: the runs of schedules (D-185). It connects as `karta_app` (D-047).
 - `karta-app` → storage: range reads, pre-signed URLs.
-- `karta-app` → Hatchet: enqueue jobs. A replica with the role `background` also pulls tasks of its own: the runs of schedules (D-185).
-- `karta-worker` → Hatchet: pulls queued and scheduled tasks.
-- `karta-worker` → PostgreSQL: loads data into `karta_data`, reads layers, writes job status, and writes the catalog rows for what it produces (layers, starting styles, builds). It connects as `karta_worker`.
+- `karta-worker` → PostgreSQL: takes jobs from the queue, loads data into `karta_data`, reads layers, writes job status, and writes the catalog rows for what it produces (layers, starting styles, builds). It connects as `karta_worker`.
 - `karta-worker` → storage: reads uploads, writes build artefacts.
-- Hatchet → PostgreSQL: its own database and role on the same server, with no access to the `karta` database.
 
 Both kartaCMS containers live in one monorepo: pnpm workspaces for the TypeScript side and uv for the worker.
 
@@ -87,7 +85,7 @@ For a tile, transform the tile's bounding box into the table's own coordinate sy
 
 Single-tenant: one install serves one organisation and one database. Groups inside it are separated by teams, permissions and map ownership: a person has one of four fixed roles, which say what they may do, and any number of teams, up to 20, which say with which layers and maps (D-165).
 
-A future hosted service starts as one install per customer, and may later share one bucket (a prefix per install) and one Hatchet (a tenant per install). To keep that possible: all configuration from the environment, a storage prefix per install, and no state that assumes a single database.
+A future hosted service starts as one install per customer, and may later share one bucket (a prefix per install). The job queue is in each install's own database. To keep that possible: all configuration from the environment, a storage prefix per install, and no state that assumes a single database.
 
 ## Diagram: system context
 
@@ -110,17 +108,13 @@ flowchart LR
     app["karta-app<br/>Hono + React SPA"]
     worker["karta-worker<br/>Python + GDAL"]
   end
-  pg[("PostgreSQL + PostGIS<br/>schemas karta, karta_data")]
+  pg[("PostgreSQL + PostGIS<br/>schemas karta, karta_data,<br/>workhorse: the job queue")]
   s3[("S3-compatible storage<br/>RustFS by default")]
-  hatchet[["Hatchet Lite"]]
   admin -->|"admin panel, /api"| app
   clients -->|"tiles and features on /ogc, styles and assets on /pub"| app
   clients -->|"range reads"| s3
-  app -->|"SQL as karta_app: CRUD, ST_AsMVT, tile cache, LISTEN"| pg
+  app -->|"SQL as karta_app: CRUD, ST_AsMVT, tile cache, LISTEN, adds jobs"| pg
   app -->|"range reads, pre-signed URLs"| s3
-  app -->|"enqueue jobs"| hatchet
-  worker -->|"pulls tasks"| hatchet
-  worker -->|"SQL as karta_worker: loads data into karta_data, job status, catalog rows"| pg
+  worker -->|"SQL as karta_worker: takes jobs, loads data into karta_data, job status, catalog rows"| pg
   worker -->|"reads uploads, writes builds"| s3
-  hatchet -->|"own database and role"| pg
 ```

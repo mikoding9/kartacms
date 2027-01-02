@@ -73,7 +73,7 @@ export async function openFont(
 export function createFontService(
   db: Db,
   storage: Storage,
-  jobs: Pick<JobService, "record" | "enqueue">,
+  jobs: Pick<JobService, "record">,
   options: { bundledFonts: () => readonly string[] },
 ): FontService {
   const notFound = (id: string) => notThere("font", id);
@@ -189,7 +189,7 @@ export function createFontService(
         await storage.delete(sourceKey).catch(() => {});
         throw e;
       }
-      const job = await jobs.enqueue(recorded.job);
+      const { job } = recorded;
       const [font] = await withJobs([recorded.font]);
       if (!font) throw new Error("The font vanished.");
       return { font: { ...font, job: jobToJson(job) }, job: jobToJson(job) };

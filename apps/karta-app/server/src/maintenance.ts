@@ -1,7 +1,7 @@
 /**
  * The maintenance loop (D-155): a few passes over the records, one replica at a
  * time. It is in karta-app, on a timer, and neither in the worker's cleanup nor in
- * Hatchet (D-185), because a lost job often means that one of them is in trouble.
+ * the job queue (D-185), because a lost job often means that one of them is in trouble.
  */
 import pg from "pg";
 import { reason } from "./reason.js";

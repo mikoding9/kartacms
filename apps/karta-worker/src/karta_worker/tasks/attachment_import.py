@@ -13,7 +13,7 @@ what is done. For each file that is ``matched``, by feature and then by path:
    still ``matched``, and nothing is added twice.
 
 A file that can't be added is ``refused`` with the reason, and the others go on. When the
-storage or the database is away, the run ends and Hatchet's next one goes on; the last one
+storage or the database is away, the run ends and its next attempt goes on; the last one
 fails the job, and the import with it. New data for the layer ends the import: its photos
 were for the old features. So do many pictures that take very long to read.
 
@@ -24,8 +24,8 @@ At the end, in one transaction, the import is ``done`` and the job has the count
 zip is deleted. When a person stops the import, karta-app says so on its row and cancels
 the job, and no transaction after that adds anything.
 
-An import can take hours. The run ends itself shortly before Hatchet would end it, between
-two files, and Hatchet starts it again.
+An import can take hours. The attempt ends itself shortly before the queue would end it,
+between two files, and the next goes on.
 """
 
 from __future__ import annotations
@@ -34,14 +34,11 @@ import logging
 import tempfile
 import time
 import uuid
-from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import psycopg
-from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet, NonRetryableError
-from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import AttachmentImportJob
@@ -49,7 +46,6 @@ from karta_worker import attachment_files, gdal
 from karta_worker.attachment_files import PICTURE_TIMEOUT_SECONDS, Limits, Refused
 from karta_worker.attachment_imports import (
     REPLACED,
-    ImportFailed,
     ImportRefused,
     ImportRun,
     Interrupted,
@@ -67,16 +63,13 @@ from karta_worker.untrusted_zip import (
     UntrustedZip,
     ZipRefused,
 )
-from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
 TASK_NAME = "attachment_import"
-EXECUTION_TIMEOUT = timedelta(hours=8)
-# The run ends itself this long before that. One file takes a few minutes at the very most.
+# An attempt ends itself this long before its time is up. One file takes a few minutes at the
+# very most.
 SPARE = timedelta(minutes=15)
-# After running out of time, or while the database or the storage is away: about 11 minutes.
-RETRIES = 5
 
 READ_AHEAD = 1024**2
 # So many faults of ours in a row are not about the files: the disk is full, say.
@@ -156,14 +149,21 @@ def shown_name(path: str) -> str:
 
 
 class AttachmentImport(ImportRun):
+    name = TASK_NAME
     status = "importing"
     fault = "The import ended early: something went wrong on our side. Send the zip again."
     ran_out = "The import took too long. Send the zip again: what was added is skipped."
 
     def __init__(
-        self, *args: Any, per_feature: int, time_left: timedelta, picture_timeout: float, **kw: Any
+        self,
+        *args: Any,
+        per_feature: int,
+        time_left: timedelta | None,
+        picture_timeout: float,
+        **kw: Any,
     ) -> None:
         super().__init__(*args, **kw)
+        time_left = time_left or timedelta(seconds=self.timeout) - SPARE
         self.per_feature = per_feature
         self.deadline = time.monotonic() + time_left.total_seconds()
         self.picture_timeout = picture_timeout
@@ -377,11 +377,9 @@ def run(
     db: Database | None = None,
     storage: Storage | None = None,
     limits: Limits | None = None,
-    run_id: str | None = None,
-    stop: Callable[[], bool] = lambda: False,
-    last_try: bool = False,
-    time_left: timedelta = EXECUTION_TIMEOUT - SPARE,
+    time_left: timedelta | None = None,
     picture_timeout: float = PICTURE_TIMEOUT_SECONDS,
+    **run: Any,
 ) -> dict[str, Any]:
     """One attempt at an import.
 
@@ -393,41 +391,11 @@ def run(
         payload.import_id,
         db=db or Database.from_env(),
         storage=storage or Storage.from_env(),
-        run_id=run_id,
-        stop=stop,
-        last_try=last_try,
         per_feature=(limits or Limits.from_env()).per_feature,
         time_left=time_left,
         picture_timeout=picture_timeout,
+        **run,
     ).run()
 
 
-def register(hatchet: Hatchet) -> list[BaseWorkflow]:
-    @hatchet.task(
-        name=TASK_NAME,
-        input_validator=AttachmentImportJob,
-        execution_timeout=EXECUTION_TIMEOUT,
-        schedule_timeout=WAIT_LIMIT,
-        # Unlike other tasks: the same job goes on where it was (see above).
-        retries=RETRIES,
-        backoff_factor=4,
-        backoff_max=timedelta(minutes=5),
-        concurrency=ConcurrencyStrategy(
-            expression="'attachment_import'", max_runs=1, strategy="GROUP_ROUND_ROBIN"
-        ),
-    )
-    def attachment_import(payload: AttachmentImportJob, ctx: Context) -> dict[str, Any]:
-        try:
-            return run(
-                payload,
-                run_id=ctx.workflow_run_id,
-                stop=lambda: ctx.is_cancelled,
-                last_try=ctx.retry_count >= RETRIES,
-            )
-        except ImportFailed as e:
-            raise NonRetryableError(str(e)) from e
-
-    return [attachment_import]
-
-
-__all__ = ["TASK_NAME", "register", "run", "shown_name"]
+__all__ = ["TASK_NAME", "run", "shown_name"]

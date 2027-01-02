@@ -304,7 +304,7 @@ describe("DashboardPage (D-145)", () => {
     const title = await screen.findByText("Background work has stopped");
     const warning = title.closest<HTMLElement>('[role="status"]');
     expect(warning).toHaveTextContent(/layers don't reload on their schedules/);
-    expect(warning).toHaveTextContent(/KARTA_SERVER_ROLE.*Hatchet/);
+    expect(warning).toHaveTextContent(/KARTA_SERVER_ROLE.*can reach the database/);
     expect(warning?.querySelector("time")).toHaveAttribute("dateTime", lastRoundAt);
   });
 
@@ -360,39 +360,6 @@ describe("DashboardPage (D-145)", () => {
     renderAt("/", <DashboardPage />);
     await screen.findByRole("list", { name: "Figures" });
     expect(publisher.calls.some((call) => call.path === "/api/background")).toBe(false);
-  });
-
-  it("warns admins before Hatchet's token ends, and says how to renew it (D-223)", async () => {
-    const expiresAt = "2027-01-15T10:00:00.000Z";
-    const health = (hatchetToken: unknown) => ({
-      "GET /api/health": { body: { status: "ok", version: "1", email: false, hatchetToken } },
-    });
-    current.user = ADMIN;
-    stubFetch(adminRoutes(health({ status: "expires_soon", expiresAt })));
-    const soon = renderAt("/", <DashboardPage />);
-    const title = await screen.findByText("Karta's access to Hatchet ends soon");
-    const warning = title.closest<HTMLElement>('[role="status"]');
-    expect(warning).toHaveTextContent(/create-token\.sh --force/);
-    expect(warning?.querySelector("time")).toHaveAttribute("dateTime", expiresAt);
-    soon.unmount();
-
-    stubFetch(adminRoutes(health({ status: "expired", expiresAt })));
-    const ended = renderAt("/", <DashboardPage />);
-    expect(await screen.findByText("Karta's access to Hatchet has ended")).toBeInTheDocument();
-    ended.unmount();
-
-    stubFetch(adminRoutes(health(null)));
-    const fine = renderAt("/", <DashboardPage />);
-    await screen.findByRole("list", { name: "Figures" });
-    expect(screen.queryByText(/access to Hatchet/)).toBeNull();
-    fine.unmount();
-
-    current.user = PUBLISHER;
-    const publisher = stubFetch(adminRoutes(health({ status: "expired", expiresAt })));
-    renderAt("/", <DashboardPage />);
-    await screen.findByRole("list", { name: "Figures" });
-    expect(publisher.calls.some((call) => call.path === "/api/health")).toBe(false);
-    expect(screen.queryByText(/access to Hatchet/)).toBeNull();
   });
 
   it("ticks what the person did themselves, not what there is, and hides once dismissed", async () => {

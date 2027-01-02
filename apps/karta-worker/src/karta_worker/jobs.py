@@ -1,13 +1,13 @@
 """The job record (rule 8): kartaCMS's ``karta.jobs`` row is the source of truth.
 
-Hatchet runs the work; every task writes its status, progress and result here,
+The job queue hands out the work; every task writes its status, progress and result here,
 with the guarded updates from the M2 contract. A guard that matches no row
 means the job is no longer ours to change: ``karta-app`` cancelled it, it
 finished, or a later attempt has begun (D-246), and the task stops without
 writing anything else.
 
-A second attempt begins while the first may still be alive: Hatchet gives a run to
-another worker when the first is silent for 30 seconds. ``attempts`` says whose the
+A second attempt begins while the first may still be alive: the queue gives a run to
+another worker when the first was silent for too long. ``attempts`` says whose the
 row is, so every guard names it.
 
 While the work goes on, a database that is slow or away for a moment does not end it
@@ -24,9 +24,12 @@ import time
 import uuid
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
+from enum import Enum, auto
 from typing import Any, Protocol
 
 import psycopg
+
+from karta_worker.db import AWAY_LIMIT, is_away
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +37,8 @@ __all__ = [
     "MAX_ERROR_LENGTH",
     "JobNotRunning",
     "JobRecord",
+    "Stop",
+    "StopCheck",
     "safe_error",
 ]
 
@@ -45,24 +50,18 @@ PROGRESS_STEP = 0.05
 # Without progress to report, the job row is still checked this often, so a
 # cancel from the admin panel is noticed.
 CANCEL_CHECK_INTERVAL = 5.0
-# How long the checks and progress writes in between may fail before the job does. Shorter
-# than the 15 minutes after which karta-app asks whether an unchanged job is lost (D-155).
-BLIND_LIMIT = 600.0
 # What a slow or absent database raises: a statement timeout, a lost or refused connection,
 # too many connections. A missing table or right is a ProgrammingError, and fails at once.
 _AWAY = (psycopg.OperationalError, psycopg.InterfaceError)
 
-# The run stores its own id when nobody has: whoever enqueued it may have timed out, or
-# lost the write, after Hatchet made the run. Without an id karta-app cannot ask Hatchet
-# about the job, and would take it for lost (D-155). A retry sets the column to null.
-# Only one run owns the row: when a job was taken for lost and retried, both runs may
-# start, and the second to come gets no row.
+# Only the run that the row names may start it: when a job was taken for lost and retried,
+# two runs exist, and the older one gets no row. Only tests start a job without a run.
 START_SQL = """
 UPDATE karta.jobs
 SET status = 'running', attempts = attempts + 1, started_at = now(), progress = 0,
-    error = NULL, hatchet_run_id = coalesce(hatchet_run_id, %(run_id)s::text), updated_at = now()
+    error = NULL, updated_at = now()
 WHERE id = %(job_id)s AND status IN ('queued', 'running')
-  AND (hatchet_run_id IS NULL OR %(run_id)s::text IS NULL OR hatchet_run_id = %(run_id)s::text)
+  AND (%(run_id)s::text IS NULL OR run_id = %(run_id)s::text)
 RETURNING id, type, payload, attempts, upload_id, layer_id
 """
 PROGRESS_SQL = """
@@ -70,6 +69,14 @@ UPDATE karta.jobs SET progress = %s, updated_at = now()
 WHERE id = %s AND status = 'running' AND attempts = %s
 """
 CHECK_SQL = "SELECT 1 FROM karta.jobs WHERE id = %s AND status = 'running' AND attempts = %s"
+# Whether the commit of an attempt's end got through when its answer did not.
+RESULT_SQL = """
+SELECT result FROM karta.jobs WHERE id = %s AND status = 'succeeded' AND attempts = %s
+"""
+# A restart also takes what only a tool noticed, such as ogr2ogr at work in the database.
+RESTARTED_SQL = """
+SELECT pg_postmaster_start_time() > started_at AS restarted FROM karta.jobs WHERE id = %s
+"""
 # Shared, so that no later attempt begins until the transaction ends.
 LATEST_SQL = "SELECT 1 FROM karta.jobs WHERE id = %s AND attempts = %s FOR SHARE"
 COMPLETE_SQL = """
@@ -83,6 +90,19 @@ UPDATE karta.jobs
 SET status = 'failed', error = %s, finished_at = now(), updated_at = now()
 WHERE id = %s AND status = 'running' AND attempts = %s
 """
+
+
+class Stop(Enum):
+    """Why a task is told to stop."""
+
+    END = auto()
+    """Its time is up, or somebody cancelled the run in the queue: the job ends here."""
+    LATER = auto()
+    """The worker shuts down or lost the run: another attempt goes on. This one clears away
+    what it made, and leaves the row as it is."""
+
+
+StopCheck = Callable[[], Stop | None]
 
 
 class JobNotRunning(Exception):
@@ -148,6 +168,7 @@ class JobRecord:
         self._reported = 0.0
         """The last progress that was due; not :attr:`_last_progress` when its write failed."""
         self._blind_since: float | None = None
+        self._was_blind = False
         self._retry_at = float("-inf")
         self.attempt = 0
         """Which attempt this is, from :meth:`start` on."""
@@ -158,8 +179,7 @@ class JobRecord:
 
         Returns the row, or ``None`` when the job is not ``queued`` or ``running``
         (cancelled or finished) or belongs to another run: then the task must
-        return at once and do nothing. ``run_id`` is the task's own Hatchet run
-        (``ctx.workflow_run_id``), stored only when the row has none.
+        return at once and do nothing. ``run_id`` is the task's own run in the queue.
         """
         with self._connect() as conn:
             row = conn.execute(START_SQL, {"run_id": run_id, "job_id": self.job_id}).fetchone()
@@ -201,7 +221,7 @@ class JobRecord:
 
     def still_running(self) -> bool:
         """For a check in between, now: False once the job was cancelled or a later attempt
-        has it. True also while the database does not answer, for ``BLIND_LIMIT`` at most."""
+        has it. True also while the database does not answer, for ``AWAY_LIMIT`` at most."""
         self._ask(CHECK_SQL, (self.job_id, self.attempt))
         return not self.cancelled
 
@@ -210,7 +230,7 @@ class JobRecord:
 
         Without a row the job is no longer ours, and ``cancelled`` is set. When the
         database does not answer, nothing is known: it is asked again after
-        ``CANCEL_CHECK_INTERVAL``, and after ``BLIND_LIMIT`` the error is raised.
+        ``CANCEL_CHECK_INTERVAL``, and after ``AWAY_LIMIT`` the error is raised.
         """
         if self._clock() < self._retry_at:
             return False
@@ -218,6 +238,7 @@ class JobRecord:
             with self._quick() as conn:
                 found = conn.execute(query, params).rowcount > 0
         except _AWAY as e:
+            self._was_blind = self._was_blind or is_away(e)
             now = self._clock()  # a timeout takes its time: count from its end
             self._retry_at = now + CANCEL_CHECK_INTERVAL
             if self._blind_since is None:
@@ -227,7 +248,7 @@ class JobRecord:
                     self.job_id,
                     type(e).__name__,
                 )
-            elif now - self._blind_since >= BLIND_LIMIT:
+            elif now - self._blind_since >= AWAY_LIMIT:
                 raise
             return False
         self._last_check = self._clock()
@@ -243,6 +264,25 @@ class JobRecord:
         a job, where the answer must be certain: raises when the database does not answer."""
         with self._connect() as conn:
             return conn.execute(CHECK_SQL, (self.job_id, self.attempt)).fetchone() is not None
+
+    def result(self) -> dict[str, Any] | None:
+        """What this attempt completed the job with, or None when it did not."""
+        with self._connect() as conn:
+            row = conn.execute(RESULT_SQL, (self.job_id, self.attempt)).fetchone()
+        return None if row is None else dict(row["result"])
+
+    def met_outage(self, error: BaseException | None) -> bool:
+        """Whether PostgreSQL was away during this attempt, which may be why it ended with
+        ``error``. Waits until it is back."""
+        while error is not None:
+            if is_away(error):
+                return True
+            error = error.__cause__
+        if self._was_blind:
+            return True
+        with self._connect() as conn:
+            row = conn.execute(RESTARTED_SQL, (self.job_id,)).fetchone()
+        return row is not None and bool(row["restarted"])
 
     def is_latest(self, conn: _Connection) -> bool:
         """Whether no later attempt has begun, whatever the job's status; none begins until

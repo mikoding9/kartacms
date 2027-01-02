@@ -24,7 +24,6 @@ from karta_worker.db import Database
 from karta_worker.field_names import rule_attributes, style_columns
 from karta_worker.job_run import JobRun, Stopped
 from karta_worker.plain_tables import why_not_plain
-from karta_worker.queue import JobQueue
 from karta_worker.rebuild import record_rebuild
 from karta_worker.rules import rule_problems
 
@@ -288,9 +287,8 @@ class TableRun(JobRun):
 
     def swap(
         self, conn: psycopg.Connection, layer: Mapping[str, Any], new_data: NewData
-    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
-        """Put the new table behind the layer. Returns (what changed, for the job's result;
-        the rebuild to enqueue after commit).
+    ) -> dict[str, Any]:
+        """Put the new table behind the layer. Returns what changed, for the job's result.
 
         ``layer`` is its row, locked in this transaction. The old table is retired: cleanup
         drops it. A published layer's rebuild is recorded (D-118).
@@ -388,11 +386,11 @@ class TableRun(JobRun):
         attachments.delete_with_data(conn, layer_id, self.job_id)
         attachment_imports.end_by_replace(conn, layer_id)
         conn.execute(RETIRE_SQL, (self.schema, old_table, layer_id, self.job_id))
-        changes["rebuild_job_id"], rebuild = None, None
+        changes["rebuild_job_id"] = None
         if layer["mode"] == "published":
-            changes["rebuild_job_id"], rebuild = record_rebuild(conn, layer, self.job_id)
+            changes["rebuild_job_id"] = record_rebuild(conn, layer, self.job_id)
         self._notify(conn, "layer", layer_id, "update")
-        return changes, rebuild
+        return changes
 
     @contextmanager
     def described(self, function: str, message: str) -> Iterator[None]:
@@ -404,12 +402,6 @@ class TableRun(JobRun):
                 log.warning("job %s: %s: %s", self.job_id, function, e.diag.message_primary)
                 raise self.error(messages.internal_error(message)) from e
             raise
-
-    def _enqueue(self, job: dict[str, Any], queue: JobQueue | None) -> None:
-        """After commit (D-061, D-118); a failure is recorded on the rebuild job."""
-        queue = queue or JobQueue(lambda: self.db.connect(), None)
-        if queue.enqueue(job) is None:
-            log.warning("job %s: rebuild %s could not be enqueued", self.job_id, job["id"])
 
     # --- Tables ---
 

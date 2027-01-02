@@ -1,4 +1,4 @@
-"""Which Hatchet run and which attempt owns a job row, against PostgreSQL (D-155, D-246).
+"""Which run and which attempt owns a job row, against PostgreSQL (D-155, D-246).
 
 Runs when KARTA_TEST_ADMIN_DATABASE_URL is set. Each test makes one job row and
 removes it; nothing is enqueued.
@@ -20,7 +20,6 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from karta_worker.db import Database, DbSettings
 from karta_worker.job_run import JobRun
 from karta_worker.jobs import JobNotRunning, JobRecord
-from karta_worker.queue import JobQueue
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("KARTA_TEST_ADMIN_DATABASE_URL"),
@@ -38,7 +37,7 @@ class Job:
 
     def insert(self, run_id: str | None) -> None:
         self.admin.execute(
-            "INSERT INTO karta.jobs (id, type, status, payload, hatchet_run_id) "
+            "INSERT INTO karta.jobs (id, type, status, payload, run_id) "
             "VALUES (%s, 'noop', 'queued', '{}'::jsonb, %s)",
             (self.id, run_id),
         )
@@ -48,7 +47,7 @@ class Job:
 
     def row(self) -> Row:
         row = self.admin.execute(
-            "SELECT status, hatchet_run_id, attempts FROM karta.jobs WHERE id = %s", (self.id,)
+            "SELECT status, run_id, attempts FROM karta.jobs WHERE id = %s", (self.id,)
         ).fetchone()
         assert row is not None
         return row
@@ -75,21 +74,11 @@ def job() -> Iterator[Job]:
             admin.execute("DELETE FROM karta.jobs WHERE id = %s", (j.id,))
 
 
-@pytest.mark.parametrize(
-    ("stored", "own", "expected"),
-    [
-        (None, "run-own", "run-own"),  # the enqueuer never stored it
-        ("run-own", "run-own", "run-own"),
-        ("run-stored", None, "run-stored"),  # a direct call, no run
-        (None, None, None),
-    ],
-)
-def test_a_run_starts_its_own_job(
-    job: Job, stored: str | None, own: str | None, expected: str | None
-) -> None:
-    job.insert(stored)
+@pytest.mark.parametrize("own", ["run-own", None])
+def test_a_run_starts_its_own_job(job: Job, own: str | None) -> None:
+    job.insert("run-own")
     assert job.start(own)
-    assert job.row() == ("running", expected, 1)
+    assert job.row() == ("running", "run-own", 1)
 
 
 def test_another_runs_job_is_not_started(job: Job) -> None:
@@ -98,24 +87,11 @@ def test_another_runs_job_is_not_started(job: Job) -> None:
     assert job.row() == ("queued", "run-other", 0)
 
 
-def test_the_first_of_two_runs_owns_the_job(job: Job) -> None:
-    job.insert(None)
+def test_a_run_begins_again_after_a_crash(job: Job) -> None:
+    job.insert("run-1")
     assert job.start("run-1")
-    assert not job.start("run-2")
-    assert job.start("run-1")  # Hatchet gives a run to another worker after a crash
+    assert job.start("run-1")
     assert job.row() == ("running", "run-1", 2)
-
-
-@pytest.mark.parametrize(("claimed", "expected"), [(None, "run-new"), ("run-1", "run-1")])
-def test_the_queue_does_not_take_a_job_from_the_run_that_started_it(
-    job: Job, claimed: str | None, expected: str
-) -> None:
-    job.insert(None)
-    if claimed:
-        assert job.start(claimed)
-    queue = JobQueue(lambda: job.db.connect(), lambda task, payload: "run-new")
-    queue.enqueue({"id": job.id, "type": "noop", "payload": {}})
-    assert job.row()[1] == expected
 
 
 # --- Two attempts of one run (D-246) ---------------------------------------------------

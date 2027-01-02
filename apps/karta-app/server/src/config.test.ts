@@ -13,8 +13,6 @@ const base = {
   KARTA_STORAGE_SECRET_KEY: "secret",
   KARTA_AUTH_SECRET: "a-test-secret-that-is-long-enough-1234",
   KARTA_TILE_TOKEN_SECRET: "a-tile-token-secret-that-is-long-enough",
-  HATCHET_CLIENT_TOKEN: "a.hatchet.token",
-  HATCHET_CLIENT_HOST_PORT: "localhost:7077",
 };
 
 describe("loadConfig", () => {
@@ -222,14 +220,8 @@ describe("loadConfig", () => {
     expect(() => at("https://maps.example.org")).not.toThrow();
   });
 
-  it("reads the Hatchet settings and the upload limit (D-060, D-061)", () => {
-    const config = loadConfig({ ...base, HATCHET_CLIENT_TLS_STRATEGY: "none" });
-    expect(config.hatchet).toEqual({
-      token: "a.hatchet.token",
-      hostPort: "localhost:7077",
-      tlsStrategy: "none",
-      apiUrl: undefined,
-    });
+  it("reads the upload limit (D-060)", () => {
+    const config = loadConfig(base);
     expect(config.uploadMaxBytes).toBe(2 * 1024 ** 3);
     expect(loadConfig({ ...base, KARTA_UPLOAD_MAX_BYTES: "1048576" }).uploadMaxBytes).toBe(1048576);
     expect(config.userStorageMaxBytes).toBeUndefined();
@@ -284,17 +276,28 @@ describe("loadConfig", () => {
     );
   });
 
-  it("needs Hatchet for the api and all roles, but not for tiles", () => {
-    const { HATCHET_CLIENT_TOKEN: _t, HATCHET_CLIENT_HOST_PORT: _h, ...noHatchet } = base;
-    expect(() => loadConfig(noHatchet)).toThrow(/HATCHET_CLIENT_TOKEN/);
-    expect(() => loadConfig({ ...noHatchet, KARTA_SERVER_ROLE: "api" })).toThrow(
-      /HATCHET_CLIENT_HOST_PORT/,
+  it("puts the operator's limits into the tasks, in the units of each setting", () => {
+    const { tasks } = loadConfig(base);
+    expect(tasks.vector_ingest).toMatchObject({ budgetSize: 4, timeoutSeconds: 7200 });
+    // The download's own limit, and a quarter of an hour for the rest of the run.
+    expect(tasks.app_schedule_run.timeoutSeconds).toBe(1800 + 900);
+    const own = loadConfig({
+      ...base,
+      KARTA_USER_LOAD_CONCURRENCY: "2",
+      KARTA_EXPORT_CONCURRENCY: "",
+      KARTA_BUILD_TIMEOUT_SECONDS: "60",
+      KARTA_EXPORT_TIMEOUT_SECONDS: "120",
+      KARTA_SCHEDULE_TIMEOUT_MS: "1500",
+    }).tasks;
+    for (const name of ["vector_ingest", "raster_build", "recipe_run"] as const) {
+      expect(own[name].budgetSize).toBe(2);
+    }
+    expect(own.vector_tile_build.timeoutSeconds).toBe(60);
+    expect(own.export).toMatchObject({ budgetSize: 2, timeoutSeconds: 120 });
+    expect(own.app_schedule_run.timeoutSeconds).toBe(2 + 900);
+    expect(() => loadConfig({ ...base, KARTA_USER_LOAD_CONCURRENCY: "0" })).toThrow(
+      /KARTA_USER_LOAD_CONCURRENCY/,
     );
-    // Compose passes an empty token when none is set.
-    expect(() => loadConfig({ ...base, HATCHET_CLIENT_TOKEN: "" })).toThrow(/HATCHET_CLIENT_TOKEN/);
-    const tiles = loadConfig({ ...noHatchet, KARTA_SERVER_ROLE: "tiles" });
-    expect(tiles.hatchet).toBeUndefined();
-    expect(loadConfig({ ...base, KARTA_SERVER_ROLE: "tiles" }).hatchet).toBeUndefined();
   });
 
   it("takes a list of roles (D-185)", () => {
@@ -318,10 +321,6 @@ describe("loadConfig", () => {
     expect(() => roles("api,worker")).toThrow(/"worker" is not a role/);
     expect(() => roles("api,")).toThrow(/"" is not a role/);
     expect(() => roles("")).toThrow(/KARTA_SERVER_ROLE/);
-    const { HATCHET_CLIENT_TOKEN: _, ...noHatchet } = base;
-    expect(() => loadConfig({ ...noHatchet, KARTA_SERVER_ROLE: "background,tiles" })).toThrow(
-      /HATCHET_CLIENT_TOKEN/,
-    );
   });
 
   it("reads the published-mode settings (D-079, D-080)", () => {

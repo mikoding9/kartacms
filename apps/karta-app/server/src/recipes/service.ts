@@ -132,7 +132,7 @@ function otherKind(
 export function createRecipeService(
   db: Db,
   options: {
-    jobs: Pick<JobService, "record" | "enqueue">;
+    jobs: Pick<JobService, "record">;
     /** Begins a round at once where this replica does them (D-185). */
     wake?: (() => void) | undefined;
   } & StorageLimit,
@@ -322,7 +322,7 @@ export function createRecipeService(
     },
 
     async create({ title, teamId, recipe, follow }, user) {
-      const job = await transact(db, async (tx) => {
+      return transact(db, async (tx) => {
         await lockRecipes(tx);
         const rights = await uploadRights(tx, user);
         await assertUploadTeam(tx, rights, teamId);
@@ -342,8 +342,6 @@ export function createRecipeService(
           },
         });
       });
-      // After commit (D-061).
-      return jobs.enqueue(job);
     },
 
     async get(layerId, user) {

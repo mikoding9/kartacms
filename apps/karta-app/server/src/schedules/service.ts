@@ -321,7 +321,7 @@ export function createScheduleService(
           const changed = wanted !== undefined && (wanted.moved || wanted.headerChanged);
           // That failure is dealt with: the bell need not show it any more.
           const settled = row?.lastStatus === "failed" && (changed || isStopped(row));
-          // Sent to Hatchet, which finds it gone when its turn comes.
+          // Its run finds the row another's, or nobody's, when its turn comes.
           const waited = row !== undefined && row.runId !== null;
           // Another time or a pause takes nothing back from who asked for a run of a made
           // layer (D-253). One that a changed source asked for is held by a pause.
@@ -347,7 +347,6 @@ export function createScheduleService(
             // A run that only waited was for the schedule as it was.
             runId: null,
             runAttempt: null,
-            hatchetRunId: null,
             runSeenAt: null,
             runRequestedAt: asked,
             runByHand: asked !== null && row?.runByHand === true,

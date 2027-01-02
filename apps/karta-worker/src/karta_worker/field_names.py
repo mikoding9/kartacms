@@ -92,7 +92,6 @@ OTHER_COLUMNS: dict[tuple[str, str], str] = {
     ("layer_schedules", "last_modified"): "an answer's header",
     ("layer_schedules", "content_sha256"): "a hash",
     ("layer_schedules", "last_error"): "text for people",
-    ("layer_schedules", "hatchet_run_id"): "an id",
     ("webhooks", "layer_ids"): "layers",
     ("webhooks", "events"): "kinds of events",
     ("webhook_deliveries", "payload"): "a layer or map, by id and title",
@@ -144,7 +143,7 @@ OTHER_COLUMNS: dict[tuple[str, str], str] = {
     ("jobs", "payload"): "what was asked then",
     ("jobs", "result"): "what was done then",
     ("jobs", "error"): "what was said then",
-    ("jobs", "hatchet_run_id"): "an id",
+    ("jobs", "run_id"): "an id",
     ("audit_events", "details"): "what was done then",
 }
 

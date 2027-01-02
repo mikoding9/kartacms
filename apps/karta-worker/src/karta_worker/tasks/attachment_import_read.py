@@ -18,13 +18,9 @@ A fault of ours fails the job, and the import with it, so that the layer is free
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable
-from datetime import timedelta
 from typing import Any
 
 import psycopg
-from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet, NonRetryableError
-from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_job_types import AttachmentImportReadJob
 from karta_worker.attachment_files import (
@@ -34,7 +30,7 @@ from karta_worker.attachment_files import (
     Refused,
     file_type,
 )
-from karta_worker.attachment_imports import ImportFailed, ImportRun
+from karta_worker.attachment_imports import ImportRun
 from karta_worker.db import Database
 from karta_worker.import_names import Names, names
 from karta_worker.storage import Storage
@@ -46,12 +42,8 @@ from karta_worker.untrusted_zip import (
     UntrustedZip,
     ZipRefused,
 )
-from karta_worker.waiting import WAIT_LIMIT
 
 TASK_NAME = "attachment_import_read"
-# 16 GB at 10 MB a second, from a slow store.
-EXECUTION_TIMEOUT = timedelta(hours=1)
-MAX_AT_ONCE = 2
 
 MAX_UNPACKED = 16 * 1024**3
 READ_AHEAD = 8 * 1024**2
@@ -78,6 +70,7 @@ def too_large(max_bytes: int) -> str:
 
 
 class AttachmentImportRead(ImportRun):
+    name = TASK_NAME
     status = "reading"
     fault = "The zip could not be read: something went wrong on our side. Upload it again."
     ran_out = "The zip took too long to read. Upload it again, or in smaller parts."
@@ -175,9 +168,8 @@ def run(
     db: Database | None = None,
     storage: Storage | None = None,
     limits: Limits | None = None,
-    run_id: str | None = None,
-    stop: Callable[[], bool] = lambda: False,
     max_unpacked: int = MAX_UNPACKED,
+    **run: Any,
 ) -> dict[str, Any]:
     """List one zip. Raises :class:`ImportFailed` after recording a fault of ours."""
     return AttachmentImportRead(
@@ -185,35 +177,10 @@ def run(
         payload.import_id,
         db=db or Database.from_env(),
         storage=storage or Storage.from_env(),
-        run_id=run_id,
-        stop=stop,
-        # It reads for minutes: a run that didn't manage in an hour won't in the next.
-        last_try=True,
         max_bytes=(limits or Limits.from_env()).max_bytes,
         max_unpacked=max_unpacked,
+        **run,
     ).run()
 
 
-def register(hatchet: Hatchet) -> list[BaseWorkflow]:
-    @hatchet.task(
-        name=TASK_NAME,
-        input_validator=AttachmentImportReadJob,
-        execution_timeout=EXECUTION_TIMEOUT,
-        schedule_timeout=WAIT_LIMIT,
-        retries=0,  # the person sends the zip again
-        concurrency=ConcurrencyStrategy(
-            expression="'attachment_import_read'",
-            max_runs=MAX_AT_ONCE,
-            strategy="GROUP_ROUND_ROBIN",
-        ),
-    )
-    def attachment_import_read(payload: AttachmentImportReadJob, ctx: Context) -> dict[str, Any]:
-        try:
-            return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled)
-        except ImportFailed as e:
-            raise NonRetryableError(str(e)) from e
-
-    return [attachment_import_read]
-
-
-__all__ = ["TASK_NAME", "register", "run", "too_large"]
+__all__ = ["TASK_NAME", "run", "too_large"]

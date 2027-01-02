@@ -16,7 +16,13 @@ import { createLayerRegistry } from "../registry/layers.js";
 import { allStartingStyles } from "../registry/starting-styles.js";
 import { apiRoutes } from "../routes/api.js";
 import { unusedService } from "../testing/catalog.js";
-import { type FakeQueue, type FakeStorage, fakeQueue, fakeStorage } from "../testing/fakes.js";
+import {
+  type FakeQueue,
+  type FakeStorage,
+  fakeQueue,
+  fakeStorage,
+  runOf,
+} from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
 import { addPerson } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
@@ -179,7 +185,7 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
   });
 
   beforeEach(async () => {
-    queue.enqueued.length = 0;
+    queue.added.length = 0;
     // No replace of the shared layers is left queued by an earlier test.
     await sql(
       "update karta.jobs set status = 'failed' where status in ('queued', 'running') and layer_id = any($1)",
@@ -202,10 +208,8 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
     });
     const payload = { job_id: body.job.id, upload_id: first, layer_id: vectorId };
     expect(await payloadOf(body.job.id)).toEqual(payload);
-    expect(queue.enqueued).toMatchObject([
-      { task: "vector_ingest", input: payload, runId: "run-1" },
-    ]);
-    expect(queue.enqueued[0]?.input).toEqual(payload);
+    expect(queue.added).toMatchObject([{ task: "vector_ingest", input: payload, runId: runOf(1) }]);
+    expect(queue.added[0]?.input).toEqual(payload);
 
     // One replace per layer at a time; the second upload stays pending.
     const second = await upload("parcels.zip");
@@ -260,7 +264,7 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
     expect(body.job).toMatchObject({ type: "raster_build", uploadId: id, layerId: rasterId });
     const payload = { job_id: body.job.id, upload_id: id, layer_id: rasterId };
     expect(await payloadOf(body.job.id)).toEqual(payload);
-    expect(queue.enqueued.at(-1)).toMatchObject({ task: "raster_build", input: payload });
+    expect(queue.added.at(-1)).toMatchObject({ task: "raster_build", input: payload });
 
     // A reprocess counts as a build of the layer too, and the other way round.
     const other = await upload("dem.zip");
@@ -301,7 +305,7 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
     );
     expect(await complete("a.gpkg", { sourceTable: "x" })).toBe("400 invalid_body");
     expect(storage.completed).toEqual([]);
-    expect(queue.enqueued).toEqual([]);
+    expect(queue.added).toEqual([]);
 
     const msg = await json(
       await api("POST", `/uploads/${await upload("b.tif")}/complete`, {
@@ -413,7 +417,7 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
     expect(storage.completed).toHaveLength(1);
     // The parts are put together, so the upload is now a single stored file.
     expect(await uploadRow(id)).toEqual({ status: "pending", multipart_upload_id: null });
-    expect(queue.enqueued).toEqual([]);
+    expect(queue.added).toEqual([]);
 
     await sql("update karta.jobs set status = 'failed' where layer_id = $1", [vectorId]);
     const done = await api("POST", `/uploads/${id}/complete`, { replaceLayerId: vectorId });
@@ -450,7 +454,7 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
       upload_id: projected,
       source_srid: 32748,
     });
-    expect(queue.enqueued.at(-1)).toMatchObject({
+    expect(queue.added.at(-1)).toMatchObject({
       task: "vector_ingest",
       input: { upload_id: projected, source_srid: 32748 },
     });
@@ -473,7 +477,7 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
 
     // Refusals leave the multipart upload pending and storage untouched.
     const completedBefore = storage.completed.length;
-    const enqueuedBefore = queue.enqueued.length;
+    const enqueuedBefore = queue.added.length;
     const refused = async (filename: string, body: Record<string, unknown>) => {
       const id = await upload(filename, 70 * MiB);
       const parts = Array.from({ length: 5 }, (_, i) => ({ partNumber: i + 1, etag: "e" }));
@@ -500,7 +504,7 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
       { status: 422, error: "srid_not_found" },
     );
     expect(storage.completed).toHaveLength(completedBefore);
-    expect(queue.enqueued).toHaveLength(enqueuedBefore);
+    expect(queue.added).toHaveLength(enqueuedBefore);
   });
 
   describe("GET /api/layers/:id/files", () => {

@@ -1,8 +1,0 @@
-# Hatchet Lite alone (D-144). Its data goes to HATCHET_DATABASE_URL, or to the
-# bundled PostgreSQL when combined with compose.utils.yaml.
-
-name: kartacms
-
-include:
-  - path: compose/compose.hatchet.yaml
-    project_directory: ..

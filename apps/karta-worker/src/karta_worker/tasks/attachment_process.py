@@ -12,7 +12,7 @@
    ``original-….<ext>``. The upload's address still works for some minutes, so what lies
    there can be replaced after the check; nobody is ever given that object.
    The attempt is in the name because a job can be started twice, by a retry or by
-   Hatchet: the run that loses deletes its own files, never the winner's.
+   the queue: the run that loses deletes its own files, never the winner's.
 6. One transaction (D-049): the attachment ``ready`` with the new keys, if it still
    waits, and the job. Then the uploaded object is deleted. What is put there later is
    a file that no row names, and goes with the cleanup.
@@ -25,14 +25,10 @@ ours fails the job; the attachment is ``failed`` then too, so that nobody waits 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
-from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import psycopg
-from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
-from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_job_types import AttachmentProcessJob
 from karta_worker import attachment_files, messages
@@ -41,14 +37,10 @@ from karta_worker.db import Database
 from karta_worker.job_run import JobRun
 from karta_worker.jobs import JobNotRunning
 from karta_worker.storage import DEFAULT_PART_SIZE, Storage
-from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
 TASK_NAME = "attachment_process"
-TIMEOUT_SECONDS = 300
-# Each may take 0.7 GB for a moment (picture.MEMORY_LIMIT). Over all workers, as exports.
-MAX_AT_ONCE = 2
 
 CHANGED_REFUSED = "The file is not the one that was announced. Add it again."
 GONE_REFUSED = "The file did not arrive. Add it again."
@@ -101,7 +93,7 @@ class AttachmentProcess(JobRun):
     def __init__(
         self, payload: AttachmentProcessJob, *, picture_timeout: float, **run: Any
     ) -> None:
-        super().__init__(payload.job_id, timeout=TIMEOUT_SECONDS, **run)
+        super().__init__(payload.job_id, **run)
         self.id = str(payload.attachment_id)
         self.picture_timeout = picture_timeout
 
@@ -207,41 +199,21 @@ def run(
     *,
     db: Database | None = None,
     storage: Storage | None = None,
-    run_id: str | None = None,
-    stop: Callable[[], bool] = lambda: False,
     picture_timeout: float = PICTURE_TIMEOUT_SECONDS,
+    **run: Any,
 ) -> dict[str, Any]:
     """Look at one file. Raises :class:`AttachmentError` after recording a fault of ours."""
     return AttachmentProcess(
         payload,
         db=db or Database.from_env(),
         storage=storage or Storage.from_env(),
-        run_id=run_id,
-        stop=stop,
         picture_timeout=picture_timeout,
+        **run,
     ).run()
-
-
-def register(hatchet: Hatchet) -> list[BaseWorkflow]:
-    @hatchet.task(
-        name=TASK_NAME,
-        input_validator=AttachmentProcessJob,
-        execution_timeout=timedelta(seconds=TIMEOUT_SECONDS),
-        schedule_timeout=WAIT_LIMIT,
-        retries=0,  # a retry is a new run started from the API (contract)
-        concurrency=ConcurrencyStrategy(
-            expression="'attachment_process'", max_runs=MAX_AT_ONCE, strategy="GROUP_ROUND_ROBIN"
-        ),
-    )
-    def attachment_process(payload: AttachmentProcessJob, ctx: Context) -> dict[str, Any]:
-        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled)
-
-    return [attachment_process]
 
 
 __all__ = [
     "TASK_NAME",
     "AttachmentError",
-    "register",
     "run",
 ]

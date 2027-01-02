@@ -39,15 +39,12 @@ import json
 import logging
 import os
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import psycopg
-from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
-from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import VectorTileBuildJob
@@ -55,15 +52,12 @@ from karta_worker import gdal, layer_sql, messages, pmtiles
 from karta_worker.db import Database
 from karta_worker.job_run import JobRun
 from karta_worker.jobs import safe_error
-from karta_worker.slots import MAX_REASSIGNMENTS, heavy_slot_cost
 from karta_worker.storage import Storage
-from karta_worker.waiting import WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
 TASK_NAME = "vector_tile_build"
 TIMEOUT_ENV = "KARTA_BUILD_TIMEOUT_SECONDS"
-DEFAULT_TIMEOUT_SECONDS = 2 * 3600
 MAX_BUILD_ZOOM = 16
 
 PUBLISHABLE_SOURCES = ("postgis_table", "upload")
@@ -106,17 +100,6 @@ def unreadable_message(schema: str, table: str) -> str:
         f"The worker cannot read {schema}.{table}. "
         "The database owner must grant SELECT on it to karta_worker."
     )
-
-
-def build_timeout_seconds(env: Mapping[str, str] | None = None) -> int:
-    value = (os.environ if env is None else env).get(TIMEOUT_ENV, "")
-    try:
-        seconds = int(value) if value.strip() else DEFAULT_TIMEOUT_SECONDS
-    except ValueError as e:
-        raise ValueError(f"{TIMEOUT_ENV} must be a whole number of seconds") from e
-    if seconds < 60:
-        raise ValueError(f"{TIMEOUT_ENV} must be at least 60")
-    return seconds
 
 
 # --- The export statement ------------------------------------------------------------
@@ -253,7 +236,6 @@ def count_lines(path: Path) -> int:
 class BuildDeps:
     db: Database
     storage: Storage
-    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     environ: dict[str, str] = field(default_factory=lambda: dict(os.environ))
     tmp_root: str | None = None
 
@@ -262,7 +244,6 @@ class BuildDeps:
         return cls(
             db=Database.from_env(),
             storage=Storage.from_env(),
-            timeout_seconds=build_timeout_seconds(),
         )
 
 
@@ -296,21 +277,13 @@ class _Build(JobRun):
     fault = messages.internal_error("The map tiles could not be built.")
     too_slow = TOO_SLOW
 
-    def __init__(
-        self,
-        payload: VectorTileBuildJob,
-        deps: BuildDeps,
-        stop: Callable[[], bool],
-        run_id: str | None = None,
-    ) -> None:
+    def __init__(self, payload: VectorTileBuildJob, deps: BuildDeps, **run: Any) -> None:
         super().__init__(
             payload.job_id,
             db=deps.db,
             storage=deps.storage,
-            run_id=run_id,
-            stop=stop,
-            timeout=deps.timeout_seconds,
             tmp_root=deps.tmp_root,
+            **run,
         )
         self.payload = payload
         self.deps = deps
@@ -511,34 +484,10 @@ class _Build(JobRun):
 
 
 def run(
-    payload: VectorTileBuildJob,
-    *,
-    run_id: str | None = None,
-    stop: Callable[[], bool] = lambda: False,
-    deps: BuildDeps | None = None,
+    payload: VectorTileBuildJob, *, deps: BuildDeps | None = None, **run: Any
 ) -> dict[str, Any]:
     """Run one build. Raises :class:`BuildError` after recording a failure."""
-    return _Build(payload, deps or BuildDeps.from_env(), stop, run_id).run()
-
-
-def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[BaseWorkflow]:
-    @hatchet.task(
-        name=TASK_NAME,
-        input_validator=VectorTileBuildJob,
-        execution_timeout=timedelta(seconds=build_timeout_seconds(env)),
-        schedule_timeout=WAIT_LIMIT,
-        retries=0,  # a retry is a new run started from the API (contract)
-        slot_cost=heavy_slot_cost(env),
-        max_reassignments_allowed=MAX_REASSIGNMENTS,
-        # One build per layer at a time (D-078).
-        concurrency=ConcurrencyStrategy(
-            expression="input.layer_id", max_runs=1, strategy="GROUP_ROUND_ROBIN"
-        ),
-    )
-    def vector_tile_build(payload: VectorTileBuildJob, ctx: Context) -> dict[str, Any]:
-        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled)
-
-    return [vector_tile_build]
+    return _Build(payload, deps or BuildDeps.from_env(), **run).run()
 
 
 __all__ = [
@@ -546,11 +495,9 @@ __all__ = [
     "BuildDeps",
     "BuildError",
     "build_key",
-    "build_timeout_seconds",
     "check_row_rules",
     "export_sql",
     "feature_id_column",
-    "register",
     "run",
     "tippecanoe_args",
     "unreadable_message",

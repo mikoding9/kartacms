@@ -4,6 +4,7 @@
  * once more in the transaction that writes the result.
  */
 import { eq, sql } from "drizzle-orm";
+import type { Tx } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
@@ -74,7 +75,7 @@ function misfit({ problems, tools }: Judged, { recipe }: RecipeRow): ApiError {
  * The caller's transaction holds the layer's row.
  */
 export async function recordRun(
-  tx: DbOrTx,
+  tx: Tx,
   jobs: Pick<JobService, "record">,
   storage: StorageLimit,
   layerId: string,
