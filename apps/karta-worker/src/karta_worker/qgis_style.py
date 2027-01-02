@@ -42,14 +42,17 @@ NOTES = (
     "symbol_type",
     "marker_shape",
     "units",
+    "outline_opacity",
     "differences",
     "too_many",
     "hidden_values",
     "field_missing",
     "effects",
     "unreadable",
+    "zooms",
 )
-"""What a style can say was not copied, in the order it is listed."""
+"""What a style can say was not copied, in the order it is listed. ``zooms`` is no loss: the
+layer is seen at some zooms only, as in QGIS, and may look empty at others."""
 
 MAX_QML = 2_000_000
 """Characters of one style."""
@@ -447,7 +450,13 @@ class _Symbols:
         if color is None or style == "no" or not _visible(color.alpha * seen):
             return {}
         width = self._width(found, ("outline_width", "width_border"), "outline")
-        return {"stroke": color.hex(color.alpha * seen), "stroke_width": width}
+        return {"stroke": self._solid(color, color.alpha * seen), "stroke_width": width}
+
+    def _solid(self, color: _Color, alpha: float) -> str:
+        """An outline's colour: the form has no opacity for it, so white is mixed in."""
+        if _opacity(alpha) < 1:
+            self.note("outline_opacity")
+        return color.hex(alpha)
 
     def _marker(
         self, kind: str, _layer: _Node, found: Mapping[str, str], seen: float
@@ -544,7 +553,7 @@ class _Symbols:
             return self._bad_color()
         if not _visible(pen["alpha"]):
             return _NOTHING
-        color = pen["color"].hex(pen["alpha"])
+        color = self._solid(pen["color"], pen["alpha"])
         shape = {name: pen[name] for name in ("dash", "cap", "join", "offset")}
         return _Look(color, 0, stroke=color, stroke_width=pen["width"], **shape)
 
@@ -1059,6 +1068,8 @@ class _Translation:
             zooms["minZoom"] = far
         if near is not None and near < 24:
             zooms["maxZoom"] = near
+        if zooms:
+            self.note("zooms")
         return zooms
 
     def _spec(self, drawings: list[_Drawing]) -> dict[str, Any]:

@@ -410,6 +410,19 @@ describe("JobDetailPage", () => {
       expect(within(part).queryByText(/As it was in the file/)).not.toBeInTheDocument();
     });
 
+    it("says when a layer is seen at some zooms only", async () => {
+      await openJob({
+        styles: [style("parks", true, "zooms"), style("trees", true, "labels", "zooms")],
+      });
+      const part = await screen.findByRole("region", { name: "Styles from QGIS" });
+      const rows = within(part).getAllByRole("listitem");
+      const seen = "Seen only when you zoom in or out far enough, as in QGIS.";
+      expect(rows.map((row) => row.textContent)).toEqual([
+        `ParksCopied. ${seen}`,
+        `TreesCopied. Left out or changed: labels. ${seen}`,
+      ]);
+    });
+
     it("says something else, once, for notes it doesn't know", async () => {
       await openJob({
         styles: [style("parks", true, "new_one", "toString"), style("soil", false)],

@@ -3287,3 +3287,21 @@ Reason: rule 14 says that Karta needs no superuser and that only migrations chan
 - **Asking for the system of every file:** most files name theirs, so most people would answer a question that Karta can answer itself.
 
 Reason: uploading a file is the first thing a new user does. Until now a missing `.prj` meant repairing the file in another program.
+
+<a id="d-282"></a>
+**D-282. New layers from a GeoPackage start with the QGIS styles saved in it. First step towards opening QGIS projects. Refines [D-023](#d-023) and [D-049](#d-049).**
+
+- **Where the style comes from:** QGIS keeps styles in the table `layer_styles` of a GeoPackage. The worker reads the default style of each layer, or the newest, and hands the result to `karta.register_layer` in place of the starting style. No migration, no setting, no new step for the person.
+- **What is written is a style of the form:** the editor's model with exactly the layers that the form writes for it. So it can be changed like any other. The cases in `packages/schemas/rules/fixtures/qgis_styles.json` are tested on both sides, in Python and in the panel's own code.
+- **Covered:** one symbol, categories and classes on a field; plain fills, lines and markers, with outlines, widths, dashes, opacity and visible scales. Categories that differ in more than the colour become a drawing each, up to eight.
+- **Never a silent difference.** The job's `result.styles` names each layer, whether its style was copied, and what was left out, as codes from a closed list. The job's page says it in words. A person sees only the layers they may read.
+- **A style never stops a load.** Any fault gives the layer the starting style. Replacing data doesn't touch styles.
+- **The file isn't trusted.** Only that table is read, with limits on its size. XML with entities is refused. Expressions are never evaluated, and paths and addresses in it are never opened.
+
+**Not chosen:**
+
+- **The SLD that QGIS saves beside its own format:** it has lost more by then, such as dashes in millimetres and hidden categories.
+- **The whole project (`.qgz`) at once:** order, groups and names of a map come later, on the same translator. So do a style file for one layer, labels and simple rules.
+- **Reading styles in the browser:** the worker has the file already, and uploads through the API should get the same.
+
+Reason: many people who have spatial data have styled it in QGIS already, and had to do that work a second time.

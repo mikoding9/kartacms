@@ -6,6 +6,20 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.19.3] - 2027-01-03
+
+Layers styled in QGIS keep their look. Upgrading from 0.19.0 or later is `KARTA_VERSION=0.19.3`, `docker compose pull` and `docker compose up -d`: no migration, no new setting. From an older version, follow the notes of 0.19.0 below.
+
+### Added
+
+- **A GeoPackage from QGIS brings its styles.** Save layers with their styles in one GeoPackage (in QGIS: *Package layers*) and upload it. Each new layer starts with its QGIS style as far as Karta can draw it: one colour, categories and classes, for areas, lines and points, with outlines, widths, dashes, opacity, visible scales and the names in the legend. They are normal styles, which you can change in the form (D-282).
+- **The job's page says what was not copied,** layer by layer. Not copied yet are labels, rule-based styles, patterns and pictures, marker shapes other than a circle, and colours from an expression. Sizes in map units become fixed sizes.
+- **Nothing changes for other files,** or when you replace a layer's data. A style that can't be read never stops a load: the layer gets Karta's own style, as before.
+
+### Fixed
+
+- **Names with accents or other scripts could come out damaged** when a file's description was long: one letter was sometimes split while the worker read GDAL's answer.
+
 ## [0.19.2] - 2027-01-02
 
 Loading files: you can say which coordinate system a file uses, and one more kind of GeoJSON loads. Upgrading from 0.19.0 or 0.19.1 is `KARTA_VERSION=0.19.2`, `docker compose pull` and `docker compose up -d`: no migration, no new setting. From an older version, follow the notes of 0.19.0 below.

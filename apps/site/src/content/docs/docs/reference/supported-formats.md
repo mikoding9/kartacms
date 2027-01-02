@@ -9,7 +9,7 @@ What Karta reads and writes.
 
 | Format | Files | Good to know |
 |---|---|---|
-| GeoPackage | `.gpkg` | Each table becomes a layer |
+| GeoPackage | `.gpkg` | Each table becomes a layer. Brings [styles from QGIS](/docs/guides/upload-a-file/#styles-from-qgis) |
 | GeoJSON | `.geojson`, `.json` | Always WGS84 |
 | FlatGeobuf | `.fgb` | |
 | Shapefile | `.zip` | Zip all its parts, with the `.prj` if you have it |

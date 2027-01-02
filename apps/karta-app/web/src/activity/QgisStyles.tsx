@@ -15,6 +15,7 @@ const NOTES: Record<string, string> = {
   symbol_type: "patterns, gradients or pictures",
   marker_shape: "marker shapes other than a circle",
   units: "sizes in map units",
+  outline_opacity: "see-through outlines",
   differences: "differences other than colour",
   too_many: "more categories or classes than a style can have",
   hidden_values: "values hidden in QGIS (shown here)",
@@ -23,6 +24,9 @@ const NOTES: Record<string, string> = {
   unreadable: `parts ${APP_NAME} couldn't read`,
 };
 
+/** Not a loss: the layer is seen at some zooms only, so its map may look empty at first. */
+const ZOOMS = "zooms";
+
 /** Each thing once: a newer worker may have several notes that this page doesn't know. */
 const notesText = (notes: readonly string[]) =>
   [
@@ -30,9 +34,12 @@ const notesText = (notes: readonly string[]) =>
   ].join(", ");
 
 function Outcome({ style }: { style: QgisStyle }) {
-  const notes = notesText(style.notes);
+  const notes = notesText(style.notes.filter((note) => note !== ZOOMS));
   return style.copied ? (
-    <>Copied. Left out or changed: {notes}.</>
+    <>
+      Copied.{notes && ` Left out or changed: ${notes}.`}
+      {style.notes.includes(ZOOMS) && " Seen only when you zoom in or out far enough, as in QGIS."}
+    </>
   ) : (
     <>
       Not copied: {APP_NAME}'s own style is used.{notes && ` Couldn't be copied: ${notes}.`}

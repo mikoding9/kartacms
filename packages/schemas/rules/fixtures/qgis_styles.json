@@ -157,7 +157,7 @@
         }
       }
     },
-    "notes": []
+    "notes": ["outline_opacity"]
   },
   {
     "name": "Categories that differ in the colour alone",
@@ -436,7 +436,7 @@
         }
       }
     },
-    "notes": ["labels", "effects"]
+    "notes": ["labels", "effects", "zooms"]
   },
   {
     "name": "An outline without a fill",

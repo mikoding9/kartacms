@@ -5,6 +5,14 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.19.3
+
+3 January 2027. Layers styled in QGIS keep their look.
+
+- **Bring your QGIS styles.** Save your layers with their styles in one GeoPackage and upload it. Colours, categories, classes, outlines, widths and dashes come along, as normal styles that you can change. [How to do it](/docs/guides/upload-a-file/#styles-from-qgis).
+- **You see what didn't come along,** layer by layer. Labels, rule-based styles and patterns are not copied yet.
+- **Before you upgrade:** from 0.19.0 or later, set the new version, then pull and start. Nothing else changes.
+
 ## 0.19.2
 
 2 January 2027. Loading a file works in more cases.
