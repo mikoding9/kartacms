@@ -7,8 +7,11 @@ What each release added, newest first. The [full changelog](https://github.com/m
 
 ## 0.19.2
 
-2 January 2027. A small fix for loading files.
+2 January 2027. Loading a file works in more cases.
 
+- **Choose the coordinate system** of any vector file, by name or EPSG number. You rarely need it: most files name theirs.
+- **No `.prj`? No second upload.** When a file doesn't say which system it uses, Karta asks, and then loads the file it already has.
+- **GeoJSON in metres** is no longer read as longitude and latitude. Karta asks for its system instead.
 - **GeoJSON with mixed fields.** A file failed to load when one field had numbers in some places and text in others. Now that field becomes text.
 - **Before you upgrade:** from 0.19.0 or 0.19.1, set the new version, then pull and start. Nothing else changes.
 

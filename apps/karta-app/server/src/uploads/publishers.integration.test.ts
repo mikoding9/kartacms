@@ -286,8 +286,13 @@ describe.skipIf(!adminUrl)("publishers' uploads and jobs (integration, D-169)", 
       const byAdmin = await replace(boss);
       expect(await payload(byAdmin)).not.toHaveProperty("keep_row_rules");
       // Nor does the publisher get round it by retrying the admin's job.
-      expect((await jobs.retry(byAdmin, pat)).status).toBe("queued");
-      expect(await payload(byAdmin)).toMatchObject({ keep_row_rules: true });
+      // A coordinate system chosen with it (D-281) changes nothing of that.
+      expect((await jobs.retry(byAdmin, pat, { sourceSrid: 32748 })).status).toBe("queued");
+      expect(await payload(byAdmin)).toMatchObject({
+        allow_dropped_columns: true,
+        keep_row_rules: true,
+        source_srid: 32748,
+      });
     });
   });
 

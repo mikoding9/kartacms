@@ -25,10 +25,14 @@ the feature-id column, the time attribute; refused unless
 at the new table with a new revision, retire the old table (dropped later by
 ``cleanup``), and for a published layer add a rebuild (D-118).
 
+The coordinate system (D-281): the payload's ``source_srid`` goes before what the
+file says, for every layer and every format but KML. It only says how to read the
+coordinates. When the file names none, or its coordinates can't be what it says, the
+job fails with a ``result`` that lets the person choose and retry.
+
 CSV, KML and KMZ (D-119): a CSV is read with fixed open options (coordinate
 columns by name, WKT by name, types detected); its coordinate system is WGS84
-unless the payload's ``source_srid`` names another, and with the default an
-extent outside longitude and latitude is refused. After the load, rows without
+unless a person chose another. After the load, rows without
 geometry are deleted and counted (``skipped_features`` in the result), and a WKT
 column gets the one type its rows have. A CSV that is not UTF-8 is loaded from a
 UTF-8 copy in the worker's temporary files (:mod:`karta_worker.text_encoding`), and
@@ -84,10 +88,12 @@ from karta_worker.untrusted_zip import Member, ZipRefused, list_members
 from karta_worker.vector_files import (  # noqa: F401 (some for the tests, by their old names)
     CSV_NO_COORDINATES,
     CSV_OPEN_OPTIONS,
-    CSV_PROJECTED,
     FORMAT_NAMES,
+    NOT_DEGREES,
+    ChosenSystem,
     IngestError,
     LayerPlan,
+    SystemUnknown,
     boolean_default,
     flat_geometry_type,
     gdal_message,
@@ -97,6 +103,7 @@ from karta_worker.vector_files import (  # noqa: F401 (some for the tests, by th
     plan_layers,
     source_layer_args,
     unreadable,
+    without_undefined,
 )
 
 log = logging.getLogger(__name__)
@@ -138,6 +145,14 @@ READ_TOO_SLOW = (
 UNPACKS_TOO_LARGE = (
     f"Unpacked, this file is larger than {APP_NAME} accepts "
     f"({messages.size_text(MAX_UNZIPPED_BYTES)}). Split the data into smaller files."
+)
+NOT_ON_EARTH = (
+    "The coordinates don't fit their coordinate system. Choose the right one, and the file is "
+    "loaded again."
+)
+SYSTEM_NOT_KNOWN = (
+    "The file's coordinate system isn't one that PostGIS knows. Choose one, and the file is "
+    "loaded again."
 )
 KMZ_NO_DOCUMENT = "The KMZ file has no KML document (doc.kml) in it."
 NOT_UTF8 = "The file is not UTF-8 text. Save it as UTF-8 (in Excel: CSV UTF-8) and upload it again."
@@ -477,9 +492,15 @@ class _Ingest(TableRun):
         self.check_stop()
         self._choose_tables(plans)
         self._load(plans)
-        if self.layer_id is None:
-            return self._complete(plans)
-        return self._complete_replace(plans[0])
+        try:
+            if self.layer_id is None:
+                return self._complete(plans)
+            return self._complete_replace(plans[0])
+        except psycopg.errors.InternalError_ as e:
+            # PostGIS can't convert the table's extent for the map.
+            if "transform: " in str(e):
+                raise SystemUnknown(NOT_ON_EARTH) from e
+            raise
 
     # --- Re-ingest (D-117) ---
 
@@ -539,22 +560,24 @@ class _Ingest(TableRun):
     def _gdal_config(self, key: str) -> dict[str, str]:
         return gdal.hardened_read_config(self.deps.storage, self.deps.storage.vsis3_path(key))
 
-    def _csv_srs(self) -> str | None:
-        """The coordinate system chosen for a CSV upload, as ``auth:code`` (or WKT)."""
+    def _chosen_system(self) -> ChosenSystem | None:
+        """The coordinate system the person chose for the file, if any."""
         srid = self.payload.source_srid
         if srid is None:
             return None
         with self.db.connect() as conn:
             row = conn.execute(
-                "SELECT auth_name, auth_srid, srtext FROM spatial_ref_sys WHERE srid = %s",
+                "SELECT auth_name, auth_srid, srtext, "
+                "proj4text LIKE '%%+proj=longlat%%' AS geographic "
+                "FROM spatial_ref_sys WHERE srid = %s",
                 (srid,),
             ).fetchone()
         if row is None:
             raise IngestError(f"PostGIS does not know the coordinate system with SRID {srid}.")
         if row["auth_name"] and row["auth_srid"] is not None:
-            return f"{row['auth_name']}:{row['auth_srid']}"
+            return ChosenSystem(f"{row['auth_name']}:{row['auth_srid']}", bool(row["geographic"]))
         if row["srtext"]:
-            return str(row["srtext"])
+            return ChosenSystem(str(row["srtext"]), bool(row["geographic"]))
         raise IngestError(f"PostGIS has no definition for the coordinate system with SRID {srid}.")
 
     def _as_utf8(self, key: str) -> tuple[str, str] | None:
@@ -600,13 +623,13 @@ class _Ingest(TableRun):
         remote = self.deps.storage.vsis3_path(key)
         config = self._gdal_config(key)
         env = gdal.tool_environment(config, base=self.deps.environ)
-        csv_srs = None
+        chosen = None
         read_as = None
-        if driver == "CSV":
-            csv_srs = self._csv_srs()
+        if driver != "KML":
+            chosen = self._chosen_system()
         elif self.payload.source_srid is not None:
             log.info(
-                "job %s: source_srid %s ignored for %s (not a CSV file)",
+                "job %s: source_srid %s ignored for %s (KML is always WGS84)",
                 self.job_id,
                 self.payload.source_srid,
                 self.filename,
@@ -657,7 +680,12 @@ class _Ingest(TableRun):
             except ValueError as e:
                 raise IngestError(unreadable(driver)) from e
             plans += plan_layers(
-                info, source=source, driver=driver, filename=self.filename, csv_srs=csv_srs
+                without_undefined(info),
+                source=source,
+                driver=driver,
+                filename=self.filename,
+                chosen=chosen,
+                several=len(sources) > 1,
             )
         if not plans:
             raise IngestError(
@@ -729,9 +757,10 @@ class _Ingest(TableRun):
                         continue
                     if _NOT_UTF8.search(e.result.stderr):
                         raise IngestError(NOT_UTF8) from e
-                    message = gdal_message(e.result.stderr, self.filename, self._local())
+                    # GDAL wants to add a system that PostGIS doesn't have, and may not.
                     if "spatial_ref_sys" in e.result.stderr:
-                        message = "its coordinate reference system is not known to PostGIS"
+                        raise SystemUnknown(SYSTEM_NOT_KNOWN) from e
+                    message = gdal_message(e.result.stderr, self.filename, self._local())
                     raise IngestError(f'Loading layer "{plan.name}" failed: {message}') from e
             with self.db.connect(load=True) as conn:
                 if plan.driver == "CSV":

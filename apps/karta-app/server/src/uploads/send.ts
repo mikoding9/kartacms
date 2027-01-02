@@ -347,14 +347,7 @@ export function createUploadSending({
       // Checked before storage is touched: a wrong kind, target or SRID changes nothing.
       const kind = uploadKind(upload.filename, askedKind);
       if (sourceSrid !== undefined) {
-        if (extensionOf(upload.filename) !== ".csv") {
-          throw new ApiError(
-            400,
-            "invalid_body",
-            "A coordinate system can be chosen only for a CSV file.",
-          );
-        }
-        await checkSourceSrid(db, sourceSrid);
+        await checkSourceSrid(db, { kind, filename: upload.filename }, sourceSrid);
       }
       if (replace) {
         if (

@@ -541,11 +541,24 @@ def assert_failed(env: Env, upload_id: str, job_id: str, *fragments: str) -> str
     return job["error"]
 
 
+ASKS = {"problem": "coordinate_system"}
+
+
 def test_shapefile_without_prj_fails(env: Env) -> None:
     upload_id, job_id = env.upload("roads_noprj.zip")
     with pytest.raises(IngestError):
         env.ingest(upload_id, job_id)
-    assert_failed(env, upload_id, job_id, "no coordinate reference system", ".prj")
+    assert_failed(env, upload_id, job_id, "This file doesn't say which coordinate system")
+    assert env.job(job_id)["result"] == ASKS
+
+    # karta-app's retry with a choice: the same job and file.
+    env.q(
+        "UPDATE karta.jobs SET status = 'queued', error = NULL, result = NULL WHERE id = %s", job_id
+    )
+    env.q("UPDATE karta.uploads SET status = 'uploaded', error = NULL WHERE id = %s", upload_id)
+    result = env.ingest(upload_id, job_id, source_srid=4326)
+    job = env.job(job_id)
+    assert (job["status"], job["error"], job["result"]) == ("succeeded", None, result)
 
 
 def test_vrt_disguised_as_geojson_is_refused(env: Env) -> None:
@@ -567,6 +580,7 @@ def test_corrupt_file_fails(env: Env) -> None:
     with pytest.raises(IngestError):
         env.ingest(upload_id, job_id)
     assert_failed(env, upload_id, job_id, "could not be read as GeoPackage")
+    assert env.job(job_id)["result"] is None
 
 
 def test_upload_not_ready_fails(env: Env) -> None:
@@ -1694,16 +1708,190 @@ def test_csv_with_x_y_in_a_chosen_coordinate_system(env: Env) -> None:
 def test_csv_with_projected_coordinates_and_the_default_is_refused(env: Env) -> None:
     upload_id, job_id = load_fails(env, XY_3857, "sites_xy.csv")
     error = assert_failed(env, upload_id, job_id)
-    assert error == (
-        "The coordinates look projected, not longitude and latitude. Upload the file again and "
-        "choose its coordinate system."
-    )
+    assert error == vector_ingest.NOT_DEGREES
+    assert env.job(job_id)["result"] == ASKS
 
 
 def test_csv_with_an_srid_postgis_does_not_know(env: Env) -> None:
     upload_id, job_id = load_fails(env, XY_3857, "sites_xy.csv", source_srid=999999)
     error = assert_failed(env, upload_id, job_id)
     assert error == "PostGIS does not know the coordinate system with SRID 999999."
+
+
+# --- The coordinate system a person chose (D-281) ------------------------------------------
+
+
+def places(*spots: tuple[float, float], crs: str | None = None) -> bytes:
+    """A GeoJSON file, with the old ``crs`` member when ``crs`` is given."""
+    data: dict[str, Any] = {"type": "FeatureCollection"}
+    if crs is not None:
+        data["crs"] = {"type": "name", "properties": {"name": crs}}
+    data["features"] = [
+        {
+            "type": "Feature",
+            "properties": {"n": n},
+            "geometry": {"type": "Point", "coordinates": place},
+        }
+        for n, place in enumerate(spots)
+    ]
+    return json.dumps(data).encode()
+
+
+def made(data: bytes, *steps: tuple[str, ...]) -> bytes:
+    """What ogr2ogr makes of a GeoJSON file, step by step in one file ``out.*``; a Shapefile
+    as a zip of all there are, without their .prj."""
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / "in.geojson"
+        source.write_bytes(data)
+        for name, *args in steps:
+            subprocess.run(  # noqa: S603
+                ["ogr2ogr", *args, str(Path(tmp) / name), str(source)],  # noqa: S607
+                check=True,
+                capture_output=True,
+            )
+        shapes = [p for p in Path(tmp).iterdir() if p.suffix in {".shp", ".shx", ".dbf"}]
+        if not shapes:
+            return (Path(tmp) / steps[0][0]).read_bytes()
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            for path in shapes:
+                z.write(path, path.name)
+        return out.getvalue()
+
+
+UTM = ((702000.0, 9317000.0), (703000.0, 9318000.0))
+NO_SYSTEM = ("-a_srs", "None")
+
+
+def check_utm(env: Env, result: dict[str, Any], layers: int = 1) -> None:
+    """Every table is in UTM 48S with the file's own numbers, and lies near Jakarta."""
+    assert len(result["tables"]) == layers
+    for table, layer_id in zip(result["tables"], result["layer_ids"], strict=True):
+        assert_table_shape(env, table, "Point", 32748)
+        (first, _) = rows(env, table, "ST_X(geom) AS x, ST_Y(geom) AS y")
+        assert (first["x"], first["y"]) == UTM[0]
+        west, south, _east, _north = env.layer(layer_id)["extent"]
+        assert 106 < west < 107.5 and -7 < south < -6
+
+
+def test_geojson_in_metres_asks_for_its_system(env: Env) -> None:
+    upload_id, job_id = load_fails(env, places(*UTM), "metres.geojson")
+    assert assert_failed(env, upload_id, job_id) == vector_ingest.NOT_DEGREES
+    assert env.job(job_id)["result"] == ASKS
+    # A system in degrees doesn't help, and a right one does.
+    _upload, job_id = load_fails(env, places(*UTM), "metres.geojson", source_srid=4258)
+    assert env.job(job_id)["result"] == ASKS
+    _upload, _job, result = load_file(env, places(*UTM), "metres.geojson", source_srid=32748)
+    check_utm(env, result)
+
+
+def test_geojson_with_a_crs_member(env: Env) -> None:
+    named = places(*UTM, crs="urn:ogc:def:crs:EPSG::32748")
+    _upload, _job, result = load_file(env, named, "named.geojson")
+    check_utm(env, result)
+    wrong = places(*UTM, crs="urn:ogc:def:crs:EPSG::32749")
+    _upload, _job, result = load_file(env, wrong, "wrong.geojson", source_srid=32748)
+    check_utm(env, result)
+
+
+def test_geopackage_with_one_layer_without_a_system(env: Env) -> None:
+    data = made(
+        places(*UTM),
+        ("out.gpkg", "-nln", "good", "-a_srs", "EPSG:32749"),
+        ("out.gpkg", "-update", "-nln", "bare", *NO_SYSTEM),
+    )
+    upload_id, job_id = load_fails(env, data, "two.gpkg")
+    assert_failed(env, upload_id, job_id, 'Layer "bare" doesn\'t say')
+    assert env.job(job_id)["result"] == ASKS
+    _upload, _job, result = load_file(env, data, "two.gpkg", source_srid=32748)
+    check_utm(env, result, layers=2)
+
+
+def test_geopackage_of_an_undefined_system(env: Env) -> None:
+    data = made(places(*UTM), ("out.gpkg", *NO_SYSTEM, "-lco", "SRID=0"))
+    upload_id, job_id = load_fails(env, data, "undefined.gpkg")
+    assert_failed(env, upload_id, job_id, "This file doesn't say")
+    _upload, _job, result = load_file(env, data, "undefined.gpkg", source_srid=32748)
+    check_utm(env, result)
+
+
+def test_zip_of_shapefiles_without_prj(env: Env) -> None:
+    data = made(places(*UTM), ("north.shp", *NO_SYSTEM), ("south.shp", *NO_SYSTEM))
+    upload_id, job_id = load_fails(env, data, "both.zip")
+    assert_failed(env, upload_id, job_id, 'Layer "north" doesn\'t say')
+    _upload, _job, result = load_file(env, data, "both.zip", source_srid=32748)
+    check_utm(env, result, layers=2)
+
+
+@pytest.mark.parametrize("srid", [4258, 4674])
+def test_a_chosen_system_in_degrees_keeps_longitude_first(env: Env, srid: int) -> None:
+    """EPSG defines these with the latitude first; in a file, x is the longitude."""
+    place = (10.5, 52.25)
+    shapes = made(places(place), ("places.shp", *NO_SYSTEM))
+    named = made(places(place), ("places.fgb",))
+    for data, name in ((places(place), "p.geojson"), (shapes, "p.zip"), (named, "p.fgb")):
+        _upload, _job, result = load_file(env, data, name, source_srid=srid)
+        (table,) = result["tables"]
+        assert_table_shape(env, table, "Point", srid)
+        (row,) = rows(env, table, "ST_X(geom) AS x, ST_Y(geom) AS y")
+        assert (row["x"], row["y"]) == place
+        extent = env.layer(result["layer_ids"][0])["extent"]
+        assert extent[:2] == pytest.approx(place, abs=0.01)
+
+
+def test_a_system_that_postgis_does_not_know(env: Env) -> None:
+    """One that somebody made, without a number. GDAL can't add it, and a choice replaces it."""
+    data = geojson([({"n": i}, point(x, y)) for i, (x, y) in enumerate(UTM)])
+    own = "+proj=laea +lat_0=-6 +lon_0=106 +datum=WGS84"
+    upload_id = env.upload_data(made(data, ("out.gpkg", "-a_srs", own)), "own.gpkg")
+    job_id = env.new_job("vector_ingest", {"upload_id": upload_id}, upload_id=upload_id)
+    with pytest.raises(IngestError):
+        env.ingest(upload_id, job_id)
+    assert_failed(env, upload_id, job_id, "isn't one that PostGIS knows")
+    assert env.job(job_id)["result"] == ASKS
+    _upload, _job, result = load_file(
+        env, made(data, ("out.gpkg", "-a_srs", own)), "own.gpkg", source_srid=32748
+    )
+    check_utm(env, result)
+
+
+def test_a_chosen_system_that_the_coordinates_do_not_fit(env: Env) -> None:
+    far = places((1e9, 1e9), (1.1e9, 1.1e9))
+    upload_id, job_id = load_fails(env, far, "far.geojson", source_srid=32748)
+    assert assert_failed(env, upload_id, job_id) == vector_ingest.NOT_ON_EARTH
+    assert env.job(job_id)["result"] == ASKS
+
+
+def test_kml_ignores_a_chosen_system(env: Env) -> None:
+    _upload, _job, result = load_file(env, kml(), "Sites.kml", source_srid=32748)
+    for layer_id in result["layer_ids"]:
+        assert env.layer(layer_id)["srid"] == 4326
+
+
+def test_replace_in_a_chosen_system(env: Env) -> None:
+    _upload, _job, first = load_file(env, places((106.8, -6.2)), "p.geojson")
+    layer_id = first["layer_ids"][0]
+    data = made(places(*UTM), ("places.shp", *NO_SYSTEM))
+    other = env.upload_data(data, "places.zip")
+    with pytest.raises(IngestError):
+        env.replace(layer_id, other)
+    assert env.job(env.jobs[-1])["result"] == ASKS
+    far = env.upload_data(places((1e9, 1e9), (1.1e9, 1.1e9)), "far.geojson")
+    with pytest.raises(IngestError):
+        env.replace(layer_id, far, source_srid=32748)
+    assert_failed_replace(env, far, first["tables"][0], layer_id)
+    _job, result = env.replace(layer_id, env.upload_data(data, "places.zip"), source_srid=32748)
+    assert env.layer(layer_id)["srid"] == 32748
+    assert_table_shape(env, result["tables"][0], "Point", 32748)
+
+
+def assert_failed_replace(env: Env, upload_id: str, table: str, layer_id: str) -> None:
+    """The layer keeps its data, and the person is asked for the system."""
+    job = env.job(env.jobs[-1])
+    assert (job["status"], job["result"]) == ("failed", ASKS)
+    assert job["error"] == vector_ingest.NOT_ON_EARTH
+    assert env.tables_of(upload_id) == []
+    assert env.layer(layer_id)["source_table"] == table
 
 
 def test_csv_with_wkt(env: Env) -> None:

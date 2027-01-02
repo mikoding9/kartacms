@@ -170,7 +170,7 @@ export interface UploadService {
    * Completes the upload and records its job: `vector_ingest`, or
    * `raster_build` for a raster (by extension, or a zip with kind raster).
    * With `replace`, the job replaces that layer's data (D-116). With
-   * `sourceSrid`, a CSV's coordinates are in that coordinate system (D-119).
+   * `sourceSrid`, the file's coordinates are read in that system (D-119, D-281).
    */
   complete(
     id: string,

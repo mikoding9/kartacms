@@ -227,6 +227,8 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["POST", "/uploads/:id/parts", publisher, "write"],
   ["POST", "/uploads/:id/complete", publisher, "write"],
   ["POST", "/uploads/:id/abort", publisher, "write"],
+  // For the field of the panel that chooses a file's system (D-281), so closed to keys.
+  ["GET", "/coordinate-systems", user],
   ["GET", "/jobs", publisher, "read"],
   ["GET", "/jobs/:id", publisher, "read"],
   ["POST", "/jobs/:id/cancel", publisher, "write"],

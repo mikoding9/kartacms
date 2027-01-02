@@ -21,6 +21,7 @@ import type { CatalogueService } from "../catalogue/service.js";
 import type { SettingsService } from "../catalogue/settings.js";
 import type { ThumbnailService } from "../catalogue/thumbnails.js";
 import { guardHtml } from "../csp.js";
+import type { FindCoordinateSystems } from "../data/crs.js";
 import type { DataService } from "../data/service.js";
 import type { TotalsService } from "../data/totals.js";
 import type { FeatureEditService } from "../data/write.js";
@@ -70,6 +71,7 @@ import { attachmentRoutes } from "./attachments.js";
 import { auditRoutes } from "./audit.js";
 import { backgroundRoutes } from "./background.js";
 import { basemapRoutes } from "./basemaps.js";
+import { coordinateSystemRoutes } from "./coordinate-systems.js";
 import { eventRoutes } from "./events.js";
 import { exportRoutes } from "./exports.js";
 import { itemRoutes } from "./items.js";
@@ -108,6 +110,8 @@ export interface ApiDeps {
   /** Unlocking registered tables for editing (D-192). */
   tableEditing?: TableEditingService | undefined;
   uploads: UploadService;
+  /** To choose the system of a file (D-281); without it, its route answers 503. */
+  coordinateSystems?: FindCoordinateSystems | undefined;
   jobs: JobService;
   /** Job changes for `GET /api/events` (D-145); without it the stream sends only pings. */
   events?: JobEventSource | undefined;
@@ -372,6 +376,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.route("/", basemapRoutes(deps.basemaps));
   api.route("/", assetRoutes(deps.spriteSets, deps.fonts, deps.people));
   api.route("/", uploadRoutes(deps.uploads, deps.people));
+  api.route("/", coordinateSystemRoutes(deps.coordinateSystems));
   api.route("/", jobRoutes(deps.jobs, deps.people));
   api.route("/", auditRoutes(deps.audit));
   api.route(

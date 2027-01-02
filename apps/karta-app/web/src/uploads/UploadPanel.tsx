@@ -1,7 +1,7 @@
 /**
  * Add layer › Upload a file: pick or drop a file, send it to storage, then follow its job.
  * A .zip may hold vector data or a raster: the panel asks, and says so on completion (M12).
- * A .csv takes the coordinate system of its x/y columns (D-119). The file and its
+ * A vector file is read in its own coordinate system, or in one chosen here (D-281). The file and its
  * layers belong to a team (D-169): a publisher picks one of theirs, an admin any or none.
  */
 import { type DragEvent, useEffect, useId, useRef, useState } from "react";
@@ -15,7 +15,7 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { Card, cx } from "../layers/shared.tsx";
 import { Alert, Button, Fieldset, ProgressBar, Radio, RadioGroup, Spinner } from "../ui/index.tsx";
-import { CsvOptions, parseSrid, SRID_INVALID } from "./CsvOptions.tsx";
+import { SystemOptions, useSystemChoice } from "./CoordinateSystem.tsx";
 import { roomProblem, StorageLine, useStorage } from "./storage.tsx";
 import { TeamField, type TeamOptions, useTeamChoice, WithTeams } from "./TeamField.tsx";
 import {
@@ -24,8 +24,8 @@ import {
   extensionOf,
   formatBytes,
   isAbortError,
-  isCsv,
   StorageError,
+  takesSystem,
   type UploadProgress,
   uploadFile,
 } from "./uploadFile.ts";
@@ -74,8 +74,7 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
   const controller = useRef<AbortController | null>(null);
   const [state, setState] = useState<State>({ phase: "idle" });
   const [dragging, setDragging] = useState(false);
-  const [srid, setSrid] = useState("");
-  const [sridError, setSridError] = useState<string | null>(null);
+  const system = useSystemChoice();
   const teamChoice = useTeamChoice(options);
   const { storage, admin, reload: reloadStorage, fresh: freshStorage } = useStorage();
 
@@ -95,8 +94,7 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
     // Asked again first: a page left open must not judge by an old number.
     const tooMuch = roomProblem(file, await freshStorage(), { admin });
     const problem = checkFile(file, settings) ?? tooMuch;
-    setSrid("");
-    setSridError(null);
+    system.reset();
     setState(
       problem
         ? {
@@ -110,12 +108,9 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
   }
 
   async function start(file: File, kind: "vector" | "raster") {
-    const sourceSrid = isCsv(file.name) ? parseSrid(srid) : undefined;
-    if (sourceSrid === null) {
-      setSridError(SRID_INVALID);
-      return;
-    }
-    setSridError(null);
+    const asked = asksSystem(file, kind);
+    if (asked && !system.check()) return;
+    const sourceSrid = asked ? system.srid : undefined;
     if (!teamChoice.check()) return;
     const { team } = teamChoice;
     const abort = new AbortController();
@@ -159,9 +154,8 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
         return;
       }
       // An SRID PostGIS does not know: keep the file and say so beside the field.
-      if (error instanceof ApiError && error.code === "srid_not_found") {
+      if (system.refuse(error)) {
         setState({ phase: "ready", file, kind });
-        setSridError(error.message);
         return;
       }
       // The team went, or the user left it, meanwhile: keep the file and ask again.
@@ -203,6 +197,8 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
   const rasters = settings.rasterExtensions.length > 0;
   // A .zip is vector unless the user says it holds a raster.
   const askKind = (file: File) => rasters && extensionOf(file.name) === ".zip";
+  const asksSystem = (file: File, kind: "vector" | "raster") =>
+    takesSystem(file.name, settings) && !(askKind(file) && kind === "raster");
 
   return (
     <Card
@@ -307,15 +303,8 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
               </RadioGroup>
             </Fieldset>
           )}
-          {state.phase === "ready" && isCsv(state.file.name) && (
-            <CsvOptions
-              value={srid}
-              error={sridError}
-              onChange={(value) => {
-                setSrid(value);
-                setSridError(null);
-              }}
-            />
+          {state.phase === "ready" && asksSystem(state.file, state.kind) && (
+            <SystemOptions filename={state.file.name} {...system.field} />
           )}
           {state.phase === "ready" && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-neutral-200 p-3">

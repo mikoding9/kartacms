@@ -2146,6 +2146,139 @@
         ]
       }
     },
+    "/coordinate-systems": {
+      "get": {
+        "operationId": "searchCoordinateSystems",
+        "tags": [
+          "Uploads"
+        ],
+        "summary": "Search coordinate systems",
+        "description": "The coordinate systems that PostGIS knows, to choose the one of a file (D-281). A system whose number is asked for comes first, then those of EPSG, those not deprecated, and short names.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
+        "x-stability-level": "internal",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Words that must all be in the system's name or code, ignoring case, such as `utm 48s`, `epsg:32748` or `32748`. Without it: WGS 84 and Web Mercator.",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Systems to answer, 1 to 50; 20 by default.",
+            "schema": {
+              "default": 20,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The systems that match best.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "systems": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "srid": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "The number for `sourceSrid`."
+                          },
+                          "code": {
+                            "type": "string",
+                            "description": "Such as `EPSG:32748`."
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "srid",
+                          "code",
+                          "name"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "systems"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`key_not_allowed`: Sent with an API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal_error`: Something went wrong on the server; its log says what.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`coordinate_systems_unavailable`: This replica can't look up coordinate systems.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/events": {
       "get": {
         "operationId": "streamEvents",
@@ -3569,7 +3702,7 @@
                             ]
                           },
                           "result": {
-                            "description": "Internal: what the job noted, by type; null until it ends. It may change without notice. Use `layerIds` for the layers."
+                            "description": "Internal: what the job noted, by type; null until it ends. It may change without notice. Use `layerIds` for the layers. After a failed `vector_ingest`, `problem: \"coordinate_system\"` says that the file names no coordinate system, or one that can't be right: retry the job with `sourceSrid` (D-281)."
                           },
                           "error": {
                             "type": [
@@ -3925,7 +4058,7 @@
           "Jobs"
         ],
         "summary": "Retry a job",
-        "description": "Puts a failed or cancelled job back to `queued` and starts a new run. Retrying a `vector_ingest` loads its upload again from the start. A publisher retries only what they could start now, and their retry of a replace never removes a row rule (D-169).\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "description": "Puts a failed or cancelled job back to `queued` and starts a new run. Retrying a `vector_ingest` loads its upload again from the start. A publisher retries only what they could start now, and their retry of a replace never removes a row rule (D-169). With `sourceSrid`, the file's coordinates are read in that coordinate system (D-281); without it, one chosen earlier stays.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -3938,6 +4071,32 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sourceSrid": {
+                    "description": "For a `vector_ingest` of any file but KML and KMZ: the SRID of the coordinate system to read its coordinates in, one PostGIS knows (D-281). It converts nothing.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 999999
+                  }
+                },
+                "additionalProperties": false
+              },
+              "examples": {
+                "Load the file in the system it is in": {
+                  "value": {
+                    "sourceSrid": 32748
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "The job, queued again.",
@@ -3961,6 +4120,16 @@
                     "job",
                     "layers"
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `sourceSrid` is given for a job that isn't a `vector_ingest`, or whose file is a KML or a KMZ.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -3997,6 +4166,26 @@
           },
           "409": {
             "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled cleanup (the next one runs on schedule), an export (start a new one), an attachment (add the file again) or an import of photos (send the zip again); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).\n\n`attachments_lost`: The job replaces a layer's data, and the features have photos or PDFs (D-186), also when the replace was agreed to with `dropAttachments`: others may have been added since. `count` says how many. Start a new replace instead.\n\n`import_active`: The job replaces a layer's data while photos from a zip are being added (D-190).\n\n`layer_busy`: The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).\n\n`too_many_loads`: The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`body_too_large`: The body is too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`srid_not_found`: PostGIS does not know the `sourceSrid` coordinate system.",
             "content": {
               "application/json": {
                 "schema": {
@@ -40002,7 +40191,7 @@
           "Uploads"
         ],
         "summary": "Complete an upload",
-        "description": "Checks the file in storage, marks the upload `uploaded` and queues its job: `vector_ingest`, or `raster_build` for a raster (by extension, or a zip with `kind: raster`, D-106). The worker makes the layers. The body may be empty for a single PUT; a multipart upload lists every part's ETag.\n\nWith `replaceLayerId`, the job replaces that layer's data instead (re-ingest, D-116). The job has the layer's id; the layer keeps serving its current data until the job succeeds. A replace is checked before the file in storage is touched, and again when the job is recorded. A published vector layer is rebuilt afterwards (D-118).\n\nOnly who started the upload completes it, or an admin. A publisher must still be in its team, and to replace must manage the layer (D-169). Their replace never removes a row rule: a file without the column of one fails the job.\n\nA CSV's coordinates are longitude and latitude unless `sourceSrid` names their coordinate system (D-119). It is checked before the file in storage is touched.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
+        "description": "Checks the file in storage, marks the upload `uploaded` and queues its job: `vector_ingest`, or `raster_build` for a raster (by extension, or a zip with `kind: raster`, D-106). The worker makes the layers. The body may be empty for a single PUT; a multipart upload lists every part's ETag.\n\nWith `replaceLayerId`, the job replaces that layer's data instead (re-ingest, D-116). The job has the layer's id; the layer keeps serving its current data until the job succeeds. A replace is checked before the file in storage is touched, and again when the job is recorded. A published vector layer is rebuilt afterwards (D-118).\n\nOnly who started the upload completes it, or an admin. A publisher must still be in its team, and to replace must manage the layer (D-169). Their replace never removes a row rule: a file without the column of one fails the job.\n\nThe coordinates are read in the system that the file names, and those of a CSV as longitude and latitude, unless `sourceSrid` names another (D-119, D-281). It is checked before the file in storage is touched. When the system is missing or can't be right, the job fails with `problem: \"coordinate_system\"` in its `result`: retry it with `sourceSrid`, without sending the file again.\n\n**Stable:** part of the API promise.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
         "x-stability-level": "stable",
         "parameters": [
           {
@@ -40073,7 +40262,7 @@
                     "type": "boolean"
                   },
                   "sourceSrid": {
-                    "description": "CSV only: the SRID of the file's coordinates, one PostGIS knows (D-119). Without it, the coordinates are longitude and latitude (EPSG:4326), and values outside ±180/±90 fail the job. Also with `replaceLayerId`.",
+                    "description": "Vector only, and not KML or KMZ: the SRID of the coordinate system to read the file's coordinates in, one PostGIS knows (D-119, D-281). It converts nothing, and goes before what the file says. Without it, the file's own system counts; a CSV's coordinates are longitude and latitude (EPSG:4326). Also with `replaceLayerId`.",
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 999999
@@ -40135,7 +40324,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `sourceTable`, `allowDroppedColumns: true` or `dropAttachments: true` is given without `replaceLayerId`, or for a raster; or `sourceSrid` is given for a file that is not a CSV.\n\n`invalid_kind`: `kind` does not fit the file's extension.\n\n`kind_mismatch`: The file's kind (vector or raster) differs from the `replaceLayerId` layer's.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `sourceTable`, `allowDroppedColumns: true` or `dropAttachments: true` is given without `replaceLayerId`, or for a raster; or `sourceSrid` is given for a raster, a KML or a KMZ.\n\n`invalid_kind`: `kind` does not fit the file's extension.\n\n`kind_mismatch`: The file's kind (vector or raster) differs from the `replaceLayerId` layer's.",
             "content": {
               "application/json": {
                 "schema": {
@@ -43797,7 +43986,7 @@
             ]
           },
           "result": {
-            "description": "Internal: what the job noted, by type; null until it ends. It may change without notice. Use `layerIds` for the layers."
+            "description": "Internal: what the job noted, by type; null until it ends. It may change without notice. Use `layerIds` for the layers. After a failed `vector_ingest`, `problem: \"coordinate_system\"` says that the file names no coordinate system, or one that can't be right: retry the job with `sourceSrid` (D-281)."
           },
           "error": {
             "type": [

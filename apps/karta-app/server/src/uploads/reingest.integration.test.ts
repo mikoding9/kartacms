@@ -488,12 +488,17 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
       });
       return { status: answer.status, ...(await json(answer)) };
     };
-    expect(await refused("a.gpkg", { sourceSrid: 3857 })).toEqual({
+    for (const name of ["a.kml", "a.KMZ", "a.tif"]) {
+      expect(await refused(name, { sourceSrid: 4326 }), name).toEqual({
+        status: 400,
+        error: "invalid_body",
+        message:
+          "A coordinate system can be chosen only for a file with vector data, and not for KML or KMZ.",
+      });
+    }
+    expect(await refused("a.zip", { kind: "raster", sourceSrid: 4326 })).toMatchObject({
       status: 400,
-      error: "invalid_body",
-      message: "A coordinate system can be chosen only for a CSV file.",
     });
-    expect(await refused("a.kml", { sourceSrid: 4326 })).toMatchObject({ status: 400 });
     expect(await refused("a.csv", { sourceSrid: 999_999 })).toEqual({
       status: 422,
       error: "srid_not_found",
@@ -505,6 +510,78 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
     );
     expect(storage.completed).toHaveLength(completedBefore);
     expect(queue.added).toHaveLength(enqueuedBefore);
+  });
+
+  it("takes a coordinate system for every vector file but KML (D-281)", async () => {
+    for (const name of ["a.gpkg", "a.geojson", "a.json", "a.fgb", "a.zip"]) {
+      const id = await upload(name);
+      const done = await api("POST", `/uploads/${id}/complete`, { sourceSrid: 32748 });
+      expect(done.status, name).toBe(200);
+      expect((await payloadOf((await json(done)).job.id)).source_srid, name).toBe(32748);
+    }
+  });
+
+  it("retries a load in a chosen coordinate system, which then stays (D-281)", async () => {
+    const id = await upload("roads.zip");
+    const { job } = await json(await api("POST", `/uploads/${id}/complete`, {}));
+    const fail = () =>
+      sql(
+        `update karta.jobs set status = 'failed', error = 'Which one?',
+           result = '{"problem": "coordinate_system"}' where id = $1`,
+        [job.id],
+      );
+    const retry = (body?: unknown) => api("POST", `/jobs/${job.id}/retry`, body);
+    await fail();
+    expect((await json(await api("GET", `/jobs/${job.id}`))).job.result).toEqual({
+      problem: "coordinate_system",
+    });
+
+    // Refused: nothing changes.
+    const queued = queue.added.length;
+    expect(await error(await retry({ sourceSrid: 999_999 }))).toBe("422 srid_not_found");
+    for (const body of [{ sourceSrid: 0 }, { sourceSrid: null }, { srid: 32748 }, [], "x"]) {
+      expect(await error(await retry(body)), JSON.stringify(body)).toBe("400 invalid_body");
+    }
+    expect(queue.added).toHaveLength(queued);
+    expect(await payloadOf(job.id)).toEqual({ job_id: job.id, upload_id: id });
+
+    const chosen = { job_id: job.id, upload_id: id, source_srid: 32748 };
+    const done = await retry({ sourceSrid: 32748 });
+    expect(done.status).toBe(200);
+    const body = await json(done);
+    expectDocumented("retryJob", 200, body);
+    expect(body.job).toMatchObject({ status: "queued", error: null, result: null });
+    expect(await payloadOf(job.id)).toEqual(chosen);
+    expect(queue.added.at(-1)).toMatchObject({ task: "vector_ingest", input: chosen });
+
+    for (const again of [undefined, {}]) {
+      await fail();
+      expect((await retry(again)).status).toBe(200);
+      expect(await payloadOf(job.id)).toEqual(chosen);
+    }
+    await fail();
+    expect((await retry({ sourceSrid: 3857 })).status).toBe(200);
+    expect(await payloadOf(job.id)).toEqual({ ...chosen, source_srid: 3857 });
+  });
+
+  it("refuses a coordinate system when it retries another kind of job or file (D-281)", async () => {
+    const failed = async (type: "vector_ingest" | "raster_build", filename: string) =>
+      succeeded(
+        type,
+        { upload_id: await doneUpload(filename) },
+        null,
+        "2027-01-01",
+        null,
+        "failed",
+      );
+    for (const job of [
+      await failed("raster_build", "a.tif"),
+      await failed("vector_ingest", "a.kml"),
+    ]) {
+      const path = `/jobs/${job}/retry`;
+      expect(await error(await api("POST", path, { sourceSrid: 32748 }))).toBe("400 invalid_body");
+      expect((await api("POST", path, {})).status).toBe(200);
+    }
   });
 
   describe("GET /api/layers/:id/files", () => {

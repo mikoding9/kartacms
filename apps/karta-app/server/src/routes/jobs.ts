@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { APP_NAME } from "../brand.js";
-import { apiErrorResponse } from "../errors.js";
+import { apiErrorResponse, errorJson } from "../errors.js";
 import {
   JOB_SORTS,
   JOB_STATUSES,
@@ -23,6 +23,16 @@ export const tooManyLoads: ErrorDoc = {
   code: "too_many_loads",
   when: "The person has as many files waiting or being loaded as `KARTA_USER_UNFINISHED_LOADS` allows, 100 by default (D-223). Try again when some are finished.",
 };
+
+/** An SRID as people choose it; whether PostGIS knows it is the service's to say. */
+export const SourceSrid = z.number().int().min(1).max(999_999);
+
+const RetryBody = z.strictObject({
+  sourceSrid: SourceSrid.optional().meta({
+    description:
+      "For a `vector_ingest` of any file but KML and KMZ: the SRID of the coordinate system to read its coordinates in, one PostGIS knows (D-281). It converts nothing.",
+  }),
+});
 
 const ListQuery = z.strictObject({
   status: anyOf(JOB_STATUSES, "jobs with this status").optional(),
@@ -86,9 +96,21 @@ export function jobRoutes(jobs: JobService, people: NamePeople = nameOwn): Hono<
     c.json(await present(await jobs.get(c.req.param("id"), c.var.user), c.var.user)),
   );
 
-  routes.post("/jobs/:id/retry", async (c) =>
-    c.json(await present(await jobs.retry(c.req.param("id"), c.var.user), c.var.user)),
-  );
+  routes.post("/jobs/:id/retry", async (c) => {
+    const raw = await c.req.text();
+    let json: unknown;
+    try {
+      json = raw.trim() === "" ? {} : JSON.parse(raw);
+    } catch {
+      json = undefined;
+    }
+    const body = RetryBody.safeParse(json);
+    if (!body.success) {
+      return c.json(errorJson("invalid_body", z.prettifyError(body.error)), 400);
+    }
+    const job = await jobs.retry(c.req.param("id"), c.var.user, body.data);
+    return c.json(await present(job, c.var.user));
+  });
 
   routes.post("/jobs/:id/cancel", async (c) =>
     c.json(await present(await jobs.cancel(c.req.param("id"), c.var.user), c.var.user)),
@@ -122,7 +144,7 @@ export const JobSchema = named(
     uploadId: Uuid.nullable(),
     result: z.unknown().meta({
       description:
-        "Internal: what the job noted, by type; null until it ends. It may change without notice. Use `layerIds` for the layers.",
+        'Internal: what the job noted, by type; null until it ends. It may change without notice. Use `layerIds` for the layers. After a failed `vector_ingest`, `problem: "coordinate_system"` says that the file names no coordinate system, or one that can\'t be right: retry the job with `sourceSrid` (D-281).',
     }),
     error: z.string().nullable(),
     attempts: z.number().int(),
@@ -190,10 +212,13 @@ export const jobDocs: RouteDoc[] = [
     tag: "Jobs",
     summary: "Retry a job",
     description:
-      "Puts a failed or cancelled job back to `queued` and starts a new run. Retrying a `vector_ingest` loads its upload again from the start. A publisher retries only what they could start now, and their retry of a replace never removes a row rule (D-169).",
+      "Puts a failed or cancelled job back to `queued` and starts a new run. Retrying a `vector_ingest` loads its upload again from the start. A publisher retries only what they could start now, and their retry of a replace never removes a row rule (D-169). With `sourceSrid`, the file's coordinates are read in that coordinate system (D-281); without it, one chosen earlier stays.",
     auth: "publisher",
     stability: "stable",
     params: { id: "The job's id." },
+    bodyOptional: true,
+    body: RetryBody,
+    bodyExamples: { "Load the file in the system it is in": { sourceSrid: 32748 } },
     responses: { 200: { description: "The job, queued again.", schema: JobBody } },
     errors: [
       jobNotFound,
@@ -234,6 +259,16 @@ export const jobDocs: RouteDoc[] = [
         when: "The job changes the layer's fields and a replace, build, export or other field change is queued or running; or it loads or builds the layer and a field change is (D-178).",
       },
       tooManyLoads,
+      {
+        status: 400,
+        code: "invalid_body",
+        when: "`sourceSrid` is given for a job that isn't a `vector_ingest`, or whose file is a KML or a KMZ.",
+      },
+      {
+        status: 422,
+        code: "srid_not_found",
+        when: "PostGIS does not know the `sourceSrid` coordinate system.",
+      },
     ],
   },
   {

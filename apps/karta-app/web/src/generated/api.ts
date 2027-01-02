@@ -670,7 +670,7 @@ export interface Job {
   layerIds: string[];
   uploadId: string | null;
   /**
-   * Internal: what the job noted, by type; null until it ends. It may change without notice. Use `layerIds` for the layers.
+   * Internal: what the job noted, by type; null until it ends. It may change without notice. Use `layerIds` for the layers. After a failed `vector_ingest`, `problem: "coordinate_system"` says that the file names no coordinate system, or one that can't be right: retry the job with `sourceSrid` (D-281).
    */
   result: unknown;
   error: string | null;

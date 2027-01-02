@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Job, Layer, LayerFile, Upload, UploadSettings } from "../api/types.ts";
 import { createFakeXhr } from "../test/fakeXhr.ts";
+import { chooseSystem, systemsList } from "../test/systems.ts";
 import {
   ADMIN,
   makeLayer,
@@ -95,6 +96,7 @@ function setup(routes: StubRoutes = {}, target: Layer = layer) {
   const stub = stubFetch({
     [`GET /api/layers/${target.id}/files`]: { body: { files: FILES } },
     "GET /api/uploads/settings": { body: SETTINGS },
+    "GET /api/coordinate-systems": systemsList,
     "POST /api/uploads": {
       status: 201,
       body: { upload: UPLOAD, method: "single", url: "https://s3.test/object", headers: {} },
@@ -131,6 +133,8 @@ function setup(routes: StubRoutes = {}, target: Layer = layer) {
 }
 
 const events = userEvent.setup({ applyAccept: false });
+const changeIn = (dialog: HTMLElement) =>
+  within(dialog).getByRole("button", { name: "Change the coordinate system" });
 const file = (size: number, name = "roads.gpkg") => new File(["x".repeat(size)], name);
 
 async function openDialog() {
@@ -408,12 +412,12 @@ describe("Replace data dialog", () => {
       "GET /api/jobs/job1": { body: { job: succeeded(result) } },
     });
     const dialog = await openDialog();
-    expect(within(dialog).queryByLabelText("Coordinate system")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/^Coordinate system/)).not.toBeInTheDocument();
     await events.upload(await within(dialog).findByLabelText("New file"), file(10, "roads.csv"));
     expect(
       within(dialog).getByText("A CSV needs a lat and lon column (or x and y), or a WKT column."),
     ).toBeInTheDocument();
-    await events.type(within(dialog).getByLabelText("Coordinate system"), "32748");
+    await chooseSystem(events, () => changeIn(dialog), "32748");
     await events.click(within(dialog).getByRole("button", { name: "Upload and replace" }));
 
     expect(await within(dialog).findByText("The data was replaced")).toBeInTheDocument();
@@ -453,11 +457,46 @@ describe("Replace data dialog", () => {
     });
     const dialog = await openDialog();
     await events.upload(await within(dialog).findByLabelText("New file"), file(10, "roads.csv"));
-    await events.type(within(dialog).getByLabelText("Coordinate system"), "99999");
+    await chooseSystem(events, () => changeIn(dialog), "32748");
     await events.click(within(dialog).getByRole("button", { name: "Upload and replace" }));
     expect(await within(dialog).findByText(message)).toBeInTheDocument();
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
-    expect(within(dialog).getByLabelText("Coordinate system")).toHaveValue("99999");
+    expect(within(dialog).getByLabelText("Coordinate system")).toHaveValue("WGS 84 / UTM zone 48S");
+  });
+
+  it("loads the file again with a system when that was the problem (D-281)", async () => {
+    const error = "This file doesn't say which coordinate system it uses.";
+    let job: Job = {
+      ...JOB,
+      status: "failed",
+      error,
+      result: { problem: "coordinate_system" },
+      finishedAt: "2026-12-21T10:01:00Z",
+    };
+    const { calls } = setup({
+      "GET /api/jobs/job1": () => ({ body: { job } }),
+      "POST /api/jobs/job1/retry": () => {
+        const queued = { ...JOB };
+        job = { ...succeeded({ tables: ["roads_2"] }), finishedAt: "2026-12-21T10:09:00Z" };
+        return { body: { job: queued, layers: [] } };
+      },
+    });
+    const dialog = await openDialog();
+    await pickAndReplace(dialog);
+    expect(await within(dialog).findByText(error)).toBeInTheDocument();
+    await vi.waitFor(() => expect(calls.filter((c) => c.path === FILES_PATH)).toHaveLength(2));
+    const load = within(dialog).getByRole("button", { name: "Load with this system" });
+    expect(load).toBeDisabled();
+    await chooseSystem(events, null, "32748");
+    await events.click(load);
+    expect(
+      await within(dialog).findByText("The data was replaced", {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/api/jobs/job1/retry")?.body).toEqual({
+      sourceSrid: 32748,
+    });
+    // The same job ended again, with new data: what is on screen is fetched again.
+    await vi.waitFor(() => expect(calls.filter((c) => c.path === FILES_PATH)).toHaveLength(3));
   });
 
   it("shows the job's progress while it runs", async () => {

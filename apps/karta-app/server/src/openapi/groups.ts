@@ -15,6 +15,7 @@ import { auditDocs } from "../routes/audit.js";
 import { backgroundDocs } from "../routes/background.js";
 import { basemapDocs } from "../routes/basemaps.js";
 import { catalogueDocs } from "../routes/catalogue.js";
+import { coordinateSystemDocs } from "../routes/coordinate-systems.js";
 import { eventDocs } from "../routes/events.js";
 import { exportDocs } from "../routes/exports.js";
 import { itemDocs } from "../routes/items.js";
@@ -250,6 +251,7 @@ export const API_GROUP: DocGroup = {
       ...basemapDocs,
       ...assetDocs,
       ...uploadDocs,
+      ...coordinateSystemDocs,
       ...jobDocs,
       ...eventDocs,
       ...exportDocs,

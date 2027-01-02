@@ -87,7 +87,7 @@ WHERE id = %s AND status = 'running' AND attempts = %s
 """
 FAIL_SQL = """
 UPDATE karta.jobs
-SET status = 'failed', error = %s, finished_at = now(), updated_at = now()
+SET status = 'failed', error = %s, result = %s::jsonb, finished_at = now(), updated_at = now()
 WHERE id = %s AND status = 'running' AND attempts = %s
 """
 
@@ -308,14 +308,24 @@ class JobRecord:
             self.cancelled = True
             raise JobNotRunning(self.job_id)
 
-    def fail(self, message: str, conn: _Connection | None = None) -> bool:
+    def fail(
+        self,
+        message: str,
+        conn: _Connection | None = None,
+        *,
+        result: dict[str, Any] | None = None,
+    ) -> bool:
         """Mark the job ``failed`` with a short, safe message. False if it was not running.
 
-        On ``conn`` it is part of the caller's transaction.
+        On ``conn`` it is part of the caller's transaction. ``result`` says what a person
+        can do about it, where the panel offers that (D-281).
         """
         text = safe_error(message)
         with self._connect() if conn is None else nullcontext(conn) as c:
-            rowcount = c.execute(FAIL_SQL, (text, self.job_id, self.attempt)).rowcount
+            rowcount = c.execute(
+                FAIL_SQL,
+                (text, None if result is None else json.dumps(result), self.job_id, self.attempt),
+            ).rowcount
         if rowcount == 0:
             self.cancelled = True
             log.info("job %s was not running; failure not recorded: %s", self.job_id, text)

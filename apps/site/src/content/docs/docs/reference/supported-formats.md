@@ -12,7 +12,7 @@ What Karta reads and writes.
 | GeoPackage | `.gpkg` | Each table becomes a layer |
 | GeoJSON | `.geojson`, `.json` | Always WGS84 |
 | FlatGeobuf | `.fgb` | |
-| Shapefile | `.zip` | Zip all its parts, with the `.prj` |
+| Shapefile | `.zip` | Zip all its parts, with the `.prj` if you have it |
 | CSV | `.csv` | Needs [position columns](/docs/guides/upload-a-file/#csv-files). UTF-8, or else read as Windows-1252 |
 | KML | `.kml`, `.kmz` | Each folder becomes a layer. Name and description only |
 
@@ -55,4 +55,4 @@ SVG icons, and fonts as TTF or OTF.
 
 ## Coordinate systems
 
-Karta reads data in any system that PostGIS knows. Tiles are always in Web Mercator. The OGC API and exports offer WGS84, Web Mercator and the layer's own system, and exports take any other EPSG code too.
+Karta reads data in any system that PostGIS knows. If a file doesn't name its system, you [choose it](/docs/guides/upload-a-file/#coordinate-systems). Tiles are always in Web Mercator. The OGC API and exports offer WGS84, Web Mercator and the layer's own system, and exports take any other EPSG code too.

@@ -245,6 +245,7 @@ const EXPECTED: Record<string, string> = {
   loadSample: "ability_required ability_required 2xx not_in_team 2xx 2xx",
   getSampleRemoval: "ability_required ability_required 2xx 2xx 2xx 2xx",
   removeSample: "ability_required ability_required 2xx 2xx 2xx 2xx",
+  searchCoordinateSystems: "2xx 2xx 2xx 2xx 2xx 2xx",
   listJobs: "ability_required ability_required 2xx 2xx 2xx 2xx",
   getJob: "ability_required ability_required 2xx job_not_found job_not_found 2xx",
   cancelJob: "ability_required ability_required 2xx job_not_found job_not_found 2xx",

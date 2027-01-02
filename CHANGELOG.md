@@ -8,7 +8,17 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [0.19.2] - 2027-01-02
 
-A fix for loading files. Upgrading from 0.19.0 or 0.19.1 is `KARTA_VERSION=0.19.2`, `docker compose pull` and `docker compose up -d`: no migration, no new setting. From an older version, follow the notes of 0.19.0 below.
+Loading files: you can say which coordinate system a file uses, and one more kind of GeoJSON loads. Upgrading from 0.19.0 or 0.19.1 is `KARTA_VERSION=0.19.2`, `docker compose pull` and `docker compose up -d`: no migration, no new setting. From an older version, follow the notes of 0.19.0 below.
+
+### Added
+
+- **Choose the coordinate system of any vector file,** by name or EPSG number, when you upload it or replace a layer's data. Until now only a CSV had this choice. It says how to read the coordinates and converts nothing. Leave it alone when the file names its system (D-281).
+- **A file that doesn't say which system it uses can be loaded after all.** That was the end for a Shapefile without `.prj`, for some GeoPackages, and for a file with a system that PostGIS doesn't know. Now the failed job asks for the system and loads the same file again, without a second upload.
+- **API:** `POST /api/uploads/{id}/complete` takes `sourceSrid` for every vector file but KML, and `POST /api/jobs/{id}/retry` takes it too. A job that failed for want of the system has `result.problem` `coordinate_system`.
+
+### Changed
+
+- **GeoJSON whose coordinates can't be longitude and latitude fails, and asks for the system.** Until now it loaded, far away from where it belongs.
 
 ### Fixed
 

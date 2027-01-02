@@ -11,7 +11,7 @@ from zips import Member, make_zip
 from karta_worker import untrusted_zip
 from karta_worker.styles import FAMILIES, load_starting_styles
 from karta_worker.tasks import vector_ingest as vi
-from karta_worker.tasks.vector_ingest import IngestError, LayerPlan
+from karta_worker.tasks.vector_ingest import ChosenSystem, IngestError, LayerPlan, SystemUnknown
 
 JOB = str(uuid.UUID(int=42))
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
@@ -164,12 +164,83 @@ def test_plan_layers_checks_the_real_driver() -> None:
 
 
 def test_plan_layers_needs_a_crs() -> None:
-    with pytest.raises(IngestError, match="no coordinate reference system"):
-        vi.plan_layers(info("FlatGeobuf", layer("x", crs=None)), source="s", driver="FlatGeobuf")
-    with pytest.raises(IngestError, match=r"\.prj"):
-        vi.plan_layers(
-            info("ESRI Shapefile", layer("roads", crs=None)), source="s", driver="ESRI Shapefile"
+    def message(driver: str, *layers: dict, **kw: bool) -> str:
+        with pytest.raises(SystemUnknown) as e:
+            vi.plan_layers(info(driver, *layers), source="s", driver=driver, **kw)
+        assert e.value.result == {"problem": "coordinate_system"}
+        return str(e.value)
+
+    one = message("FlatGeobuf", layer("x", crs=None))
+    assert one == (
+        "This file doesn't say which coordinate system it uses. Choose it, and the file is "
+        "loaded again."
+    )
+    # A table without geometry is no layer. Of several layers, the one is named.
+    assert message("GPKG", layer("x", crs=None), layer("notes", None)) == one
+    named = one.replace("This file", 'Layer "roads"')
+    assert message("GPKG", layer("x"), layer("roads", crs=None)) == named
+    assert message("ESRI Shapefile", layer("roads", crs=None), several=True) == named
+
+
+def test_plan_layers_a_chosen_system_goes_first() -> None:
+    utm = ChosenSystem("EPSG:32748", geographic=False)
+    for driver in ("GPKG", "ESRI Shapefile", "FlatGeobuf", "GeoJSON"):
+        plans = vi.plan_layers(
+            info(driver, layer("a"), layer("b", crs=None)), source="s", driver=driver, chosen=utm
         )
+        assert [p.assign_srs for p in plans] == ["EPSG:32748", "EPSG:32748"]
+
+
+METRES = [500000.0, 9200000.0, 510000.0, 9210000.0]
+GEOGRAPHIC = {"wkt": "GEOGCRS[]", "projjson": {"type": "GeographicCRS"}}
+PROJECTED = {"wkt": "PROJCRS[]", "projjson": {"type": "ProjectedCRS"}}
+
+
+def at(extent: list[float], crs: dict | None) -> dict:
+    found = layer("x", crs=crs)
+    found["geometryFields"][0]["extent"] = extent
+    return found
+
+
+def test_plan_layers_coordinates_that_are_no_degrees() -> None:
+    def plan_of(driver: str, one: dict, chosen: ChosenSystem | None = None) -> LayerPlan:
+        (found,) = vi.plan_layers(info(driver, one), source="s", driver=driver, chosen=chosen)
+        return found
+
+    degrees = ChosenSystem("EPSG:4258", geographic=True)
+    for driver, crs, chosen in (
+        ("GeoJSON", GEOGRAPHIC, None),
+        ("GeoJSON", None, None),
+        ("GeoJSON", PROJECTED, degrees),
+        ("CSV", None, degrees),
+        ("GPKG", PROJECTED, degrees),
+    ):
+        with pytest.raises(SystemUnknown) as e:
+            plan_of(driver, at(METRES, crs), chosen)
+        assert str(e.value) == vi.NOT_DEGREES
+    # The old "crs" member of a GeoJSON file names a system in metres: that goes on.
+    assert plan_of("GeoJSON", at(METRES, PROJECTED)).assign_srs is None
+    # Longitudes from 0 to 360, and cells that reach over the pole.
+    assert plan_of("GeoJSON", at([-0.25, -90.25, 359.75, 90.25], GEOGRAPHIC)).assign_srs is None
+    assert plan_of("CSV", at([0, -60, 359.5, 60], None), degrees).assign_srs == "EPSG:4258"
+
+
+def test_without_undefined() -> None:
+    def crs(name: str) -> dict:
+        return {"wkt": "x", "projjson": {"name": name}}
+
+    report = info(
+        "GPKG",
+        layer("a", crs=crs("Undefined geographic SRS")),
+        layer("b", crs=crs("Undefined Cartesian SRS")),
+        layer("c", crs=crs("WGS 84")),
+        layer("d", None),
+    )
+    found = [
+        bool(one["geometryFields"][0].get("coordinateSystem"))
+        for one in vi.without_undefined(report)["layers"][:3]
+    ]
+    assert found == [False, False, True]
 
 
 def test_plan_layers_geojson_defaults_to_wgs84() -> None:
@@ -509,13 +580,14 @@ def test_plan_layers_csv_defaults_to_wgs84() -> None:
 
 def test_plan_layers_csv_projected_coordinates() -> None:
     projected = csv_layer([11887000.0, -690000.0, 11890000.0, -680000.0])
-    with pytest.raises(IngestError) as e:
+    with pytest.raises(SystemUnknown) as e:
         vi.plan_layers(info("CSV", projected), source="s", driver="CSV")
     assert str(e.value) == (
-        "The coordinates look projected, not longitude and latitude. Upload the file again and "
-        "choose its coordinate system."
+        "The coordinates can't be longitude and latitude. Choose the file's coordinate system, "
+        "and it is loaded again."
     )
-    (p,) = vi.plan_layers(info("CSV", projected), source="s", driver="CSV", csv_srs="EPSG:3857")
+    chosen = ChosenSystem("EPSG:3857", geographic=False)
+    (p,) = vi.plan_layers(info("CSV", projected), source="s", driver="CSV", chosen=chosen)
     assert p.assign_srs == "EPSG:3857"
 
 

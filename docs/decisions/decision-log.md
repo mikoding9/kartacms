@@ -1011,6 +1011,8 @@ Reason: a published layer that silently kept serving last month's file after a r
 
 <a id="d-119"></a>
 **D-119. CSV, KML and KMZ uploads become vector layers. Extends [D-059](#d-059).**
+
+*Refined by [D-281](#d-281): a coordinate system can be chosen for every vector file but KML, not only for a CSV.*
 - **Accepted files and drivers:** `.csv` with GDAL's `CSV` driver; `.kml` with the read-only `KML` driver; `.kmz` with the same `KML` driver through `/vsizip/`, on the zip's `doc.kml`, or else its only `.kml` at the root, under the same unzip limits as a Shapefile zip. `LIBKML` is never allowed: it can follow NetworkLinks over the network. The hardening of D-059 applies unchanged.
 - **CSV coordinates:** from a longitude and latitude column pair (`lon*`, `lng`, `long*`, `x`, `easting` with `lat*`, `y`, `northing`, matched without case), or from a WKT column (`wkt`, `geom*`, `the_geom`). The coordinate columns are not kept as attributes. Column types are detected, and an empty value is null. Comma, semicolon and tab separators are detected; the text must be UTF-8, with or without a byte-order mark.
 - **CSV coordinate system:** WGS84, unless the uploader chooses another one in the upload dialog (`sourceSrid`, an SRID PostGIS knows; it travels in the job payload as `source_srid`, an admin's choice as in D-116). With the default, coordinates outside ±180/±90 fail the job: they look projected, and the message says to choose the coordinate system.
@@ -3269,3 +3271,19 @@ Reason: Hatchet does far more than Karta needs, and a small server paid for it a
 - **Not chosen: making `karta_worker` the owner of the schema.** It would bring the right to change the structure of what both processes rely on, for two functions.
 
 Reason: rule 14 says that Karta needs no superuser and that only migrations change the structure of its own tables. The queue shouldn't be the exception.
+
+<a id="d-281"></a>
+**D-281. A person can choose the coordinate system of any vector file, also after a load failed for want of it. Refines [D-119](#d-119).**
+
+- **The choice says how to read the coordinates.** It converts nothing, and it goes before the system the file names. Without a choice the file's own holds, as before. KML is always WGS84, so it has none.
+- **Karta never guesses.** The same numbers fit many systems, each in another part of the world, and a wrong guess looks right until someone compares it with another map.
+- **A file whose system can't be known fails with a question.** That is a Shapefile without `.prj`, a GeoPackage without a system, and GeoJSON or CSV whose coordinates can't be longitude and latitude. The failed job's `result` is `{"problem": "coordinate_system"}`, and a retry takes the answer as `sourceSrid`. The file is in storage already, so nobody sends it twice.
+- **GeoJSON in metres fails now.** Until 0.19.1 it was read as longitude and latitude and lay far off the map, without a word.
+- **The list comes from `spatial_ref_sys`,** searched by name or number (`GET /api/coordinate-systems`, for the panel). The code has no list of its own.
+
+**Not chosen:**
+
+- **GDAL in the browser, to look at the file before it is sent:** many megabytes for a page that should be light, a second version of GDAL that may judge otherwise, and the server has to check every file anyway.
+- **Asking for the system of every file:** most files name theirs, so most people would answer a question that Karta can answer itself.
+
+Reason: uploading a file is the first thing a new user does. Until now a missing `.prj` meant repairing the file in another program.

@@ -582,21 +582,27 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       expect(api.storage.multipart.size).toBe(0);
     });
 
-    it("keeps the choices of the person who loaded the file", async () => {
+    it.each([
+      ["a.csv", "/a.csv", 3857],
+      ["a.zip", "/a.zip", 3857],
+      // Both are GeoJSON.
+      ["a.geojson", "/a.json", 3857],
+      ["a.zip", "/a.gpkg", undefined],
+    ])("keeps the choices of the person who loaded %s for %s", async (filename, path, srid) => {
       const id = await newLayer();
       const [{ upload_id }] = await sql("select upload_id from karta.layers where id = $1", [id]);
-      await sql("update karta.uploads set filename = 'a.csv' where id = $1", [upload_id]);
+      await sql("update karta.uploads set filename = $2 where id = $1", [upload_id, filename]);
       await sql(
         `insert into karta.jobs (type, status, upload_id, layer_id, payload)
          values ('vector_ingest', 'succeeded', $1, $2, '{"source_srid": 3857}')`,
         [upload_id, id],
       );
-      await newSchedule(id, {}, "/a.csv");
+      await newSchedule(id, {}, path);
       run();
       const [job] = await sql("select payload from karta.jobs where id = $1", [
         (await withJob(id)).job_id,
       ]);
-      expect(job.payload.source_srid).toBe(3857);
+      expect(job.payload.source_srid).toBe(srid);
     });
 
     it("follows its job: failed counts, cancelled doesn't", async () => {

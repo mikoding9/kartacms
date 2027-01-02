@@ -21,6 +21,7 @@ import { loadCatalog } from "../catalog/cache.js";
 import { createCatalogueService } from "../catalogue/service.js";
 import { createSettingsService } from "../catalogue/settings.js";
 import { createThumbnailService, thumbnailDropper } from "../catalogue/thumbnails.js";
+import { findCoordinateSystems } from "../data/crs.js";
 import { createDataService } from "../data/service.js";
 import { createTotalsService } from "../data/totals.js";
 import { createFeatureEditService } from "../data/write.js";
@@ -177,6 +178,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       publicAppUrl: TEST_APP_URL,
       registry,
       uploads,
+      coordinateSystems: (q, limit) => findCoordinateSystems(db, q, limit),
       recipes,
       schedules: createScheduleService(db, {
         recipes,
