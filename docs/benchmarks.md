@@ -45,13 +45,13 @@ Three setups. All had 2 GB of swap, and the memory is that of the whole machine,
 | Published tiles, 95% within | 0.07 s | 0.08 s | 0.08 s | 0.08 s |
 | Load the 100-megapixel photo, with visitors | 91 s | 138 s | 147 s | 148 s |
 | Export to GeoPackage | 3 s | 4 s | 5 s | 8 s |
-| The smoke test (`scripts/prod-smoke.sh`) | 1 min 8 s | 1 min 48 s | 1 min 52 s | 3 min 9 s |
+| The smoke test (`scripts/prod-smoke.sh`) | 1 min 12 s | 1 min 48 s | 1 min 52 s | 3 min 9 s |
 
 - **No job and no tile failed in any of them,** no process was killed, and every check of the smoke test passed.
 - **1 GB with swap is enough for the app and the worker.** It was almost as fast as 2 GB. Without swap, the same jobs failed on the Mac.
 - **The smallest RDS works, but stalls under load.** During its smoke test the database didn't answer for about 30 seconds, and the test took longer. kartaCMS waited and went on by itself. It allows 78 connections, and kartaCMS held 13 when idle.
 - **A database that restarts is not a problem.** We cut every connection in the middle of publishing: the job finished at its first attempt. Changing the size of the RDS restarted PostgreSQL: kartaCMS reconnected by itself.
-- Each column is one run. The test's own client ran on the server too (up to 162 MB at Hetzner). On the 1 GB server, layers from earlier steps were still there. The smoke tests differ a little: 206 checks at Hetzner, 211 on AWS, where a large upload was added.
+- Each column is one run. The test's own client ran on the server too (up to 162 MB at Hetzner), so the tile times have no network in them. On the 1 GB server, layers from earlier steps were still there. The smoke tests differ a little: 206 checks at Hetzner, 211 on AWS, where a large upload was added.
 
 ## What follows from it
 

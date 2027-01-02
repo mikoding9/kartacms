@@ -46,9 +46,9 @@ We tested Karta 0.19.0 on rented servers with 2 GB of swap, a layer of 200,000 p
 | 95% of published tiles within | 0.07 seconds | 0.08 seconds | 0.08 seconds |
 | Most memory used | 1.2 GB | 1.1 GB | 0.7 GB, and 0.4 GB of swap |
 
-The first column is a server at Hetzner. The other two are at AWS, with PostgreSQL on Amazon RDS (2 GB) and the files on S3. Their processors differ, so compare the columns with care. Each is one run, with one large job at a time.
+The first column is a server at Hetzner. The other two are at AWS, with PostgreSQL on Amazon RDS (2 GB) and the files on S3. Their processors differ, so compare the columns with care. The times are measured on the server itself, without the way through the internet. Each is one run, with one large job at a time.
 
-Larger data needs more memory. [The full results and the method](https://github.com/mikoding9/kartacms/blob/release/docs/benchmarks.md) are in the repository.
+Larger data needs more memory. [The full results and the method](https://github.com/mikoding9/kartacms/blob/main/docs/benchmarks.md) are in the repository.
 
 ## Two services
 
