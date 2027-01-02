@@ -15,7 +15,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar, NamedTuple
 
 from karta_worker import gdal
 from karta_worker.jobs import safe_error
@@ -44,14 +44,33 @@ CSV_NO_COORDINATES = (
     'No coordinate columns were found in "{file}". Name them lat and lon (or '
     "latitude/longitude, x/y, easting/northing), or put WKT geometries in a column named wkt."
 )
-CSV_PROJECTED = (
-    "The coordinates look projected, not longitude and latitude. Upload the file again and "
-    "choose its coordinate system."
+NO_SYSTEM = (
+    "{what} doesn't say which coordinate system it uses. Choose it, and the file is loaded again."
+)
+NOT_DEGREES = (
+    "The coordinates can't be longitude and latitude. Choose the file's coordinate system, and "
+    "it is loaded again."
 )
 
 
 class IngestError(Exception):
     """A failure with a message for people (stored in jobs.error and uploads.error)."""
+
+
+class SystemUnknown(IngestError):
+    """The load goes through once a person chooses the coordinate system (D-281)."""
+
+    result: ClassVar[dict[str, Any]] = {"problem": "coordinate_system"}
+    """For jobs.result: the panel offers the choice."""
+
+
+class ChosenSystem(NamedTuple):
+    """The coordinate system a person chose for a file (D-281)."""
+
+    srs: str
+    """``EPSG:3857``, or WKT."""
+    geographic: bool
+    """In longitude and latitude."""
 
 
 def unreadable(driver: str) -> str:
@@ -93,7 +112,7 @@ def flat_geometry_type(geometry_type: str) -> str:
     return re.sub(r"\s*(?:ZM|Z|M|25D)$", "", geometry_type) or geometry_type
 
 
-def looks_projected(extent: Any) -> bool:
+def looks_projected(extent: Any, lon: float = 180, lat: float = 90) -> bool:
     """An extent ``[minx, miny, maxx, maxy]`` outside longitude and latitude ranges."""
     if not isinstance(extent, list) or len(extent) != 4:
         return False
@@ -102,11 +121,36 @@ def looks_projected(extent: Any) -> bool:
     except TypeError, ValueError:
         return False
     return (
-        min(minx, maxx) < -180
-        or max(minx, maxx) > 180
-        or min(miny, maxy) < -90
-        or (max(miny, maxy) > 90)
+        min(minx, maxx) < -lon
+        or max(minx, maxx) > lon
+        or min(miny, maxy) < -lat
+        or max(miny, maxy) > lat
     )
+
+
+def not_degrees(extent: Any) -> bool:
+    """An extent that can't be longitude and latitude, not even counted from 0 to 360 and
+    with cells that reach a little over the edge."""
+    return looks_projected(extent, 360.5, 90.5)
+
+
+def _geographic(crs: Mapping[str, Any]) -> bool:
+    """Whether a system in an ``ogrinfo -json`` report is in longitude and latitude."""
+    return (crs.get("projjson") or {}).get("type") == "GeographicCRS"
+
+
+def without_undefined(info: dict[str, Any]) -> dict[str, Any]:
+    """A report where a layer of undefined system has none. A GeoPackage has two entries for
+    that, and GDAL gives them as systems with these names."""
+    for layer in info.get("layers") or []:
+        for geom in layer.get("geometryFields") or []:
+            crs = geom.get("coordinateSystem") or {}
+            if (crs.get("projjson") or {}).get("name") in (
+                "Undefined geographic SRS",
+                "Undefined Cartesian SRS",
+            ):
+                geom["coordinateSystem"] = None
+    return info
 
 
 def plan_layers(
@@ -115,17 +159,20 @@ def plan_layers(
     source: str,
     driver: str,
     filename: str = "",
-    csv_srs: str | None = None,
+    chosen: ChosenSystem | None = None,
+    several: bool = False,
 ) -> list[LayerPlan]:
     """The layers with geometry in an ``ogrinfo -json`` report, checked (D-059, D-119).
 
-    ``csv_srs`` is the coordinate system the uploader chose for a CSV file
-    (``EPSG:3857``); without it a CSV is longitude and latitude.
+    ``chosen`` goes before what the file says, for every layer (D-281); without it a CSV is
+    longitude and latitude. ``several``: the upload has more layers than this report.
     """
     if info.get("driverShortName") != driver:
         raise IngestError(f"The file is not a {FORMAT_NAMES.get(driver, driver)} file.")
     plans = []
-    for layer in info.get("layers") or []:
+    layers = info.get("layers") or []
+    several = several or sum(bool(layer.get("geometryFields")) for layer in layers) > 1
+    for layer in layers:
         name = str(layer.get("name") or "")
         fields = layer.get("geometryFields") or []
         if not fields:
@@ -133,25 +180,28 @@ def plan_layers(
                 raise IngestError(CSV_NO_COORDINATES.format(file=filename or name))
             continue  # an attribute table without geometry cannot be a layer
         geom = fields[0]
-        crs = geom.get("coordinateSystem")
+        extent = geom.get("extent")
+        crs = geom.get("coordinateSystem") or {}
+        named = bool(crs.get("wkt") or crs.get("projjson"))
         assign = None
-        if not crs or not (crs.get("wkt") or crs.get("projjson")):
-            if driver == "CSV":
-                if csv_srs is None and looks_projected(geom.get("extent")):
-                    raise IngestError(CSV_PROJECTED)
-                assign = csv_srs or "EPSG:4326"
-            elif driver == "GeoJSON":
-                assign = "EPSG:4326"  # GeoJSON is WGS84 by definition (RFC 7946)
-            elif driver == "ESRI Shapefile":
-                raise IngestError(
-                    f'Layer "{name}" has no coordinate reference system: put the '
-                    "Shapefile's .prj file in the zip and upload it again."
-                )
-            else:
-                raise IngestError(
-                    f'Layer "{name}" has no coordinate reference system. Set one in the '
-                    "file and upload it again."
-                )
+        if chosen is not None:
+            if chosen.geographic and not_degrees(extent):
+                raise SystemUnknown(NOT_DEGREES)
+            assign = chosen.srs
+        elif driver == "GeoJSON":
+            # WGS84 by definition (RFC 7946), and GDAL says so of every file that names no
+            # other system. Only the coordinates tell that it isn't.
+            if (not named or _geographic(crs)) and not_degrees(extent):
+                raise SystemUnknown(NOT_DEGREES)
+            if not named:
+                assign = "EPSG:4326"
+        elif driver == "CSV" and not named:
+            if looks_projected(extent):
+                raise SystemUnknown(NOT_DEGREES)
+            assign = "EPSG:4326"
+        elif not named:
+            what = f'Layer "{name}"' if several else "This file"
+            raise SystemUnknown(NO_SYSTEM.format(what=what))
         count = layer.get("featureCount")
         geometry_type = str(geom.get("type") or "Unknown")
         if driver == "KML":

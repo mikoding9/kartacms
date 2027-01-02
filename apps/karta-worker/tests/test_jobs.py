@@ -307,12 +307,21 @@ def test_fail_stores_a_safe_message(db: FakeDb, clock: Clock) -> None:
     job = record(db, clock)
     job.start()
     assert job.fail("boom\n  password=hunter2 at postgresql://u:p@db/x " + "x" * 600)
-    ((message, job_id, _),) = db.statements(jobs.FAIL_SQL)
+    ((message, result, job_id, _),) = db.statements(jobs.FAIL_SQL)
+    assert result is None
     assert job_id == job.job_id
     assert "hunter2" not in message
     assert "u:p@" not in message
     assert "\n" not in message
     assert len(message) <= jobs.MAX_ERROR_LENGTH
+
+
+def test_fail_stores_what_a_person_can_do(db: FakeDb, clock: Clock) -> None:
+    job = record(db, clock)
+    job.start()
+    assert job.fail("boom", result={"problem": "coordinate_system"})
+    ((_, result, _, _),) = db.statements(jobs.FAIL_SQL)
+    assert json.loads(result) == {"problem": "coordinate_system"}
 
 
 def test_fail_on_a_cancelled_job_writes_nothing(db: FakeDb, clock: Clock) -> None:

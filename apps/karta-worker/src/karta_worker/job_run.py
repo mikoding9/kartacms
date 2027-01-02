@@ -139,14 +139,14 @@ class JobRun:
                     log.warning("job %s: PostgreSQL was away (%s); trying again", self.job_id, e)
                     self.discard()
                     raise
-            message = self.fault
+            message, result = self.fault, None
             if isinstance(e, self.error):
-                message = str(e)
+                message, result = str(e), getattr(e, "result", None)
             elif isinstance(e, gdal.ToolTimeout):
                 message = self.too_slow
             else:
                 log.exception("%s %s failed", self.name, self.job_id)
-            if not self._failed(message):
+            if not self._failed(message, result):
                 # An old attempt often fails because the new one cleared its things away.
                 return {"status": "cancelled"}
             if isinstance(e, self.error):
@@ -171,10 +171,10 @@ class JobRun:
         self._failed(self.was_stopped)
         return {"status": "stopped"}
 
-    def _failed(self, message: str) -> bool:
+    def _failed(self, message: str, result: dict[str, Any] | None = None) -> bool:
         """Records the failure. False when the job was cancelled or a later attempt has it."""
         self.discard()
-        recorded = self.job.fail(message)
+        recorded = self.job.fail(message, result=result)
         self._release(message)
         return recorded
 
