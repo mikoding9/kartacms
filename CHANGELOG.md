@@ -6,6 +6,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.19.0] - 2027-01-02
+
 **0.19.0 is a breaking release for whoever runs Karta.** Hatchet is gone. The job queue is now in Karta's own PostgreSQL, with [Workhorse](https://github.com/stablemates/workhorse), an open-source library (Apache-2.0). Karta needs two services instead of three: PostgreSQL with PostGIS, and an S3-compatible store.
 
 ### Upgrading from 0.18.0

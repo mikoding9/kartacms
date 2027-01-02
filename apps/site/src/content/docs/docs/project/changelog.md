@@ -7,7 +7,7 @@ What each release added, newest first. The [full changelog](https://github.com/m
 
 ## 0.19.0
 
-Karta needs one service less. The job queue is now in its own PostgreSQL.
+2 January 2027. Karta needs one service less. The job queue is now in its own PostgreSQL.
 
 - **Two services instead of three:** PostgreSQL with PostGIS, and S3-compatible storage. Hatchet, which kept the queue until now, is gone. Karta now uses [Workhorse](https://github.com/stablemates/workhorse), an open-source library that keeps its jobs in PostgreSQL.
 - **An easier first start.** There is no access token to make. After `.env`, it is `docker compose up -d`.
