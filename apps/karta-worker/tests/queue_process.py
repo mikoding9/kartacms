@@ -13,6 +13,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -61,6 +62,8 @@ class Work(JobRun):
             raise RuntimeError("broken")
         elif what == "die":
             os._exit(9)
+        elif what == "term":  # the system may give a signal to any thread, here this one
+            signal.pthread_kill(threading.get_ident(), signal.SIGTERM)
         elif what == "program":
             child = subprocess.Popen(["/bin/sleep", seconds], start_new_session=True)  # noqa: S603
             while child.poll() is None:

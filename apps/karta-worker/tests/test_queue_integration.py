@@ -493,6 +493,13 @@ def test_a_stop_during_an_outage(env: Env) -> None:
     env.until(lambda: env.said("start", f"{job_id} 2"))
 
 
+def test_a_stop_that_another_thread_hears(env: Env) -> None:
+    """Python runs its handler in the main thread, which the signal did not wake."""
+    worker = env.worker()
+    env.add("term:60")
+    assert env.exit_of(worker) == 0
+
+
 # --- Schedules -------------------------------------------------------------------------------
 
 

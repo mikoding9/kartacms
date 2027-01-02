@@ -68,7 +68,9 @@ SILENT_SECONDS = 60.0
 # A task is told to stop this long before Workhorse would start its next attempt, and the
 # run is ended for good halfway, for a task that does not listen.
 END_SPARE = 10.0
-# Docker gives 10 seconds: a short job may still finish, then the others clear away.
+# Docker gives 10 seconds: the signal is heard, a short job may still finish, then the others
+# clear away.
+SIGNAL_SECONDS = 0.5
 FINISH_SECONDS = 1.5
 CLEAR_SECONDS = 5.0
 RELEASE_SECONDS = 1.5
@@ -295,7 +297,10 @@ class QueueWorker:
         signal.signal(signal.SIGINT, end)
         # Not in this thread, which has to hear a signal also while PostgreSQL is away.
         threading.Thread(target=self._serve, name="karta-queue", daemon=True).start()
-        self._ending.wait()
+        # With pauses: the system may give the signal to another thread, which does not wake
+        # this one, and only this one runs the handler.
+        while not self._ending.wait(SIGNAL_SECONDS):
+            pass
         self._end()
         logging.shutdown()
         os._exit(0 if self._failure is None else 1)  # also when a task does not listen
