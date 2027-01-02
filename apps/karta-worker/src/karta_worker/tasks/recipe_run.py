@@ -35,17 +35,14 @@ import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import psycopg
-from hatchet_sdk import Context, Hatchet
-from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import errors, sql
 
 from karta_job_types import RecipeRunJob
-from karta_worker import gdal, grants, loads, messages, recipes, teams, vector_files
+from karta_worker import gdal, grants, messages, recipes, teams, vector_files
 from karta_worker.db import Database
 from karta_worker.job_run import Stopped
 from karta_worker.layer_data import (
@@ -57,7 +54,6 @@ from karta_worker.layer_data import (
     TableRun,
     drop_retired,
 )
-from karta_worker.queue import JobQueue, RunTask, hatchet_runner
 from karta_worker.recipe_raster import (
     DEFAULT_MAX_PIXELS,
     NO_CONTOURS,
@@ -81,7 +77,6 @@ from karta_worker.recipes import (
     Stage,
     ZonalStep,
 )
-from karta_worker.slots import MAX_REASSIGNMENTS, heavy_slot_cost
 from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
 from karta_worker.tasks.export import sql_argument
@@ -93,7 +88,6 @@ from karta_worker.tool_client import (
     run_tool,
 )
 from karta_worker.tool_client import max_bytes_from_env as tool_bytes_from_env
-from karta_worker.waiting import LOAD_WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
@@ -101,7 +95,6 @@ TASK_NAME = "recipe_run"
 MAX_FEATURES_ENV = "KARTA_RECIPE_MAX_FEATURES"
 TIMEOUT_ENV = "KARTA_RECIPE_TIMEOUT_SECONDS"
 DEFAULT_MAX_FEATURES = 1_000_000
-DEFAULT_TIMEOUT_SECONDS = 900
 MAX_BYTES_ENV = "KARTA_RECIPE_MAX_BYTES"
 DEFAULT_MAX_BYTES = 10 * 1024**3
 MAX_CHAIN = 10
@@ -201,34 +194,24 @@ def max_bytes_from_env(env: Mapping[str, str] | None = None) -> int:
     return _whole_number(MAX_BYTES_ENV, DEFAULT_MAX_BYTES, 1, env)
 
 
-def timeout_from_env(env: Mapping[str, str] | None = None) -> int:
-    return _whole_number(TIMEOUT_ENV, DEFAULT_TIMEOUT_SECONDS, 60, env)
-
-
 @dataclass(slots=True)
 class RecipeDeps:
     db: Database
     storage: Storage
     styles: dict[str, dict[str, Any]]
     max_features: int = DEFAULT_MAX_FEATURES
-    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     max_bytes: int = DEFAULT_MAX_BYTES
     max_pixels: int = DEFAULT_MAX_PIXELS
-    queue: JobQueue | None = None
-    """Enqueues the rebuild of a published layer (D-118)."""
 
     @classmethod
-    def from_env(cls, run_task: RunTask | None = None) -> RecipeDeps:
-        db = Database.from_env()
+    def from_env(cls) -> RecipeDeps:
         return cls(
-            db=db,
+            db=Database.from_env(),
             storage=Storage.from_env(),
             styles=load_starting_styles(),
             max_features=max_features_from_env(),
-            timeout_seconds=timeout_from_env(),
             max_bytes=max_bytes_from_env(),
             max_pixels=max_pixels_from_env(),
-            queue=JobQueue(lambda: db.connect(), run_task),
         )
 
 
@@ -275,20 +258,12 @@ class _RecipeRun(TableRun):
     was_cancelled = "Making the layer was cancelled."
     not_plain = "The layer could not be made safely."
 
-    def __init__(
-        self,
-        payload: RecipeRunJob,
-        deps: RecipeDeps,
-        stop: Callable[[], bool],
-        run_id: str | None = None,
-    ) -> None:
+    def __init__(self, payload: RecipeRunJob, deps: RecipeDeps, **run: Any) -> None:
         super().__init__(
             payload.job_id,
             db=deps.db,
             storage=deps.storage,
-            run_id=run_id,
-            stop=stop,
-            timeout=deps.timeout_seconds,
+            **run,
         )
         self.payload = payload
         self.deps = deps
@@ -375,16 +350,13 @@ class _RecipeRun(TableRun):
             layer = self._lock_made(conn)
             if layer is None:
                 result = self._new_layer(conn, made, titles)
-                rebuild = None
             else:
-                result, rebuild = self._again(conn, layer, made, titles, stored)
+                result = self._again(conn, layer, made, titles, stored)
             result.update(facts)
             layer_id = result["layer_ids"][0]
             self.job.complete(conn, result, layer_id)
         self.created.clear()  # it is the layer's now
         log.info("job %s: made layer %s (%s)", self.job_id, layer_id, result_table)
-        if rebuild is not None:
-            self._enqueue(rebuild, self.deps.queue)
         return result
 
     def _drop_old_tables(self) -> None:
@@ -1141,7 +1113,7 @@ class _RecipeRun(TableRun):
         layer_id = str(layer["id"])
         # Somebody who saved another recipe meanwhile has a run of their own coming.
         unchanged = self._stored_recipe(conn, lock=True) == stored
-        changes, rebuild = self.swap(conn, layer, NewData(made.table))
+        changes = self.swap(conn, layer, NewData(made.table))
         conn.execute(
             "UPDATE karta.recipes SET source_state = %s::jsonb, step_counts = %s::jsonb, "
             "bytes = %s, last_run = %s::jsonb, made_at = now(), updated_at = now() "
@@ -1162,7 +1134,7 @@ class _RecipeRun(TableRun):
                 )
             conn.execute("DELETE FROM karta.recipe_sources WHERE layer_id = %s", (layer_id,))
             self._store_sources(conn, layer_id, titles)
-        return changes, rebuild
+        return changes
 
     def _last_run(self) -> str:
         return json.dumps({"tools": self.used})
@@ -1300,32 +1272,6 @@ def _step(number: int, stage: Stage) -> Iterator[None]:
         raise
 
 
-def run(
-    payload: RecipeRunJob,
-    *,
-    run_id: str | None = None,
-    stop: Callable[[], bool] = lambda: False,
-    deps: RecipeDeps | None = None,
-) -> dict[str, Any]:
+def run(payload: RecipeRunJob, *, deps: RecipeDeps | None = None, **run: Any) -> dict[str, Any]:
     """Run one recipe. Raises :class:`RecipeError` after recording a failure."""
-    return _RecipeRun(payload, deps or RecipeDeps.from_env(), stop, run_id).run()
-
-
-def register(hatchet: Hatchet) -> list[BaseWorkflow]:
-    runner = hatchet_runner(hatchet)
-
-    @hatchet.task(
-        name=TASK_NAME,
-        input_validator=RecipeRunJob,
-        execution_timeout=timedelta(seconds=timeout_from_env()),
-        schedule_timeout=LOAD_WAIT_LIMIT,
-        retries=0,  # a retry is a new run started from the API (contract)
-        slot_cost=heavy_slot_cost(),
-        max_reassignments_allowed=MAX_REASSIGNMENTS,
-        concurrency=loads.per_person(),
-    )
-    def recipe_run(payload: RecipeRunJob, ctx: Context) -> dict[str, Any]:
-        deps = RecipeDeps.from_env(run_task=runner)
-        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled, deps=deps)
-
-    return [recipe_run]
+    return _RecipeRun(payload, deps or RecipeDeps.from_env(), **run).run()

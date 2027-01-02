@@ -7,12 +7,17 @@ that is not set it falls back to ``KARTA_DATABASE_URL``, as D-047 allows.
 ``statement_timeout`` is set on every connection from ``KARTA_DB_STATEMENT_TIMEOUT``
 (D-050), never with ``ALTER ROLE``. Loading data (``ogr2ogr``, ``ANALYZE``) may
 take longer, so it gets its own limit, ``KARTA_DB_LOAD_STATEMENT_TIMEOUT``.
+
+While PostgreSQL restarts, whoever needs a connection waits for it (D-279): a job at work
+goes on where it was, and ends once.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import re
+import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -21,7 +26,9 @@ import psycopg
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
-__all__ = ["Database", "DbConfigError", "DbSettings"]
+__all__ = ["AWAY_LIMIT", "Database", "DbConfigError", "DbSettings", "is_away"]
+
+log = logging.getLogger(__name__)
 
 # Same format as karta-app's KARTA_DB_STATEMENT_TIMEOUT ("30s", "500ms", "2min"),
 # plus hours for the load limit. PostgreSQL parses the value itself.
@@ -32,7 +39,21 @@ DEFAULT_STATEMENT_TIMEOUT = "30s"
 DEFAULT_LOAD_STATEMENT_TIMEOUT = "1h"
 # For the looks at a job's row while it works (D-273): the work waits for them.
 QUICK_SECONDS = 10
+# How long a job at work waits for a database that is away. Shorter than the 15 minutes
+# after which karta-app asks whether an unchanged job is lost (D-155).
+AWAY_LIMIT = 600.0
 APPLICATION_NAME = "karta-worker"
+# A connection whose other end vanished is noticed in about a minute, not after hours.
+KEEPALIVE = {
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+    "tcp_user_timeout": 60_000,
+}
+
+# libpq reports a failed connection without an SQLSTATE, so those that waiting can't fix
+# are told apart by their message.
+_FINAL_MESSAGES = ("password authentication failed", "does not exist", "pg_hba.conf")
 
 
 class DbConfigError(ValueError):
@@ -43,6 +64,18 @@ def _timeout(name: str, value: str) -> str:
     if not _TIMEOUT.match(value):
         raise DbConfigError(f'{name} must look like "30s", "500ms", "2min" or "1h", got {value!r}')
     return value
+
+
+def is_away(error: BaseException) -> bool:
+    """Whether PostgreSQL could not be reached or went away, so that waiting helps. Not for a
+    statement that was wrong or took too long."""
+    if isinstance(error, psycopg.errors.ReadOnlySqlTransaction):  # the other half of a failover
+        return True
+    if not isinstance(error, psycopg.OperationalError | psycopg.InterfaceError):
+        return False
+    if error.sqlstate is not None:  # shutting down, starting, lost, or one connection too many
+        return error.sqlstate.startswith(("08", "57P")) or error.sqlstate == "53300"
+    return not any(text in str(error) for text in _FINAL_MESSAGES)
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,22 +133,43 @@ class Database:
         return self.settings.data_schema
 
     def connect(
-        self, *, autocommit: bool = True, load: bool = False, quick: bool = False
+        self,
+        *,
+        autocommit: bool = True,
+        load: bool = False,
+        quick: bool = False,
+        wait: bool = True,
     ) -> psycopg.Connection:
         """A new connection; rows come back as dicts.
 
         ``load=True`` uses the longer load timeout. ``quick=True`` gives up after
-        ``QUICK_SECONDS``, both to connect and for a statement. The caller closes it (use
-        ``with``). With ``autocommit=False`` use ``conn.transaction()``.
+        ``QUICK_SECONDS``, both to connect and for a statement; without it, and with ``wait``,
+        this waits for a PostgreSQL that is away, ``AWAY_LIMIT`` at most. The caller closes it
+        (use ``with``). With ``autocommit=False`` use ``conn.transaction()``.
         """
         params = conninfo_to_dict(self.settings.url)
         timeout = self.settings.load_statement_timeout if load else self.settings.statement_timeout
         if quick:
             timeout = f"{QUICK_SECONDS}s"
             params["connect_timeout"] = str(QUICK_SECONDS)
+        params.setdefault("connect_timeout", str(QUICK_SECONDS))
+        for name, value in KEEPALIVE.items():
+            params.setdefault(name, value)
         params["options"] = _options(params.get("options"), timeout)
         params.setdefault("application_name", APPLICATION_NAME)
-        return psycopg.connect(make_conninfo(**params), autocommit=autocommit, row_factory=dict_row)
+        conninfo = make_conninfo(**params)
+        wait = wait and not quick
+        began, pause = time.monotonic(), 0.25
+        while True:
+            try:
+                return psycopg.connect(conninfo, autocommit=autocommit, row_factory=dict_row)
+            except psycopg.OperationalError as e:
+                if not wait or not is_away(e) or time.monotonic() - began > AWAY_LIMIT:
+                    raise
+                if pause == 0.25:
+                    log.warning("PostgreSQL is away; waiting for it")
+            time.sleep(pause)
+            pause = min(pause * 2, 2.0)
 
     @contextmanager
     def transaction(self) -> Iterator[psycopg.Connection]:

@@ -14,7 +14,7 @@ KARTA_TEST_ADMIN_DATABASE_URL is a superuser (the database owner); the tests use
 it to create the uploads and jobs rows that karta-app would create, to check
 the results and to clean up. Its database name is replaced by the worker's.
 
-The tasks run directly, without Hatchet. Every object, row and table a test
+The tasks run directly, without the queue. Every object, row and table a test
 creates is removed at the end.
 """
 
@@ -48,7 +48,6 @@ from psycopg.rows import dict_row
 from karta_job_types import DropUploadedTableJob, VectorIngestJob
 from karta_worker import attachment_imports, gdal, grants, messages
 from karta_worker.db import Database
-from karta_worker.queue import NOT_STARTED, JobQueue, RunTask
 from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
 from karta_worker.tasks import cleanup, drop_uploaded_table, vector_ingest
@@ -92,13 +91,11 @@ class Env:
         self.tables: set[str] = set()
         self.teams: list[str] = []
 
-    def deps(self, timeout: float = 600, run_task: RunTask | None = None) -> IngestDeps:
+    def deps(self) -> IngestDeps:
         return IngestDeps(
             db=self.db,
             storage=self.storage,
             styles=load_starting_styles(),
-            timeout_seconds=timeout,
-            queue=JobQueue(lambda: self.db.connect(), run_task),
         )
 
     def q(self, query: str, *params: Any) -> list[dict[str, Any]]:
@@ -161,7 +158,6 @@ class Env:
         *,
         source_table: str | None = None,
         allow: bool | None = None,
-        run_task: RunTask | None = None,
         created_by: str | None = None,
         source_srid: int | None = None,
         keep_row_rules: bool | None = None,
@@ -191,7 +187,7 @@ class Env:
             job_id,
         )
         model = VectorIngestJob.model_validate({"job_id": job_id, **payload})
-        result = vector_ingest.run(model, deps=self.deps(run_task=run_task))
+        result = vector_ingest.run(model, deps=self.deps())
         self.tables.update(result.get("tables", []))
         if result.get("replaced_table"):
             self.tables.add(result["replaced_table"])
@@ -611,7 +607,7 @@ def test_retry_drops_what_an_earlier_attempt_left(env: Env) -> None:
 
 def test_a_retry_gets_a_table_name_of_its_own(env: Env) -> None:
     upload_id, job_id = env.upload("districts.fgb")
-    # First attempt: Hatchet stops the run (its timeout) while the row is running.
+    # First attempt: the queue stops the run (its timeout) while the row is running.
     first = env.ingest(upload_id, job_id, stop=lambda: True)
     assert first == {"status": "stopped"}
     assert env.job(job_id)["status"] == "failed"
@@ -664,6 +660,7 @@ def test_cancel_from_the_app_during_the_load_rolls_back(env: Env) -> None:
 def test_a_second_run_of_the_job_changes_nothing(env: Env) -> None:
     # The job was taken for lost and retried, and both of its runs start.
     upload_id, job_id = env.upload("points.geojson")
+    env.q("UPDATE karta.jobs SET run_id = 'run-1' WHERE id = %s", job_id)
     seen: list[Any] = []
 
     def other_run_starts() -> bool:
@@ -676,7 +673,7 @@ def test_a_second_run_of_the_job_changes_nothing(env: Env) -> None:
     result = env.ingest(upload_id, job_id, run_id="run-1", stop=other_run_starts)
     assert seen == [{"status": "skipped"}]
     job = env.job(job_id)
-    assert (job["status"], job["hatchet_run_id"], job["attempts"]) == ("succeeded", "run-1", 1)
+    assert (job["status"], job["run_id"], job["attempts"]) == ("succeeded", "run-1", 1)
     assert env.upload_row(upload_id)["status"] == "done"
     assert env.tables_of(upload_id) == result["tables"]
 
@@ -689,8 +686,9 @@ def test_a_second_run_of_the_job_changes_nothing(env: Env) -> None:
 def test_an_old_attempt_leaves_the_new_ones_data(
     env: Env, monkeypatch: pytest.MonkeyPatch, ended: bool
 ) -> None:
-    # Hatchet gave the run to another worker, and the first one was only asleep.
+    # The queue gave the run to another worker, and the first one was only asleep.
     upload_id, job_id = env.upload("points.geojson")
+    env.q("UPDATE karta.jobs SET run_id = 'run-1' WHERE id = %s", job_id)
     old, new = overtaken(
         monkeypatch,
         vector_ingest._Ingest,
@@ -728,7 +726,7 @@ def test_a_table_an_old_attempt_still_writes_to_is_left_to_the_cleanup(env: Env)
 def losing_run(env: Env, upload_id: str, job_id: str, table: str) -> Any:
     """A run of the same job that has created the same table, about to clean up."""
     payload = VectorIngestJob(job_id=uuid.UUID(job_id), upload_id=uuid.UUID(upload_id))
-    run = vector_ingest._Ingest(payload, env.deps(), lambda: False)
+    run = vector_ingest._Ingest(payload, env.deps())
     run.created.append(table)
     return run
 
@@ -1472,14 +1470,8 @@ def test_replace_of_a_published_layer_records_and_enqueues_a_rebuild(env: Env) -
     build_id = publish(env, layer_id, max_zoom=9)
     user = env.one("SELECT id FROM karta.users LIMIT 1")
     created_by = str(user["id"]) if user else None
-    calls: list[tuple[str, dict[str, Any]]] = []
-
-    def fake_run(task: str, payload: Any) -> str:
-        calls.append((task, dict(payload)))
-        return "run-fake-1"
-
     upload_id = env.upload_data(points(3), "sites.geojson")
-    _job, result = env.replace(layer_id, upload_id, run_task=fake_run, created_by=created_by)
+    _job, result = env.replace(layer_id, upload_id, created_by=created_by)
     rebuild_id = result["rebuild_job_id"]
     assert rebuild_id is not None
     rebuild = env.job(rebuild_id)
@@ -1488,30 +1480,47 @@ def test_replace_of_a_published_layer_records_and_enqueues_a_rebuild(env: Env) -
     assert rebuild["payload"] == payload
     assert str(rebuild["layer_id"]) == layer_id
     assert (str(rebuild["created_by"]) if rebuild["created_by"] else None) == created_by
-    assert rebuild["hatchet_run_id"] == "run-fake-1"
-    assert calls == [("vector_tile_build", payload)]
+    run = env.one(
+        "SELECT t.queue_name, t.task_type, t.payload, t.tags, t.concurrency_key, t.max_attempts, "
+        "r.state FROM workhorse.task t JOIN workhorse.task_runtime r ON r.task_id = t.id "
+        "WHERE t.id = %s::uuid",
+        rebuild["run_id"],
+    )
+    assert run == {
+        "queue_name": "heavy",
+        "task_type": "vector_tile_build",
+        "payload": payload,
+        "tags": [f"person:{created_by or 'nobody'}"],
+        "concurrency_key": f"layer:{layer_id}",
+        "max_attempts": 3,
+        "state": "ready",
+    }
     # The current build keeps serving until the rebuild swaps in.
     layer = env.layer(layer_id)
     assert (layer["mode"], str(layer["current_build_id"])) == ("published", build_id)
 
-    # A rebuild already queued is the rebuild: nothing new is recorded or enqueued.
+    # A rebuild already queued is the rebuild: nothing new is recorded.
     upload_id = env.upload_data(points(4), "sites.geojson")
-    _job, result = env.replace(layer_id, upload_id, run_task=fake_run)
+    _job, result = env.replace(layer_id, upload_id)
     assert result["rebuild_job_id"] == rebuild_id
-    assert len(calls) == 1
 
-    # Enqueueing fails: the rebuild is marked failed, the replace still succeeds.
-    env.q("UPDATE karta.jobs SET status = 'cancelled' WHERE id = %s", rebuild_id)
 
-    def failing_run(task: str, payload: Any) -> str:
-        raise ConnectionError("Hatchet is unreachable")
+def test_a_rebuild_that_cannot_be_added_undoes_the_replace(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = load_points(env, points(2))
+    layer_id = str(before["id"])
+    publish(env, layer_id, max_zoom=9)
 
-    upload_id = env.upload_data(points(5), "sites.geojson")
-    job_id, result = env.replace(layer_id, upload_id, run_task=failing_run)
-    assert env.job(job_id)["status"] == "succeeded"
-    failed = env.job(result["rebuild_job_id"])
-    assert failed["status"] == "failed"
-    assert failed["error"] == NOT_STARTED
+    def refused(*_: Any) -> str:
+        raise RuntimeError("no")
+
+    monkeypatch.setattr("karta_worker.rebuild.add_run", refused)
+    with pytest.raises(IngestError):
+        env.replace(layer_id, env.upload_data(points(5), "sites.geojson"))
+    assert env.layer(layer_id)["source_table"] == before["source_table"]
+    builds = "SELECT 1 FROM karta.jobs WHERE type = 'vector_tile_build' AND layer_id = %s"
+    assert env.q(builds, layer_id) == []
 
 
 def test_retired_table_is_dropped_by_cleanup_after_the_grace_period(env: Env) -> None:

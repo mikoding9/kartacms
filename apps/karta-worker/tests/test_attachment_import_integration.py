@@ -1,7 +1,7 @@
 """An import of photos from a zip, with PostgreSQL and storage (D-190).
 
 Needs what test_attachments_integration.py needs. karta-app's part, matching the files with
-the features, is done by hand here. The tasks run directly, without Hatchet.
+the features, is done by hand here. The tasks run directly, without the queue.
 """
 
 from __future__ import annotations
@@ -394,8 +394,12 @@ def test_nothing_waits_to_be_read(env: Env) -> None:
 def test_storage_that_fails_while_it_is_read(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     env.zip(make_zip(Member("a.pdf", PDF)))
     monkeypatch.setattr(env.storage, "get_range", raising(OSError("no")))
+    job_id = env.import_job("attachment_import_read")
+    with pytest.raises(attachment_imports.Interrupted):
+        env.read(job_id)  # the next attempt may have more luck
+    assert (env.imported()["status"], env.job_row()["status"]) == ("reading", "running")
     with pytest.raises(attachment_imports.ImportFailed):
-        env.read()
+        env.read(job_id, last_try=True)
     row = env.imported()
     assert (row["status"], env.job_row()["status"]) == ("failed", "failed")
     assert "Upload it again" in row["error"]
@@ -404,7 +408,7 @@ def test_storage_that_fails_while_it_is_read(env: Env, monkeypatch: pytest.Monke
 
 @pytest.mark.parametrize("cancelled", [False, True])
 def test_reading_is_stopped(env: Env, cancelled: bool) -> None:
-    """By Hatchet's time limit, or because the job was cancelled."""
+    """By the queue's time limit, or because the job was cancelled."""
     env.zip(make_zip(Member("a.pdf", PDF)))
     job_id = env.import_job("attachment_import_read")
 

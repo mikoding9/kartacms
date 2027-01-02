@@ -1,14 +1,12 @@
-"""Re-ingest helpers (D-117, D-118): plan choice, fit checks, style scan, messages, queue."""
+"""Re-ingest helpers (D-117, D-118): plan choice, fit checks, style scan, messages."""
 
 from __future__ import annotations
 
 import uuid
-from contextlib import contextmanager
 from typing import Any
 
 import pytest
 
-from karta_worker.queue import NOT_STARTED, JobQueue, short_reason
 from karta_worker.tasks import vector_ingest as vi
 from karta_worker.tasks.vector_ingest import IngestError, LayerPlan
 
@@ -227,75 +225,3 @@ def test_column_changes() -> None:
     added, removed = vi.column_changes(old, ATTRS)
     assert (added, removed) == (["population"], ["district"])
     assert vi.column_changes(ATTRS, ATTRS) == ([], [])
-
-
-# --- Queue ---------------------------------------------------------------------------------------
-
-
-class FakeConn:
-    def __init__(self, log: list[tuple[str, Any]]) -> None:
-        self.log = log
-
-    def execute(self, query: str, params: Any = None) -> Any:
-        self.log.append((" ".join(query.split()), params))
-
-        class Cursor:
-            rowcount = 1
-
-            def fetchone(self) -> None:
-                return None
-
-        return Cursor()
-
-
-def fake_connect(log: list[tuple[str, Any]]) -> Any:
-    @contextmanager
-    def connect() -> Any:
-        yield FakeConn(log)
-
-    return connect
-
-
-JOB = {"id": "j1", "type": "vector_tile_build", "payload": {"job_id": "j1", "layer_id": "l"}}
-
-
-def test_queue_stores_the_run_id() -> None:
-    log: list[tuple[str, Any]] = []
-    calls: list[tuple[str, Any]] = []
-
-    def run_task(task: str, payload: Any) -> str:
-        calls.append((task, payload))
-        return "run-1"
-
-    assert JobQueue(fake_connect(log), run_task).enqueue(JOB) == "run-1"
-    assert calls == [("vector_tile_build", JOB["payload"])]
-    ((query, params),) = log
-    assert "SET hatchet_run_id = coalesce(hatchet_run_id, %s::text)" in query
-    assert params == ("run-1", "j1")
-
-
-def test_queue_failure_marks_the_job_failed_while_queued(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    log: list[tuple[str, Any]] = []
-
-    def run_task(task: str, payload: Any) -> str:
-        raise ConnectionError("hatchet  is\ndown")
-
-    assert JobQueue(fake_connect(log), run_task).enqueue(JOB) is None
-    ((query, params),) = log
-    assert "status = 'failed'" in query and "status = 'queued'" in query
-    # The reason is the operator's: it goes to the log only.
-    assert params == (NOT_STARTED, "j1")
-    assert "hatchet is down" in caplog.text
-
-
-def test_queue_without_a_runner_records_the_failure() -> None:
-    log: list[tuple[str, Any]] = []
-    assert JobQueue(fake_connect(log), None).enqueue(JOB) is None
-    assert log[0][1] == (NOT_STARTED, "j1")
-
-
-def test_short_reason() -> None:
-    assert short_reason("") == "unknown error"
-    assert short_reason("x" * 400) == "x" * 299 + "…"

@@ -5,7 +5,7 @@ PATH, which in practice means inside the worker container (see AGENTS.md for
 the command). KARTA_TEST_ADMIN_DATABASE_URL is a superuser: the test uses it to
 create its own schema and tables (granting them to ``karta_worker`` as a
 database owner would), its layer, job and export rows, and to remove them. The
-task runs as the worker's role, without Hatchet. Each file is downloaded and
+task runs as the worker's role, without the queue. Each file is downloaded and
 opened with ``ogrinfo -json`` to check the count, the system and a value.
 """
 

@@ -23,8 +23,7 @@ layer, check the geometry family and what depends on the old columns (row rules,
 the feature-id column, the time attribute; refused unless
 ``allow_dropped_columns``), point the layer
 at the new table with a new revision, retire the old table (dropped later by
-``cleanup``), and for a published layer record a rebuild (D-118), enqueued
-through :mod:`karta_worker.queue` after commit.
+``cleanup``), and for a published layer add a rebuild (D-118).
 
 CSV, KML and KMZ (D-119): a CSV is read with fixed open options (coordinate
 columns by name, WKT by name, types detected); its coordinate system is WGS84
@@ -45,22 +44,18 @@ import logging
 import os
 import re
 import unicodedata
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
-from datetime import timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 import psycopg
-from hatchet_sdk import Context, Hatchet
-from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import VectorIngestJob
 from karta_worker import (
     gdal,
     grants,
-    loads,
     messages,
     teams,
     text_encoding,
@@ -83,7 +78,6 @@ from karta_worker.layer_data import (  # noqa: F401 (what a re-ingest says, by i
     misfit_message,
     style_warnings,
 )
-from karta_worker.queue import JobQueue, RunTask, hatchet_runner
 from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
 from karta_worker.untrusted_zip import Member, ZipRefused, list_members
@@ -104,12 +98,10 @@ from karta_worker.vector_files import (  # noqa: F401 (some for the tests, by th
     source_layer_args,
     unreadable,
 )
-from karta_worker.waiting import LOAD_WAIT_LIMIT
 
 log = logging.getLogger(__name__)
 
 TASK_NAME = "vector_ingest"
-DEFAULT_TIMEOUT_SECONDS = 2 * 3600
 # ogrinfo only reads headers and metadata; it never needs long.
 PROBE_TIMEOUT_SECONDS = 600
 # A zip may not expand to more than this (shapefile members only).
@@ -416,34 +408,17 @@ class IngestDeps:
     db: Database
     storage: Storage
     styles: dict[str, dict[str, Any]]
-    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     environ: dict[str, str] = field(default_factory=lambda: dict(os.environ))
-    queue: JobQueue | None = None
-    """Enqueues the rebuild a re-ingest of a published layer records (D-118)."""
     tmp_root: str | None = None
     """Where the UTF-8 copy of a CSV in another encoding goes; the system's by default."""
 
     @classmethod
-    def from_env(cls, run_task: RunTask | None = None) -> IngestDeps:
-        db = Database.from_env()
+    def from_env(cls) -> IngestDeps:
         return cls(
-            db=db,
+            db=Database.from_env(),
             storage=Storage.from_env(),
             styles=load_starting_styles(),
-            timeout_seconds=ingest_timeout_seconds(),
-            queue=JobQueue(lambda: db.connect(), run_task),
         )
-
-
-def ingest_timeout_seconds(env: dict[str, str] | None = None) -> int:
-    value = (env if env is not None else os.environ).get("KARTA_INGEST_TIMEOUT_SECONDS", "")
-    try:
-        seconds = int(value) if value.strip() else DEFAULT_TIMEOUT_SECONDS
-    except ValueError as e:
-        raise ValueError("KARTA_INGEST_TIMEOUT_SECONDS must be a whole number of seconds") from e
-    if seconds < 60:
-        raise ValueError("KARTA_INGEST_TIMEOUT_SECONDS must be at least 60")
-    return seconds
 
 
 class _Ingest(TableRun):
@@ -454,21 +429,13 @@ class _Ingest(TableRun):
     was_cancelled = "Loading was cancelled."
     not_plain = "The file could not be loaded safely."
 
-    def __init__(
-        self,
-        payload: VectorIngestJob,
-        deps: IngestDeps,
-        stop: Callable[[], bool],
-        run_id: str | None = None,
-    ) -> None:
+    def __init__(self, payload: VectorIngestJob, deps: IngestDeps, **run: Any) -> None:
         super().__init__(
             payload.job_id,
             db=deps.db,
             storage=deps.storage,
-            run_id=run_id,
-            stop=stop,
-            timeout=deps.timeout_seconds,
             tmp_root=deps.tmp_root,
+            **run,
         )
         self.payload = payload
         self.deps = deps
@@ -507,10 +474,7 @@ class _Ingest(TableRun):
         self._load(plans)
         if self.layer_id is None:
             return self._complete(plans)
-        result, rebuild = self._complete_replace(plans[0])
-        if rebuild is not None:
-            self._enqueue(rebuild, self.deps.queue)
-        return result
+        return self._complete_replace(plans[0])
 
     # --- Re-ingest (D-117) ---
 
@@ -526,8 +490,8 @@ class _Ingest(TableRun):
             raise IngestError("Only an uploaded vector layer can have its data replaced.")
         return layer
 
-    def _complete_replace(self, plan: LayerPlan) -> tuple[dict[str, Any], dict[str, Any] | None]:
-        """Swap the new table in, in one transaction (D-117). Returns (result, rebuild job)."""
+    def _complete_replace(self, plan: LayerPlan) -> dict[str, Any]:
+        """Swap the new table in, in one transaction (D-117)."""
         layer_id = str(self.layer_id)
         new_data = NewData(
             plan.table,
@@ -542,7 +506,7 @@ class _Ingest(TableRun):
             self.db.transaction() as conn,
         ):
             layer = self._check_layer(self._read_layer(conn, layer_id, lock=True))
-            result, rebuild = self.swap(conn, layer, new_data)
+            result = self.swap(conn, layer, new_data)
             self._finish_upload(conn)
             result.update(skipped_result([plan]))
             self.job.complete(conn, result, layer_id)
@@ -554,7 +518,7 @@ class _Ingest(TableRun):
             plan.table,
             result["replaced_table"],
         )
-        return result, rebuild
+        return result
 
     def _finish_upload(self, conn: psycopg.Connection) -> None:
         updated = conn.execute(
@@ -898,30 +862,6 @@ def _vsis3_object(source: str) -> str:
     return source
 
 
-def run(
-    payload: VectorIngestJob,
-    *,
-    run_id: str | None = None,
-    stop: Callable[[], bool] = lambda: False,
-    deps: IngestDeps | None = None,
-) -> dict[str, Any]:
+def run(payload: VectorIngestJob, *, deps: IngestDeps | None = None, **run: Any) -> dict[str, Any]:
     """Run one ingest. Raises :class:`IngestError` after recording a failure."""
-    return _Ingest(payload, deps or IngestDeps.from_env(), stop, run_id).run()
-
-
-def register(hatchet: Hatchet) -> list[BaseWorkflow]:
-    runner = hatchet_runner(hatchet)
-
-    @hatchet.task(
-        name=TASK_NAME,
-        input_validator=VectorIngestJob,
-        execution_timeout=timedelta(seconds=ingest_timeout_seconds()),
-        schedule_timeout=LOAD_WAIT_LIMIT,
-        retries=0,  # a retry is a new run started from the API (contract)
-        concurrency=loads.per_person(),
-    )
-    def vector_ingest(payload: VectorIngestJob, ctx: Context) -> dict[str, Any]:
-        deps = IngestDeps.from_env(run_task=runner)
-        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled, deps=deps)
-
-    return [vector_ingest]
+    return _Ingest(payload, deps or IngestDeps.from_env(), **run).run()

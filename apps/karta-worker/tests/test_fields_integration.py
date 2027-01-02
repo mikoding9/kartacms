@@ -4,7 +4,7 @@ Needs KARTA_TEST_INGEST=true, KARTA_TEST_ADMIN_DATABASE_URL (a superuser) and th
 worker's own KARTA_WORKER_DATABASE_URL, as the other database tests of the worker,
 and a database with every migration applied. No GDAL and no storage.
 
-The tasks run directly, without Hatchet. Whatever a test makes is removed.
+The tasks run directly, without the queue. Whatever a test makes is removed.
 """
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ from karta_worker.db import Database
 from karta_worker.field_names import FIELD_COLUMNS, OTHER_COLUMNS
 from karta_worker.fields import MAX_FIELDS, FieldError
 from karta_worker.jobs import JobRecord
-from karta_worker.queue import JobQueue
 from karta_worker.tasks import layer_create, layer_fields
 from karta_worker.tasks.layer_fields import FieldsDeps
 
@@ -63,7 +62,6 @@ class Env:
         self.tables: set[str] = set()
         self.teams: list[str] = []
         self.maps: list[str] = []
-        self.enqueued: list[tuple[str, dict[str, Any]]] = []
 
     def connect(self, autocommit: bool = True) -> psycopg.Connection:
         return psycopg.connect(self.dsn, autocommit=autocommit, row_factory=dict_row)
@@ -78,12 +76,8 @@ class Env:
         return rows[0]
 
     def deps(self, **kw: Any) -> FieldsDeps:
-        def run_task(task: str, payload: Any) -> str:
-            self.enqueued.append((task, dict(payload)))
-            return "run-1"
-
         kw.setdefault("sleep", lambda _: None)
-        return FieldsDeps(db=self.db, queue=JobQueue(lambda: self.db.connect(), run_task), **kw)
+        return FieldsDeps(db=self.db, **kw)
 
     def job(self, job_type: str, payload: dict[str, Any], status: str = "queued") -> str:
         job_id = str(uuid.uuid4())
@@ -1007,12 +1001,12 @@ def test_remove_with_a_view_on_the_column(env: Env) -> None:
 def test_a_published_layer_is_built_again(env: Env) -> None:
     layer_id = new_layer(env)
     env.publish(layer_id)
-    env.enqueued.clear()
     result = env.change(layer_id, "add", "note", type="text")
     build = env.row(result["build_job_id"])
     assert (build["type"], build["status"]) == ("vector_tile_build", "queued")
     assert build["payload"]["max_zoom"] == 9
-    assert env.enqueued == [("vector_tile_build", build["payload"])]
+    run = env.one("SELECT payload FROM workhorse.task WHERE id = %s::uuid", build["run_id"])
+    assert run["payload"] == build["payload"]
     # The build is open now; it reads the fields when it runs. A change waits for it.
     message = env.refused(layer_id, "remove", "note", deps=env.deps(give_up_after=0.5))
     assert "being built" in message

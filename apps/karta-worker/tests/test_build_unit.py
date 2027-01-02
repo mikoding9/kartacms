@@ -13,7 +13,6 @@ import pytest
 
 from karta_job_types import VectorTileBuildJob
 from karta_worker import pmtiles
-from karta_worker.schedule import crons_from_env
 from karta_worker.tasks import cleanup
 from karta_worker.tasks import vector_tile_build as build
 from karta_worker.tasks.cleanup import CleanupSettings, SettingsError
@@ -93,24 +92,12 @@ def test_app_refuses_to_start_with_a_short_grace(monkeypatch: pytest.MonkeyPatch
 
 
 def test_cleanup_cron_default_off_and_custom() -> None:
-    assert cleanup.cleanup_crons({}) == ["0 * * * *"]
-    assert cleanup.cleanup_crons({"KARTA_CLEANUP_CRON": "  "}) == ["0 * * * *"]
-    assert cleanup.cleanup_crons({"KARTA_CLEANUP_CRON": "OFF"}) == []
-    assert cleanup.cleanup_crons({"KARTA_CLEANUP_CRON": "30  2 * * *"}) == ["30 2 * * *"]
+    assert cleanup.cleanup_cron({}) == "0 * * * *"
+    assert cleanup.cleanup_cron({"KARTA_CLEANUP_CRON": "  "}) == "0 * * * *"
+    assert cleanup.cleanup_cron({"KARTA_CLEANUP_CRON": "OFF"}) is None
+    assert cleanup.cleanup_cron({"KARTA_CLEANUP_CRON": "30  2 * * *"}) == "30 2 * * *"
     with pytest.raises(ValueError, match="KARTA_CLEANUP_CRON"):
-        cleanup.cleanup_crons({"KARTA_CLEANUP_CRON": "* * *"})
-
-
-def test_crons_from_env_is_shared() -> None:
-    assert crons_from_env("X", "*/5 * * * *", {}) == ["*/5 * * * *"]
-
-
-def test_build_timeout() -> None:
-    assert build.build_timeout_seconds({}) == 7200
-    assert build.build_timeout_seconds({"KARTA_BUILD_TIMEOUT_SECONDS": "600"}) == 600
-    for bad in ("10", "2h"):
-        with pytest.raises(ValueError, match="KARTA_BUILD_TIMEOUT_SECONDS"):
-            build.build_timeout_seconds({"KARTA_BUILD_TIMEOUT_SECONDS": bad})
+        cleanup.cleanup_cron({"KARTA_CLEANUP_CRON": "* * *"})
 
 
 # --- Keys -------------------------------------------------------------------------------
@@ -351,7 +338,7 @@ def _complete(conn: _Conn) -> None:
         {"job_id": str(uuid.uuid4()), "layer_id": str(uuid.uuid4()), "max_zoom": 6}
     )
     deps = build.BuildDeps(db=_Db(conn), storage=None)  # type: ignore[arg-type]
-    task = build._Build(payload, deps, lambda: False)
+    task = build._Build(payload, deps)
     header = pmtiles.read(FIXTURES / "tiny.pmtiles")
     task._complete(header, 1, "trees_1", {})
 

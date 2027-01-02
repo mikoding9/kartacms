@@ -81,7 +81,7 @@ def test_start_is_guarded_and_counts_the_attempt(db: FakeDb, clock: Clock) -> No
     assert "error = NULL" in jobs.START_SQL
 
 
-def test_start_offers_its_run_id_and_never_replaces_one(db: FakeDb, clock: Clock) -> None:
+def test_start_offers_its_run_id(db: FakeDb, clock: Clock) -> None:
     # What PostgreSQL makes of it is tested in test_jobs_integration.py.
     record(db, clock).start("run-1")
     record(db, clock).start()
@@ -90,7 +90,6 @@ def test_start_offers_its_run_id_and_never_replaces_one(db: FakeDb, clock: Clock
         {"run_id": "run-1", "job_id": job_id},
         {"run_id": None, "job_id": job_id},
     ]
-    assert "hatchet_run_id = coalesce(hatchet_run_id, %(run_id)s::text)" in jobs.START_SQL
 
 
 def test_start_returns_none_when_cancelled(db: FakeDb, clock: Clock) -> None:
@@ -223,10 +222,10 @@ def test_a_database_that_stays_away_ends_the_work(db: FakeDb, clock: Clock) -> N
     clock.now += jobs.CANCEL_CHECK_INTERVAL
     began = clock.now
     with pytest.raises(psycopg.OperationalError):
-        while clock.now < began + 2 * jobs.BLIND_LIMIT:
+        while clock.now < began + 2 * jobs.AWAY_LIMIT:
             assert job.heartbeat()
             clock.now += 1
-    assert jobs.BLIND_LIMIT <= clock.now - began <= jobs.BLIND_LIMIT + jobs.CANCEL_CHECK_INTERVAL
+    assert jobs.AWAY_LIMIT <= clock.now - began <= jobs.AWAY_LIMIT + jobs.CANCEL_CHECK_INTERVAL
     assert not job.cancelled  # so that the failure is recorded, if it can be
 
 
@@ -235,7 +234,7 @@ def test_an_answer_starts_the_limit_anew(db: FakeDb, clock: Clock) -> None:
     job.start()
     for _ in range(3):
         db.error = AWAY[0]
-        clock.now += jobs.BLIND_LIMIT * 0.9
+        clock.now += jobs.AWAY_LIMIT * 0.9
         assert job.heartbeat()
         db.error = None
         clock.now += jobs.CANCEL_CHECK_INTERVAL + 0.1

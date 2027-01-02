@@ -21,7 +21,6 @@ from psycopg.rows import dict_row
 
 from karta_job_types import RecipeRunJob
 from karta_worker.db import Database
-from karta_worker.queue import JobQueue
 from karta_worker.recipes import RecipeError
 from karta_worker.styles import load_starting_styles
 from karta_worker.tasks import recipe_run
@@ -95,7 +94,6 @@ class Env:
         self.layers: list[str] = []
         self.teams: list[str] = []
         self.users: list[str] = []
-        self.enqueued: list[tuple[str, dict[str, Any]]] = []
         self.registered = f"recipe_test_{uuid.uuid4().hex[:8]}"
         self.q(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.registered)))
         self.q(
@@ -237,17 +235,11 @@ class Env:
     # --- Runs ---
 
     def deps(self, **kw: Any) -> RecipeDeps:
-        def run_task(task: str, payload: Any) -> str:
-            self.enqueued.append((task, dict(payload)))
-            return "run-1"
-
         return RecipeDeps(
             db=self.db,
             **{
                 "storage": None,
                 "styles": load_starting_styles(),
-                "queue": JobQueue(lambda: self.db.connect(), run_task),
-                "timeout_seconds": 600,
                 **kw,
             },
         )
@@ -262,8 +254,8 @@ class Env:
             **more,
         }
         self.q(
-            "INSERT INTO karta.jobs (id, type, status, payload, layer_id, created_by) "
-            "VALUES (%s, 'recipe_run', 'queued', %s::jsonb, %s, %s)",
+            "INSERT INTO karta.jobs (id, type, status, payload, layer_id, created_by, run_id) "
+            "VALUES (%s, 'recipe_run', 'queued', %s::jsonb, %s, %s, 'run-1')",
             payload["job_id"],
             json.dumps(payload),
             more.get("layer_id"),

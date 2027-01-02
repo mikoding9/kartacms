@@ -210,8 +210,7 @@ def test_cancel_stops_the_run(env: Env) -> None:
         stop=lambda: True,
     )
     env.jobs.append(result["job_id"])
-    assert result["status"] == "cancelled"
-    assert result["deleted_builds"] == 0
+    assert result["status"] == "stopped"
     job = env.q("SELECT status, error FROM karta.jobs WHERE id = %s", result["job_id"])[0]
     assert job["status"] == "failed"
     assert "stopped" in job["error"]
