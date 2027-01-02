@@ -5,6 +5,13 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.19.2
+
+2 January 2027. A small fix for loading files.
+
+- **GeoJSON with mixed fields.** A file failed to load when one field had numbers in some places and text in others. Now that field becomes text.
+- **Before you upgrade:** from 0.19.0 or 0.19.1, set the new version, then pull and start. Nothing else changes.
+
 ## 0.19.1
 
 2 January 2027. A small fix for the worker.

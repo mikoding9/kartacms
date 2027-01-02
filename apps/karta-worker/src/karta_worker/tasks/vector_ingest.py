@@ -143,6 +143,9 @@ KMZ_NO_DOCUMENT = "The KMZ file has no KML document (doc.kml) in it."
 NOT_UTF8 = "The file is not UTF-8 text. Save it as UTF-8 (in Excel: CSV UTF-8) and upload it again."
 # PostgreSQL's refusal of bad text, and GDAL's PostgreSQL driver's (it checks first).
 _NOT_UTF8 = re.compile(r'invalid byte sequence for encoding "UTF8"|Non UTF-8 content found', re.I)
+# GDAL calls a field JSON when its values are of several types, numbers and text for example,
+# and writes the text without quotes. The word is the same in every language of PostgreSQL.
+_NOT_JSON = re.compile(r"\bjson\b")
 
 # Progress: detecting layers, then loading (by feature count), then completing.
 PROBE_DONE = 0.05
@@ -397,6 +400,8 @@ def ogr2ogr_args(
         args += ["-a_srs", plan.assign_srs]
     if plan.drop_defaults:
         args.append("-unsetDefault")  # of all columns: GDAL can't leave out one
+    if plan.json_as_text:
+        args += ["-mapFieldType", "String(JSON)=String"]
     return args
 
 
@@ -701,27 +706,33 @@ class _Ingest(TableRun):
 
             # Recorded before the run, so a partial table is dropped on failure.
             self.created.append(plan.table)
-            try:
-                gdal.run_tool(
-                    ogr2ogr_args(
-                        plan,
-                        config=key_config,
-                        conninfo=conninfo,
-                        schema=self.schema,
-                        comment=self.comment,
-                    ),
-                    env=env,
-                    timeout=self.remaining(),
-                    on_progress=on_progress,
-                    should_stop=self.should_stop,
-                )
-            except gdal.ToolFailed as e:
-                if _NOT_UTF8.search(e.result.stderr):
-                    raise IngestError(NOT_UTF8) from e
-                message = gdal_message(e.result.stderr, self.filename, self._local())
-                if "spatial_ref_sys" in e.result.stderr:
-                    message = "its coordinate reference system is not known to PostGIS"
-                raise IngestError(f'Loading layer "{plan.name}" failed: {message}') from e
+            while True:
+                try:
+                    gdal.run_tool(
+                        ogr2ogr_args(
+                            plan,
+                            config=key_config,
+                            conninfo=conninfo,
+                            schema=self.schema,
+                            comment=self.comment,
+                        ),
+                        env=env,
+                        timeout=self.remaining(),
+                        on_progress=on_progress,
+                        should_stop=self.should_stop,
+                    )
+                    break
+                except gdal.ToolFailed as e:
+                    if _NOT_JSON.search(e.result.stderr) and not plan.json_as_text:
+                        plan.json_as_text = True
+                        self._drop_table(plan.table)  # with the rows before the one that failed
+                        continue
+                    if _NOT_UTF8.search(e.result.stderr):
+                        raise IngestError(NOT_UTF8) from e
+                    message = gdal_message(e.result.stderr, self.filename, self._local())
+                    if "spatial_ref_sys" in e.result.stderr:
+                        message = "its coordinate reference system is not known to PostGIS"
+                    raise IngestError(f'Loading layer "{plan.name}" failed: {message}') from e
             with self.db.connect(load=True) as conn:
                 if plan.driver == "CSV":
                     self._drop_rows_without_geometry(conn, plan)

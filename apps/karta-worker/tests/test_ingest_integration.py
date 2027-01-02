@@ -990,6 +990,31 @@ def load_points(env: Env, data: bytes, filename: str = "sites.geojson") -> dict[
     return env.layer(result["layer_ids"][0])
 
 
+@pytest.mark.parametrize("before", [2, 70_000])
+def test_a_field_with_numbers_and_text_becomes_text(env: Env, before: int) -> None:
+    """GDAL calls it JSON, and PostgreSQL refuses the text. With many rows before it, the
+    first of them are in the table already."""
+    codes: list[Any] = [110000] * before + ["100000_JD"]
+    rows = [({"code": code}, point(106.8, -6.2)) for code in codes]
+    layer = load_points(env, geojson(rows), "china.geojson")
+    found = env.q(
+        sql.SQL("SELECT code, count(*) AS n FROM {} GROUP BY code ORDER BY n").format(
+            sql.Identifier(layer["source_schema"], layer["source_table"])
+        )
+    )
+    assert [(r["code"], r["n"]) for r in found] == [("100000_JD", 1), ("110000", before)]
+
+
+def test_a_field_with_json_stays_json(env: Env) -> None:
+    layer = load_points(env, geojson([({"tags": {"a": 1}}, point(106.8, -6.2))]))
+    (row,) = env.q(
+        sql.SQL("SELECT tags FROM {}").format(
+            sql.Identifier(layer["source_schema"], layer["source_table"])
+        )
+    )
+    assert row["tags"] == {"a": 1}
+
+
 def notifications(conn: psycopg.Connection) -> list[dict[str, Any]]:
     return [json.loads(n.payload) for n in conn.notifies(timeout=1.0, stop_after=50)]
 

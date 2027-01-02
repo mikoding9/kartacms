@@ -6,6 +6,14 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.19.2] - 2027-01-02
+
+A fix for loading files. Upgrading from 0.19.0 or 0.19.1 is `KARTA_VERSION=0.19.2`, `docker compose pull` and `docker compose up -d`: no migration, no new setting. From an older version, follow the notes of 0.19.0 below.
+
+### Fixed
+
+- **A GeoJSON file loads when one field has numbers in some features and text in others,** such as `110000` and `"100000_JD"`. It failed with "COPY statement failed". Such a field now becomes text. Files that loaded before load as they did.
+
 ## [0.19.1] - 2027-01-02
 
 A fix for the worker. Upgrading from 0.19.0 is `KARTA_VERSION=0.19.1`, `docker compose pull` and `docker compose up -d`: no migration, no new setting. From an older version, follow the notes of 0.19.0 below.
