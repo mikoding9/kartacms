@@ -26,9 +26,9 @@ Two clients, both configured from the same storage settings: endpoint, bucket, p
 
 ## Task runner
 
-Built on the Hatchet Python SDK. It pulls queued and scheduled tasks, validates payloads against the shared JSON Schema, handles retries and cancellation, and writes status, progress and results to the `jobs` table for every task.
+Built on [Workhorse](https://github.com/stablemates/workhorse), whose queue is in the `karta` database (D-279). `karta_worker/queue.py` and `queue_pool.py` are the only modules that know it. The worker takes queued and scheduled tasks, validates payloads against the shared JSON Schema, handles retries and cancellation, and writes status, progress and results to the `jobs` table for every task.
 
-At start it waits up to two minutes each for PostgreSQL and for Hatchet's gRPC and REST addresses (`startup.py`, D-144), so a Compose combination may start it before them. A refused password or a missing database stops it at once.
+At start it waits up to two minutes for PostgreSQL (`startup.py`, D-144), so a Compose combination may start it before its database. Then it waits for `karta-app`, which installs and upgrades the queue, however long that takes. A refused password or a missing database stops it at once.
 
 The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). That role has:
 
@@ -42,34 +42,44 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 - SELECT, INSERT and UPDATE on `recipes`, SELECT, INSERT and DELETE on `recipe_sources`, INSERT on `layer_schedules`, and SELECT and DELETE on `kept_layers`, for layers made from others (D-253). Whether a person may use a layer it asks the function `karta.recipe_may_use`, since it can't read accounts;
 - SELECT, INSERT, UPDATE and DELETE on `tools`, for the custom tools it finds (D-260);
 - SELECT on registered user tables;
+- read/write on the tables of the job queue in `workhorse`, without owning them (D-280);
 - DDL only in the `karta_data` schema.
 
 `statement_timeout` is set on each connection from configuration (D-050).
 
-It runs at most `KARTA_WORKER_SLOTS` tasks at once (`slots.py`, D-210); some tasks have a lower limit of their own over all workers, such as exports. A job waits up to 24 hours for its turn (`waiting.py`, D-215): every task that a job row starts sets `schedule_timeout=WAIT_LIMIT`, because Hatchet drops a run after 5 minutes otherwise. The scheduled tasks keep those 5 minutes.
+How each task runs is in `packages/schemas/jobs/tasks.json`, which karta-app reads too (D-279): its queue, the key of which only one may run at a time, a limit over all workers, its attempts, and its time. A worker has places for each queue, so quick work never waits behind loads and builds:
 
-Building map tiles, preparing an image and making a layer from others are heavy: each takes two fifths of the slots, so a worker runs two of them at once and keeps places for small jobs (`heavy_slot_cost`, D-239). Hatchet knows one cost for each task, so all workers of an installation need the same `KARTA_WORKER_SLOTS`. When a worker dies with such a task, Hatchet starts it at most twice more; then the check for lost jobs marks the job as failed.
+| Queue | Tasks | At once in one worker |
+|---|---|---|
+| `heavy` | Building map tiles, preparing an image, making a layer from others | 2 |
+| `loads` | Vector ingest | 8 |
+| `light` | Everything else, such as exports, sprites, attachments, purges and the cleanup | 12 |
 
-Loads (`vector_ingest`, `raster_build`, `recipe_run`) have a fair share (`loads.py`, D-223): Hatchet runs `KARTA_USER_LOAD_CONCURRENCY` of each for one person at once. The key is `additional_metadata.person`, which `karta-app` sends beside the payload (`jobs/loads.ts`). As they wait for the person's own earlier ones too, they may wait 72 hours.
+- **Limits over all workers:** `KARTA_USER_LOAD_CONCURRENCY` (4) of each kind of load (`vector_ingest`, `raster_build`, `recipe_run`) for one person (D-223), `KARTA_EXPORT_CONCURRENCY` (2) exports, and one import of photos. Loads and heavy jobs of several people take turns.
+- **How long a job may wait** is checked by karta-app: 24 hours, and 72 for loads, which wait for the person's own earlier ones too (D-215).
+- **When a worker dies or falls silent,** another takes its runs after about a minute (at once when it is on the same machine and the process is gone). That costs an attempt. A task has three, so a file that kills the worker stops doing so. The cleanup has one, and the import of photos six.
+- **A planned stop costs no attempt.** Short jobs have 1.5 seconds to finish. The others clear away what they made, and go back to the queue for another worker or for the next start. All of it fits in the 10 seconds that Docker gives.
+- **While PostgreSQL is away,** a job at work waits for it, 10 minutes at most. When the outage ended the attempt, as in a load whose connection broke, the next attempt begins the job again. Only the last one records a failure.
+- **A job that has ended is over for the queue too.** After a task, its row in `jobs` is asked. A failure that the task recorded is not tried again.
 
 - `karta_worker/db.py` opens every connection, as `KARTA_WORKER_DATABASE_URL` (or `KARTA_DATABASE_URL` when that is not set). It adds `-c statement_timeout=…` to the connection options from `KARTA_DB_STATEMENT_TIMEOUT` (default `30s`).
 - Loading data gets a longer limit, `KARTA_DB_LOAD_STATEMENT_TIMEOUT` (default `1h`). `ogr2ogr` gets it through `PGOPTIONS`, and its password through `PGPASSWORD`, never on the command line.
 - `karta_worker/jobs.py` writes the job record with the guarded updates of the M2 contract:
-  - start: `running` and one more attempt, only from `queued` or `running`. No row means the job was cancelled or finished, and the task returns at once. It also stores its own Hatchet run id when the row has none, so karta-app can ask Hatchet about the job (D-155).
+  - start: `running` and one more attempt, only from `queued` or `running`. No row means the job was cancelled or finished, or belongs to another run, as after a retry, and the task returns at once.
   - progress: at most every 2 s or 5 %; the row is also checked every 5 s, so a cancel is noticed while a tool runs.
-    - When the database is slow or away, these checks and writes are tried again every 5 s and the work goes on (D-273). Each gives up after 10 s. After 10 minutes without an answer, the job fails. The start and the end of a job are not tried again.
+    - When the database is slow or away, these checks and writes are tried again every 5 s and the work goes on (D-273). Each gives up after 10 s. After 10 minutes without an answer, the attempt ends. The start and the end of a job wait for the database as long (D-279).
   - complete: in the caller's transaction, after the catalog writes. If the job is no longer `running`, the whole transaction rolls back.
   - fail: a short message for people, without credentials, at most 500 characters.
 - The worker never overwrites a `cancelled` job.
-- **Only the latest attempt writes to a job** (D-246). Hatchet gives a run to another worker when the first one is silent for 30 seconds, and the first may still be alive. Each update names the attempt it belongs to, so an old attempt that wakes up finds that the row isn't its own, and stops.
+- **Only the latest attempt writes to a job** (D-246). The queue gives a run to another worker when the first one was silent for a minute, and the first may still be alive. Each update names the attempt it belongs to, so an old attempt that wakes up finds that the row isn't its own, and stops.
 - `karta_worker/job_run.py` holds the life of an attempt for the tasks that make something: start, temporary directory, stop checks, time limit, and the endings. A task says what it does (`work`), what to delete when it ends early (`discard`) and what else must know that it failed (`release`, such as the upload). An attempt deletes only what it made itself, under names that no other attempt uses: a table's name and an export's key hold the attempt's number, and builds have ids of their own.
-- Payloads are validated with the models generated from `packages/schemas/jobs`. All tasks have Hatchet retries off; a retry is a new run started from the API.
+- Payloads are validated with the models generated from `packages/schemas/jobs`. A retry that a person asks for is a new run, started from the API.
 
 ## Catalog writes
 
 The worker writes the catalog rows for what it produces, in the same transaction that completes the job, and sends the NOTIFY on the `karta_catalog` channel that invalidates `karta-app`'s catalog cache (D-049).
 
-- **Ingest**: inserts the layer (private, live mode) and its starting style through the shared SQL function `karta.register_layer(...)` (D-058), and marks the upload done. A **re-ingest** (`layer_id` in the payload, D-116, D-117) loads one table of the new file into a new table, then in one transaction checks it against the layer (geometry family; row rules, feature-id column and time attribute against the new columns, removed only with `allow_dropped_columns`), describes it with `karta.describe_source`, points the layer at it, bumps the revision, and records the old table in `karta.retired_tables` for `cleanup`. For a published layer it also records a `vector_tile_build` and enqueues it after commit through `karta_worker/queue.py`, the worker's only Hatchet-enqueueing module (D-118). A raster replace is a `raster_build` with the layer and a new upload: it builds into new keys and swaps the build, as a reprocess does.
+- **Ingest**: inserts the layer (private, live mode) and its starting style through the shared SQL function `karta.register_layer(...)` (D-058), and marks the upload done. A **re-ingest** (`layer_id` in the payload, D-116, D-117) loads one table of the new file into a new table, then in one transaction checks it against the layer (geometry family; row rules, feature-id column and time attribute against the new columns, removed only with `allow_dropped_columns`), describes it with `karta.describe_source`, points the layer at it, bumps the revision, and records the old table in `karta.retired_tables` for `cleanup`. For a published layer it also records a `vector_tile_build` and adds its run to the queue in the same transaction, with `add_run` in `karta_worker/queue.py` (D-118, D-279). A raster replace is a `raster_build` with the layer and a new upload: it builds into new keys and swaps the build, as a reprocess does.
 - **The upload's team** (`team_id` in the payload of a `vector_ingest` or `raster_build` that makes new layers, D-169): `karta_worker/teams.py` gives it `read`, `export`, `manage` and, for vectors, `write` on each layer the job creates, in the transaction that creates them. It is the only place the worker inserts permission rows, and it never changes or removes one there. If the team is gone by then, the layers are for admins only and the result has `team_gone`. A replace gives nothing.
 - **A publisher's replace** has `keep_row_rules` in its payload: when the new data lacks a column that a row rule uses, the job fails and the layer is untouched, even with `allow_dropped_columns` (D-169). A schedule's replace also has `refuse_empty`: it fails when the new table has no rows and the old one has some (D-176).
 - **A replace of a layer with attachments** fails with their number and leaves the layer as it was, unless the payload has `drop_attachments` (D-186). It counts them in the swap's transaction, under the layer's lock, which adding one takes too. With `drop_attachments` all of the layer's attachments are marked deleted, by whoever started the job, and the result has `attachments_removed`. `karta_worker/attachments.py` says which attachments are a layer's own and count; the server has the same rule. One whose file hasn't come 15 minutes after it was added, when its upload address ends, doesn't count.
@@ -114,7 +124,7 @@ The worker writes the catalog rows for what it produces, in the same transaction
 | Empty layer | | | New table in `karta_data`, registered as a layer (D-179) | `karta-app` |
 | Field change | | The layer's catalogue rows | One column of its table, and what names it (D-178) | `karta-app` |
 | Drop uploaded table | | Layer being deleted | Drops its table in `karta_data` (the worker owns it) | `karta-app`, when a layer made from an upload is deleted |
-| Cleanup | | PostgreSQL and storage, to find old files | Deletes superseded builds and files with no build row after the grace period, expired exports, icon, sprite and font files nothing points at, and old attachments (D-081, D-157, D-187) | Hatchet schedule (`KARTA_CLEANUP_CRON`) |
+| Cleanup | | PostgreSQL and storage, to find old files | Deletes superseded builds and files with no build row after the grace period, expired exports, icon, sprite and font files nothing points at, and old attachments (D-081, D-157, D-187) | A schedule of the queue (`KARTA_CLEANUP_CRON`) |
 | Sprite build | spreet | Uploaded SVG icons | Sprite sheets in storage | `karta-app` |
 | Glyph build | build_pbf_glyphs | Uploaded font | Glyph files in storage | `karta-app` |
 
@@ -142,17 +152,17 @@ Notes:
   - `vector_files.py` loads the result with GDAL's GeoPackage driver alone and hardened settings, and checks the layer, its fields and its shapes.
 
 - Tile-cache purge (D-076):
-  - Each run is a job of type `tile_cache_purge`. `karta-app` enqueues one per layer after a cached layer's revision is bumped, when the layer leaves cached mode, and when someone who manages it empties its cache; it skips the enqueue when that layer already has a queued purge. Hatchet runs one purge per layer at a time.
+  - Each run is a job of type `tile_cache_purge`. `karta-app` enqueues one per layer after a cached layer's revision is bumped, when the layer leaves cached mode, and when someone who manages it empties its cache; it skips the enqueue when that layer already has a queued purge. The queue runs one purge per layer at a time.
   - A purge deletes tiles of old revisions, tiles past their layer's maximum age, and all tiles of layers that are no longer cached or no longer exist. Emptying a cache deletes all of a layer's tiles. Deletes run in batches of 5,000 rows.
   - The cleanup does the same for all layers every hour (D-247). It is the safety net for purges that were never enqueued, and it removes tiles that expired and those of deleted layers.
 - How the tile-cache purge is built (Milestone 6):
-  - Hatchet task `tile_cache_purge` in `tasks/tile_cache_purge.py` runs one layer's purge from the job `karta-app` recorded; its concurrency key is `input.layer_id`, one run at a time per layer. The cleanup calls the same function, `purge`, without a layer.
+  - The task `tile_cache_purge` in `tasks/tile_cache_purge.py` runs one layer's purge from the job `karta-app` recorded; its key is the layer, one run at a time per layer. The cleanup calls the same function, `purge`, without a layer.
   - A job without a layer is a sweep from before D-247. It is not retried.
   - Each batch is one statement in its own transaction: it picks at most 5,000 matching rows by `ctid`, deletes them and counts them per layer. The loop ends with the first batch that deletes fewer. A tile stored again meanwhile has a new `ctid`, so it is skipped.
   - Between batches the job row is checked, so a cancel stops the run; tiles already deleted stay deleted. The result is `{deleted, layers}`, the number of tiles and of layers that lost tiles.
   - `karta_worker` has only `SELECT` and `DELETE` on `tile_cache`.
 - How the vector tile build is built (Milestone 7, `tasks/vector_tile_build.py`):
-  - Hatchet task `vector_tile_build`, concurrency key `input.layer_id` (one build per layer, round robin), no retries. Its time limit is `KARTA_BUILD_TIMEOUT_SECONDS` (default 2 hours, at least 60), also Hatchet's execution timeout; the tools stop a minute earlier so the task can record the failure.
+  - The task `vector_tile_build`, in the queue `heavy`, one build per layer at a time. Its time limit is `KARTA_BUILD_TIMEOUT_SECONDS` (default 2 hours, at least 60), also in the queue; the tools stop a minute earlier so the task can record the failure.
   - It checks the layer (a vector layer from a table or an upload) and the zoom range: `min_zoom` is the layer's, and the payload's `max_zoom` must lie between it and `min(layer max zoom, 16)`.
   - Export: one `SELECT` composed with `psycopg.sql` (quoted identifiers only, rule 14), run first with `LIMIT 0` as the worker's role, so a missing grant fails at once with "The worker cannot read <schema>.<table>. The database owner must grant SELECT on it to karta_worker." Then `ogr2ogr -if PostgreSQL -f GeoJSONSeq` writes it to a temp dir, with `PGOPTIONS` adding `TimeZone=UTC` and `DateStyle=ISO` and `-lco AUTODETECT_JSON_STRINGS=NO`. Rows without geometry, or with an empty one, are left out.
   - What goes in matches live tiles: the registered attributes by name; an integer primary key as the feature id (exported as `__karta_fid` and given to tippecanoe with `--use-attribute-for-id`), not repeated as a property; smallint, integer, bigint, real, double precision, boolean and text-like columns with their own type; every other type through its text output (`::text`: numeric `12.50`, dates, uuid, arrays), json and jsonb as their JSON text, timestamps in UTC. The geometry is `ST_Force2D(ST_Transform(geom, 4326))`.
@@ -161,14 +171,14 @@ Notes:
   - The file goes to `builds/<layer id>/<build id>.pmtiles` (a new uuid, rule 7) with multipart upload. The completing transaction locks the layer row, inserts the build, supersedes the previous one, points the layer at the new one with `mode = 'published'`, notifies and completes the job. Result `{build_id, size, min_zoom, max_zoom, features}`.
   - A failure or cancel deletes the uploaded file (best effort) and changes nothing in the catalog; temp files are always removed.
 - How the export is built (Milestone 11, `tasks/export.py`, D-097 to D-100):
-  - Hatchet task `export`, at most `KARTA_EXPORT_CONCURRENCY` (2) at once, no retries, time limit `KARTA_EXPORT_TIMEOUT_SECONDS` (1 hour). The payload names the `exports` row and carries at most two row rules as JSON: the requester's rule and the export's own area and filters (D-098). For someone in several teams the first is the union of the rules of the teams that may export (D-166).
+  - The task `export`, at most `KARTA_EXPORT_CONCURRENCY` (2) at once over all workers, time limit `KARTA_EXPORT_TIMEOUT_SECONDS` (1 hour). The payload names the `exports` row and carries at most two row rules as JSON: the requester's rule and the export's own area and filters (D-098). For someone in several teams the first is the union of the rules of the teams that may export (D-166).
   - `karta_worker/rules.py` compiles the rules with the same meaning as the server's compiler; the shared cases in `packages/schemas/rules/fixtures/row_rules.json` run against PostgreSQL on both sides. Identifiers are `sql.Identifier`; constants are `sql.Literal`, quoted by psycopg with a fixed cast, because `ogr2ogr -sql` takes one finished statement. No SQL comes from the payload.
   - The `SELECT` is the build's (`karta_worker/layer_sql.py`): the chosen registered attributes, the feature id under its own name, `ST_Transform` to the target system in PostGIS. It is checked with `LIMIT 0` for the grant, then counted: above `KARTA_EXPORT_MAX_FEATURES` the job fails with a plain message.
   - `ogr2ogr` writes GeoPackage (with the layer's title and description), GeoJSON (RFC 7946), CSV (`X`,`Y` for points, else WKT), FlatGeobuf, KML, or Shapefile, split per geometry type when the column allows several and zipped. Rows without geometry are kept. A file over `KARTA_EXPORT_MAX_BYTES` fails the job.
   - The file goes to `exports/<export id>/<filename>`, or `…/2-<filename>` for a second attempt (D-246); the completing transaction sets its key, size and feature count. A failure or cancel deletes what was uploaded.
   - Cleanup deletes expired exports (deleting one in the API expires it), exports whose layer or requester is gone, and files under `exports/` with no row after the grace period; never an export whose job is still queued or running.
 - How raster processing is built (Milestone 12, `tasks/raster_build.py`, `karta_worker/raster.py`, D-102 to D-106):
-  - Hatchet task `raster_build`, concurrency key `input.upload_id`, no retries, time limit `KARTA_BUILD_TIMEOUT_SECONDS`. It first checks that free temp space is at least 3 × the upload.
+  - The task `raster_build`, in the queue `heavy`, one per upload at a time, time limit `KARTA_BUILD_TIMEOUT_SECONDS`. It first checks that free temp space is at least 3 × the upload.
   - Opening: GTiff, COG, JP2OpenJPEG, HFA and AAIGrid only, checked after opening; anything with subdatasets is refused, and so is a VRT, even renamed. A zip must hold exactly one raster; its sidecars (`.prj`, `.aux.xml`) are read. GDAL may read only the one upload object.
   - Inspection (`gdalinfo -json -stats`) and a proposal: RGB(A) Byte or a palette → imagery; one numeric band → data (elevation when the band or file name says so; categorical for one 8-bit band without a colour table, which makes the warp nearest, D-107); otherwise multiband (bands 1–3, percent stretch). Refused above `KARTA_RASTER_MAX_PIXELS`, without georeferencing, or when the system cannot be transformed to Web Mercator.
   - The COG: the COG driver with `TILING_SCHEME=GoogleMapsCompatible`, 256-pixel blocks, overviews, at most `KARTA_RASTER_MAX_ZOOM`. This file is canonical: download and redirect.
@@ -178,7 +188,7 @@ Notes:
   - A failure or cancel deletes both files and changes nothing.
 - Since Milestone 16 the cleanup also drops tables a re-ingest retired (`karta.retired_tables`), once they are older than the grace period and no layer points at them (D-117). Those of a layer made by a recipe go after ten minutes, and a run drops the old ones of its own layer first (D-253): every run leaves one, and no signed address points at a table.
 - How the cleanup is built (Milestone 7, `tasks/cleanup.py`, D-081):
-  - Hatchet task `cleanup` on the cron in `KARTA_CLEANUP_CRON` (default `0 * * * *`; `off` for none, any other value must have five fields). How `off` takes effect is under **Schedules** below. One run at a time; a run due while one is going is dropped. It inserts its own job row (type `cleanup`, payload `{job_id}`, no layer) and is not retried from the API.
+  - The task `cleanup` on the cron in `KARTA_CLEANUP_CRON` (default `0 * * * *`; `off` for none, any other value must have five fields). How `off` takes effect is under **Schedules** below. One run at a time. It inserts its own job row (type `cleanup`, payload `{job_id}`, no layer) and is not retried from the API.
   - First, superseded builds older than `KARTA_BUILD_GRACE_PERIOD` that no layer points at: the file is deleted, then the row, each in a short step. Then orphaned files: objects under `builds/` named `<layer id>/<build id>.pmtiles` (or `.tif`, Milestone 12) with no `builds` row, whose last-modified time is older than the grace period.
   - All files that nothing points at (builds, exports, pictures, icons, sprites, fonts, attachments) go through one function, `_sweep_files`. It asks what is unused for a batch at once and again right before deleting. Keys of any other shape are logged and kept. A storage error is logged and counted (`build_errors`, `export_errors`, `thumbnail_errors`, `asset_errors`, `attachment_errors`) and the run goes on.
   - Since D-157, files under `sprites/` and `fonts/` that nothing points at: an icon's SVG or a font's source with no row, and the files of a sprite or glyph build that is not the current one. A file goes only when it is older than the grace period, its set or font is gone or has not changed for the grace period (the file's date is when it was built, not when it was replaced), and no `sprite_build` or `glyph_build` of it is queued or running. This is checked per icon, source or build directory, once per listed batch and again right before deleting. The result adds `deleted_asset_files`.
@@ -205,13 +215,13 @@ Notes:
 - How vector ingest is built (Milestone 2):
   - The upload's extension picks the one driver that may open it (`-if`): `.gpkg` GPKG, `.geojson`/`.json` GeoJSON, `.fgb` FlatGeobuf, `.zip` ESRI Shapefile, `.csv` CSV, `.kml` and `.kmz` KML. The driver `ogrinfo` reports must match.
   - A zip is read through `/vsizip//vsis3/`. The worker lists its members with range reads of the zip's central directory, and loads each `.shp` that has its `.shx` and `.dbf`. Member names with `..`, absolute paths or control characters are ignored.
-  - Hardening, besides `-if`: `CPL_VSIL_CURL_ALLOWED_FILENAME` is set to the upload's `/vsis3/` path, so GDAL refuses every other remote path, and `/vsicurl/` URLs too. Remote resources may not open local files, SQLite formats may not reach other files, and VRT's Python and raw-file features are off. Each tool has a timeout and is killed with its process group. Its environment is built from scratch, so it never sees `HATCHET_*` or `KARTA_*` variables.
+  - Hardening, besides `-if`: `CPL_VSIL_CURL_ALLOWED_FILENAME` is set to the upload's `/vsis3/` path, so GDAL refuses every other remote path, and `/vsicurl/` URLs too. Remote resources may not open local files, SQLite formats may not reach other files, and VRT's Python and raw-file features are off. Each tool has a timeout and is killed with its process group. Its environment is built from scratch, so it never sees `KARTA_*` variables.
   - `ogr2ogr` writes with COPY into `<data schema>.<table>`: primary key `karta_fid` (bigint), geometry column `geom` with a GiST index, `PROMOTE_TO_MULTI` for everything but points. Tables without a geometry column (GeoPackage attribute tables) are skipped. Then the worker runs `ANALYZE`, so the extent comes from statistics.
   - Table names: the cleaned name (at most 50 characters) plus 12 hex characters from a hash of the job id, the attempt and the layer's index, so each attempt loads into tables of its own (D-246). If another table already has a name, the next hash is used.
   - Each table gets a comment, `kartaCMS: loaded from upload <id> by job <id>`. That is how a retry finds what an earlier attempt left: it drops tables with its comment that no layer uses, or leaves one that is still held to the cleanup (`karta.retired_tables`).
   - Progress: 5 % after reading the file, up to 95 % while loading (split by feature count), then 100 % with the completing transaction.
-  - On a cancel from the app the worker drops its tables and marks the upload `failed` ("Loading was cancelled."); the job stays `cancelled`. If Hatchet stops the run (its timeout) while the job is still `running`, the worker marks both failed.
-  - The whole run is limited by `KARTA_INGEST_TIMEOUT_SECONDS` (default 2 hours), also Hatchet's execution timeout.
+  - On a cancel from the app the worker drops its tables and marks the upload `failed` ("Loading was cancelled."); the job stays `cancelled`. If the run's time is over while the job is still `running`, the worker marks both failed.
+  - The whole run is limited by `KARTA_INGEST_TIMEOUT_SECONDS` (default 2 hours), also in the queue.
 - Dropping an uploaded table refuses while a layer still points at it, uses quoted identifiers and `IF EXISTS`, and works only in the data schema.
 - Cleanup deletes a superseded build only after a grace period: 24 hours by default, configurable, and never shorter than the catalog-cache TTL or the signed-URL lifetime (D-052). A `karta-app` replica may still point at the old build until its cache is invalidated, and a signed URL stays valid for its lifetime.
 - There are nine tasks in version 1: the eight of D-022 and dropping an uploaded table (D-049).
@@ -221,7 +231,7 @@ Notes:
   - spreet runs twice, `spreet --minify-index-file <dir> <out>/sprite` and the same with `--retina` for `sprite@2x`. Each index must list exactly the set's icons.
   - spreet refuses an empty dir, so a set without icons gets `{}` and a 1x1 transparent PNG at both ratios.
   - The four files go to `sprites/<set id>/builds/<new uuid>/`, and `storage_prefix` is that dir without a trailing slash. Old builds stay for the cleanup task (rule 7).
-  - The result is `{revision, icons}`. Hatchet runs one build per set at a time (a concurrency key on the set id), in order, so an older build never replaces a newer one.
+  - The result is `{revision, icons}`. The queue runs one build per set at a time (its key is the set), but not always in order. A build of an older revision never replaces a newer one.
   - Timeout 10 minutes. On a failure or cancel the files of that run are deleted.
 - Glyph build (D-064, Milestone 3):
   - It downloads the font as `source.ttf` or `source.otf` and runs `build_pbf_glyphs <font dir> <out dir>`.
@@ -245,7 +255,7 @@ Notes:
   - The zip is read in place, through range requests, by code that trusts none of what its directory says (`untrusted_zip.py`). At most 10 000 files and 16 GB unpacked, counted while reading. A zip refused as a whole is a job that succeeded, with `{refused}`, and an import that `failed` with the message.
   - Each file is held to `KARTA_ATTACHMENT_MAX_BYTES`, and each feature to `KARTA_ATTACHMENTS_PER_FEATURE`, so the worker needs both as `karta-app` has them.
   - Adding uses the code of a single photo. Each file is settled in one short transaction that locks the layer, the import and the job, in this order, and checks that the data is the same, the feature is there, it lacks this content and has room. The file is marked `added` in the same transaction, so an attempt that breaks off is taken up by the next without adding anything twice.
-  - One import runs at a time, over all workers. An attempt ends itself before its 8 hours are over, and Hatchet starts the next, up to 5 times. The same when storage or the database is away: together the attempts bridge about 11 minutes.
+  - One import runs at a time, over all workers. An attempt ends itself before its 8 hours are over, and the queue starts the next, up to 5 times. The same when storage or the database is away: together the attempts bridge about 11 minutes.
   - The names are given as they are written, in NFC; only PostgreSQL lowers them, in `karta-app`'s matching.
   - When an import is over, its zip is deleted and the upload set to `aborted`. The row stays for 8 days, so that a file that comes late is deleted too.
 - spreet and build_pbf_glyphs run like the GDAL tools: a timeout, their own process group, and an environment built from scratch.
@@ -254,8 +264,7 @@ Notes:
 
 ```mermaid
 flowchart TB
-  hatchet[["Hatchet Lite<br/>queue and cron schedules"]]
-  runner["Task runner<br/>Hatchet Python SDK"]
+  runner["Task runner<br/>Workhorse"]
   subgraph tasks["Tasks"]
     ingest["Vector ingest<br/>ogr2ogr"]
     tiles["Vector tile build<br/>tippecanoe"]
@@ -269,9 +278,9 @@ flowchart TB
     attachment["Attachment<br/>Pillow, in its own process"]
     recipe["Recipe<br/>PostGIS"]
   end
-  pg[("PostgreSQL + PostGIS")]
+  pg[("PostgreSQL + PostGIS<br/>with the job queue and its schedules")]
   s3[("S3-compatible storage")]
-  runner -->|"pulls queued and scheduled tasks"| hatchet
+  runner -->|"takes queued and scheduled tasks"| pg
   runner -->|"runs"| tasks
   runner -->|"job status, results, as karta_worker"| pg
   ingest -->|"loads table into karta_data,<br/>inserts layer and starting style"| pg
@@ -311,12 +320,10 @@ flowchart TB
 
 ## Schedules (D-112)
 
-One task of the worker runs on a Hatchet cron: `cleanup` (`KARTA_CLEANUP_CRON`). Hatchet stores a cron trigger per scheduled workflow, so the environment alone doesn't stop a schedule. At start, before it registers its workflows, the worker reconciles them (`schedule.py`):
+One task of the worker runs by itself: `cleanup`, at the times in `KARTA_CLEANUP_CRON` (UTC). At start the worker writes its schedule into the queue (`_set_schedules` in `queue.py`):
 
-- it deletes every cron trigger of that workflow whose expression the environment doesn't set, including triggers made in Hatchet's dashboard or API;
-- for a schedule set to `off`, it cancels the workflow's queued and running runs, so a run the cron queued earlier doesn't still happen;
-- `tile_cache_sweep`, a task from before D-247, counts as `off`, because Hatchet keeps the cron of a task that is gone.
-- Registration then sets the cron declared in code. A changed expression replaces the old one; `off` leaves none.
+- a changed expression replaces the old one, and with `off` there is none;
+- with `off` it also cancels a cleanup that waits or runs, so that one queued earlier doesn't still happen;
+- after a time without a worker, one missed run is made up for, not each.
 
-The change takes effect when a worker starts with the new value. With several workers, start them all with the same values: each one reconciles. The reconcile uses Hatchet's REST API (`HATCHET_CLIENT_SERVER_URL`; Compose sets `http://hatchet-lite:8888`, since the token names `localhost`). If the API can't be reached, the worker logs the error and still starts.
-
+The change takes effect when a worker starts with the new value. With several workers, start them all with the same values: each one writes the schedule.
