@@ -80,6 +80,11 @@ OVERDUE_SQL = """
 UPDATE karta.jobs SET status = 'failed', error = %s, finished_at = now()
 WHERE run_id = %s AND status IN ('queued', 'running')
 """
+# Less than the task's limit when a planned stop gave the run back: the time before counts.
+TIME_LEFT_SQL = """
+SELECT extract(epoch FROM attempt_timeout_at - clock_timestamp()) AS seconds
+FROM workhorse.task_runtime WHERE task_id = %s::uuid
+"""
 RELEASE_SQL = "SELECT workhorse.release_owned_v1(%s::uuid, %s, %s)"
 RELEASE_ALL_SQL = """
 SELECT workhorse.release_owned_v1(task_id, worker_id, fence_token)
@@ -229,7 +234,8 @@ class QueueWorker:
         task, token = context.task, context.cancellation
         claim = (task.id, worker.worker_id, task.fence_token)
         # A schedule of Workhorse's gives no time limit.
-        timeout = (task.execution_timeout_ms or TASKS[name]["timeoutSeconds"] * 1000) / 1000
+        left = next(iter(self._pool.rows(TIME_LEFT_SQL, (str(task.id),))), {"seconds": None})
+        timeout = float(left["seconds"] or TASKS[name]["timeoutSeconds"])
         end = time.monotonic() + timeout - END_SPARE
 
         def stop() -> Stop | None:

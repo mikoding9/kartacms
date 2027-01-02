@@ -406,6 +406,22 @@ def test_a_planned_stop_gives_jobs_back(env: Env) -> None:
     env.until(lambda: env.said("start", f"{long} 2") and env.said("start", f"{deaf} 2"))
 
 
+def test_the_time_before_a_planned_stop_counts(env: Env) -> None:
+    """Workhorse's limit does; ours has to come before it, or the run would start again."""
+    first = env.worker()
+    job_id = env.add("wait:60", timeout=25)
+    env.started(job_id)
+    time.sleep(5)
+    first.send_signal(signal.SIGTERM)
+    assert first.wait(10) == 0
+    env.worker()
+    env.ended(job_id, 15)
+    time.sleep(6)
+    assert env.state(job_id) == ("failed", 2)
+    assert env.in_queue(job_id) == ("failed", 1)
+    assert env.said("start", job_id) == 2
+
+
 def test_a_worker_that_gets_its_own_job_again_waits_for_it(env: Env) -> None:
     """Workhorse tells the old attempt nothing, and would run both at once."""
     env.worker(HEARTBEAT_MS=3000)
