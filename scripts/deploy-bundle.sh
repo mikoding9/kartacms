@@ -22,7 +22,7 @@ cd "$root"
 files=(
   LICENSE
   deploy/compose.yaml deploy/compose.external-s3.yaml deploy/compose.full.yaml deploy/compose.utils.yaml
-  deploy/compose.hatchet.yaml deploy/compose.storage.yaml
+  deploy/compose.storage.yaml
   deploy/compose.worker.yaml deploy/compose.app.yaml deploy/compose.background.yaml
   deploy/compose.tool-example.yaml
   deploy/compose/compose.postgres.yaml deploy/compose/compose.storage.yaml

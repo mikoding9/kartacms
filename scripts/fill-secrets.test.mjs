@@ -117,8 +117,6 @@ test("never changes the passwords of an installation with data", () => {
   for (const [env, options] of [
     [example, { volumes: ["other_x", "shop_postgres-data"] }],
     [example, { volumes: ["shop_rustfs-data"] }],
-    // An app server of 0.18 whose services all run elsewhere.
-    [`${example}HATCHET_CLIENT_TOKEN=abc\n`, {}],
     // Docker can't say, so it might have data.
     [example, { docker: false }],
   ]) {

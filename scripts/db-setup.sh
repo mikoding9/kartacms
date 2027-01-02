@@ -64,11 +64,6 @@ confirm=""
 confirm_given=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --no-hatchet)
-      # Until 0.18 it left out Hatchet's role and database. People's own scripts may still
-      # pass it: the version after 0.19 can drop it.
-      echo "--no-hatchet does nothing any more: Karta doesn't use Hatchet since 0.19." >&2
-      ;;
     --instance)
       instance="${2:-}"
       instance_name --instance "$instance"

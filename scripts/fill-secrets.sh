@@ -9,9 +9,9 @@
 #
 # An installation that has data keeps its passwords: PostgreSQL and storage have
 # them too, and a new one in .env alone would lock Karta out. The script takes it for one
-# when Docker has a data volume of this Compose project (postgres-data or rustfs-data), or
-# when HATCHET_CLIENT_TOKEN is set, which 0.18 and earlier needed. It then changes nothing
-# and names what to change by hand: docs/operations.md, "Replace a secret".
+# when Docker has a data volume of this Compose project (postgres-data or rustfs-data). It
+# then changes nothing and names what to change by hand: docs/operations.md, "Replace a
+# secret".
 #
 # It also leaves alone, and names, what belongs to a service that runs elsewhere: the
 # database passwords when KARTA_DATABASE_URL is set, and the storage keys when
@@ -94,20 +94,14 @@ fi
 
 # --- Is there data already? ------------------------------------------------------------
 installed=""
-# On a machine whose services all run elsewhere, the token of 0.18 is the only sign. This
-# check can go with the version after 0.19.
-if [[ -n "$(setting HATCHET_CLIENT_TOKEN)" ]]; then
-  installed="HATCHET_CLIENT_TOKEN is set"
-else
-  command -v docker >/dev/null || die "docker is required, to see whether this installation has data. Nothing was changed"
-  # Only the project's name is kept: the rest of this output holds the settings.
-  project="$(docker compose config 2>/dev/null | sed -n 's/^name: //p')" || project=""
-  [[ -n "$project" ]] || die "docker compose can't read this setup (try: docker compose config --quiet). Nothing was changed"
-  volumes="$(docker volume ls -q)" || die "Docker does not answer, so this can't see whether there is data. Nothing was changed"
-  for volume in postgres-data rustfs-data; do
-    if grep -qxF "${project}_$volume" <<<"$volumes"; then installed="Docker has the volume ${project}_$volume"; fi
-  done
-fi
+command -v docker >/dev/null || die "docker is required, to see whether this installation has data. Nothing was changed"
+# Only the project's name is kept: the rest of this output holds the settings.
+project="$(docker compose config 2>/dev/null | sed -n 's/^name: //p')" || project=""
+[[ -n "$project" ]] || die "docker compose can't read this setup (try: docker compose config --quiet). Nothing was changed"
+volumes="$(docker volume ls -q)" || die "Docker does not answer, so this can't see whether there is data. Nothing was changed"
+for volume in postgres-data rustfs-data; do
+  if grep -qxF "${project}_$volume" <<<"$volumes"; then installed="Docker has the volume ${project}_$volume"; fi
+done
 if [[ -n "$installed" ]]; then
   {
     echo "fill-secrets: nothing was changed. This installation has data ($installed), and its"
