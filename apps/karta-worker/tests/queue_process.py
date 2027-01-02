@@ -6,9 +6,11 @@ to LOG, a line each.
 """
 
 import ctypes
+import faulthandler
 import json
 import logging
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -88,7 +90,8 @@ def noop(payload: dict[str, Any], **run: Any) -> None:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level="INFO")
+    logging.basicConfig(level="INFO", format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    faulthandler.register(signal.SIGUSR1)  # where each thread is, for a test that fails
     for name, value in SETTINGS.items():
         setattr(jobs if hasattr(jobs, name) else queue, name, value)
     say("process", os.getpid())

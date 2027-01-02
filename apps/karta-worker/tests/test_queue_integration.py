@@ -224,6 +224,16 @@ class Env:
                 pytest.fail(f"it did not happen in {seconds} s\n{log}\n{self.output.read()}")
             time.sleep(0.05)
 
+    def exit_of(self, process: subprocess.Popen[bytes], seconds: float = 10) -> int:
+        """Its exit code; when it does not end in time, also where its threads are."""
+        try:
+            return process.wait(seconds)
+        except subprocess.TimeoutExpired:
+            process.send_signal(signal.SIGUSR1)
+            time.sleep(1)
+            self.output.seek(0)
+            pytest.fail(f"it did not end in {seconds} s\n{self.output.read()}")
+
     def started(self, job_id: str) -> None:
         self.until(lambda: self.said("start", job_id))
 
@@ -477,7 +487,7 @@ def test_a_stop_during_an_outage(env: Env) -> None:
     env.started(job_id)
     env.door.shut()
     worker.send_signal(signal.SIGTERM)
-    assert worker.wait(10) == 0
+    assert env.exit_of(worker) == 0
     env.door.open()
     env.worker()  # the sweep knows the dead process
     env.until(lambda: env.said("start", f"{job_id} 2"))
