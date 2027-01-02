@@ -12,6 +12,8 @@
 #   scripts/prod-smoke.sh <app-url> <storage-url>
 #   e.g. scripts/prod-smoke.sh http://app.localhost http://storage.localhost
 #
+# Needs bash, curl, python3, jq, and docs/automation.md beside scripts/, as in a checkout.
+#
 # Environment:
 #   KARTA_ADMIN_EMAIL, KARTA_ADMIN_PASSWORD  An admin account (required).
 #   SMOKE_TABLE           schema.table of a user table karta_app can read. When set,
@@ -66,7 +68,7 @@
 #                         that switching to cached is refused until the rules are
 #                         dropped, and that a disabled user is signed out (M8).
 #                         The user then runs the commands of docs/automation.md with
-#                         an API key (M29); needs jq.
+#                         an API key (M29).
 #   SMOKE_REMOTE_HOST     The host name or address under which kartaCMS reaches this
 #                         machine (127.0.0.1 for the dev servers, host.docker.internal
 #                         for the prod image). When set, a stub tile server is started
@@ -170,6 +172,12 @@ if [[ -n "$smoke_table" && "$smoke_table" != *.* ]]; then
 fi
 command -v curl >/dev/null || die "curl is required"
 command -v python3 >/dev/null || die "python3 is required"
+if [[ "$smoke_upload" != none && "$smoke_roles" == true ]]; then
+  # The last check needs both: say so now, not after a minute.
+  command -v jq >/dev/null || die "jq is required (or set SMOKE_ROLES=false)"
+  [[ -f "$(dirname "${BASH_SOURCE[0]}")/../docs/automation.md" ]] ||
+    die "docs/automation.md is required beside scripts/: run this from a checkout of the repository (or set SMOKE_ROLES=false)"
+fi
 
 tmp="$(mktemp -d)"
 jar="$tmp/cookies"

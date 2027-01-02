@@ -3,9 +3,9 @@ title: Quick start
 description: "Run Karta on your own machine and sign in."
 ---
 
-Run Karta on your own computer and sign in. You need Docker with Compose, and nothing else. The first start downloads about 1.1 GB, which takes about 5 GB on your disk.
+Run Karta on your own computer and sign in. You need Docker with Compose, and nothing else. [Docker Desktop](https://docs.docker.com/get-started/get-docker/) has both. On a Linux server, install [Docker Engine](https://docs.docker.com/engine/install/), which brings Compose too. The first start downloads about 1.1 GB, which takes about 5 GB on your disk.
 
-This setup is for trying Karta. It uses plain HTTP and addresses that work only on your machine. For a server that other people reach, follow [Install with Docker Compose](/docs/operate/docker-compose/).
+This setup is for trying Karta. It uses plain HTTP and addresses that work only on your machine. For a server that other people reach, follow [Install with Docker Compose](/docs/operate/docker-compose/). On a rented server, first [turn swap on](/docs/operate/requirements/#memory): most come without it.
 
 ## 1. Get the files
 

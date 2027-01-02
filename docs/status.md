@@ -147,7 +147,7 @@ Twelve more were on this list in December 2026 and are done in 0.9.0: the Back b
 - Email is sent inline without a retry: when the mail server is down, the admin copies the link, and a forgot-password request is lost (the user asks again). Only invite and reset emails exist. [D-120]
 - Several instances can share a PostgreSQL server and a storage server: nothing here creates, upgrades or backs up instances as a group. One instance's database and logins are removed with `scripts/db-setup.sh --remove-instance`; its files in storage are removed by hand. No figure for how many fit on a machine is published here, and the defaults of the limits are not tuned. [D-209, D-210, D-255]
 - The job queue has no page of its own: the panel shows the jobs, and the queue is read with SQL ([`operations.md`](operations.md#look-into-the-job-queue)). [D-279]
-- The memory figures in [`benchmarks.md`](benchmarks.md) and the figures in [`speed.md`](speed.md) are from versions with Hatchet, and have not been measured again without it. The smallest Amazon RDS has not been tried again either. [D-279]
+- The figures in [`speed.md`](speed.md) are from versions with Hatchet, and have not been measured again without it. [D-279]
 - The SBOM doesn't name tippecanoe, spreet, build_pbf_glyphs or the libraries inside the panel's JavaScript. Images and deploy bundles before 0.9.0 are not signed. [D-222; `.github/workflows/release.yml`]
 - A download for a schedule that moves to another replica starts from the beginning. [D-185]
 

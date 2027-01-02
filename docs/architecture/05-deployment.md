@@ -142,7 +142,7 @@ The same images, with some parts on other machines or from a provider (D-144). S
 
 `sslmode=require` encrypts, and doesn't check who signed the server's certificate, as in PostgreSQL's own tools. `verify-full` checks it, where a public authority signed it. Amazon RDS signs its own, so it takes `require` (D-272).
 
-**A small managed server allows few connections:** an Amazon RDS `db.t4g.micro` some 80. Until 0.18, Hatchet Lite held 25 to 62 of them. The job queue now uses a few connections of `karta-app` and the worker (D-279). We haven't tried a server of this size again since.
+**A small managed server allows few connections:** an Amazon RDS `db.t4g.micro` 78, a `db.t4g.small` 181. kartaCMS held 13 when idle. Both worked with 0.19.0, and the smaller one stalled for about 30 seconds under load ([benchmarks](../benchmarks.md#on-rented-servers)).
 
 **Several instances on one PostgreSQL server** (D-209): for each, `scripts/db-setup.sh --instance NAME`, with that instance's `.env`.
 
@@ -152,7 +152,7 @@ The same images, with some parts on other machines or from a provider (D-144). S
 - PostgreSQL lets every login connect to databases such as `postgres` unless you `REVOKE CONNECT ... FROM PUBLIC`, and see the names of all databases and roles. Use neutral names, not your clients'.
 - **Each instance has a job queue of its own,** in its database, so there is nothing to separate. For storage, give each its own bucket, or its own prefix and [its own keys](../operations.md#keys-at-a-provider) in a shared one (D-221). `two-instances.sh` checks the databases and their queues, `storage-keys.sh` the keys.
 - Not on a server with a single install; the script refuses.
-- Connections: an instance needs up to `KARTA_DB_POOL_MAX` + 3 for each `karta-app`, and some for each running task of the worker. PostgreSQL allows 100 in all by default (`max_connections`). In a replica that serves tiles, up to seven in ten of the pool are for what visitors ask for, with a queue in front, and the rest is for sign-in, the panel and the jobs (D-223). `--connection-limit N` holds the app and the worker to N each, and `KARTA_APP_MEMORY` and `KARTA_WORKER_MEMORY` the containers (D-210).
+- Connections: an instance needs up to `KARTA_DB_POOL_MAX` + 3 for each `karta-app`, up to 8 more where it has the role `background` (or `all`) for the downloads it does, and some for each running task of the worker. With the defaults that is up to 21 for `karta-app`; an idle instance held 12 in all. PostgreSQL allows 100 in all by default (`max_connections`). In a replica that serves tiles, up to seven in ten of the pool are for what visitors ask for, with a queue in front, and the rest is for sign-in, the panel and the jobs (D-223). `--connection-limit N` holds the app and the worker to N each, and `KARTA_APP_MEMORY` and `KARTA_WORKER_MEMORY` the containers (D-210).
 - `scripts/backup.sh` doesn't know instances: dump each database with `pg_dump`. To restore one on another server, run `db-setup.sh --instance` there first, for the roles.
 - `scripts/db-setup.sh --remove-instance NAME` drops one instance's database and logins, and leaves the groups and every other instance (D-255): see [Remove an instance from a shared PostgreSQL server](../operations.md#remove-an-instance-from-a-shared-postgresql-server).
 
