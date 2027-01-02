@@ -150,6 +150,10 @@ NOT_ON_EARTH = (
     "The coordinates don't fit their coordinate system. Choose the right one, and the file is "
     "loaded again."
 )
+SYSTEM_NOT_KNOWN = (
+    "The file's coordinate system isn't one that PostGIS knows. Choose one, and the file is "
+    "loaded again."
+)
 KMZ_NO_DOCUMENT = "The KMZ file has no KML document (doc.kml) in it."
 NOT_UTF8 = "The file is not UTF-8 text. Save it as UTF-8 (in Excel: CSV UTF-8) and upload it again."
 # PostgreSQL's refusal of bad text, and GDAL's PostgreSQL driver's (it checks first).
@@ -753,9 +757,10 @@ class _Ingest(TableRun):
                         continue
                     if _NOT_UTF8.search(e.result.stderr):
                         raise IngestError(NOT_UTF8) from e
-                    message = gdal_message(e.result.stderr, self.filename, self._local())
+                    # GDAL wants to add a system that PostGIS doesn't have, and may not.
                     if "spatial_ref_sys" in e.result.stderr:
-                        message = "its coordinate reference system is not known to PostGIS"
+                        raise SystemUnknown(SYSTEM_NOT_KNOWN) from e
+                    message = gdal_message(e.result.stderr, self.filename, self._local())
                     raise IngestError(f'Loading layer "{plan.name}" failed: {message}') from e
             with self.db.connect(load=True) as conn:
                 if plan.driver == "CSV":

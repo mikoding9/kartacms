@@ -1839,6 +1839,22 @@ def test_a_chosen_system_in_degrees_keeps_longitude_first(env: Env, srid: int) -
         assert extent[:2] == pytest.approx(place, abs=0.01)
 
 
+def test_a_system_that_postgis_does_not_know(env: Env) -> None:
+    """One that somebody made, without a number. GDAL can't add it, and a choice replaces it."""
+    data = geojson([({"n": i}, point(x, y)) for i, (x, y) in enumerate(UTM)])
+    own = "+proj=laea +lat_0=-6 +lon_0=106 +datum=WGS84"
+    upload_id = env.upload_data(made(data, ("out.gpkg", "-a_srs", own)), "own.gpkg")
+    job_id = env.new_job("vector_ingest", {"upload_id": upload_id}, upload_id=upload_id)
+    with pytest.raises(IngestError):
+        env.ingest(upload_id, job_id)
+    assert_failed(env, upload_id, job_id, "isn't one that PostGIS knows")
+    assert env.job(job_id)["result"] == ASKS
+    _upload, _job, result = load_file(
+        env, made(data, ("out.gpkg", "-a_srs", own)), "own.gpkg", source_srid=32748
+    )
+    check_utm(env, result)
+
+
 def test_a_chosen_system_that_the_coordinates_do_not_fit(env: Env) -> None:
     far = places((1e9, 1e9), (1.1e9, 1.1e9))
     upload_id, job_id = load_fails(env, far, "far.geojson", source_srid=32748)
