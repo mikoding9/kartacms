@@ -5,7 +5,8 @@
  * swaps it in (D-117). A published vector layer is then rebuilt (D-118).
  * The dialog follows the job and summarises its result; closing it while the
  * job runs does not stop the job, and opening it again shows where it is.
- * A .csv takes the coordinate system of its x/y columns (D-119).
+ * A vector file is read in its own coordinate system, or in one chosen here; a load that
+ * failed for want of it is tried again from here too (D-281).
  * A publisher's file belongs to a team of theirs that manages the layer (D-169),
  * and only an admin removes a row rule, so a publisher is told what then stops.
  * The new data removes the features' photos and files, so that is asked first (D-186).
@@ -19,6 +20,7 @@ import {
   JobProgress,
   JobStatusBadge,
   jobRefreshInterval,
+  needsSystem,
   progressInJob,
   readAsText,
   skippedText,
@@ -32,15 +34,16 @@ import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, Checkbox, ProgressBar, Spinner, TextField } from "../ui/index.tsx";
-import { CsvOptions, parseSrid, SRID_INVALID } from "../uploads/CsvOptions.tsx";
+import { SystemOptions, useSystemChoice } from "../uploads/CoordinateSystem.tsx";
+import LoadWithSystem from "../uploads/LoadWithSystem.tsx";
 import { roomProblem, StorageLine, useStorage } from "../uploads/storage.tsx";
 import {
   checkFile,
   extensionOf,
   formatBytes,
   isAbortError,
-  isCsv,
   StorageError,
+  takesSystem,
   type UploadProgress,
   uploadFile,
 } from "../uploads/uploadFile.ts";
@@ -122,8 +125,7 @@ export function ReplaceDataDialog({
   // Agreed to losing this many: with another number the tick is gone.
   const dropFiles = fileCount > 0 && agreedCount === fileCount;
   const counted = !canLoseFiles || summary.data !== undefined || summary.error !== undefined;
-  const [srid, setSrid] = useState("");
-  const [sridError, setSridError] = useState<string | null>(null);
+  const system = useSystemChoice();
   const controller = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -144,13 +146,15 @@ export function ReplaceDataDialog({
   // Leaving the page cancels an upload in progress.
   useEffect(() => () => controller.current?.abort(), []);
 
-  // When the job ends, everything about the layer may have changed: reload it.
+  // When the job ends, everything about the layer may have changed: reload it. A job that was
+  // loaded again ends a second time.
   const reload = useRef(reloadLayerData);
   reload.current = reloadLayerData;
   const refreshed = useRef<string | null>(null);
   useEffect(() => {
-    if (!finished || !job || refreshed.current === job.id) return;
-    refreshed.current = job.id;
+    const ended = job && `${job.id} ${job.finishedAt}`;
+    if (!finished || !job || refreshed.current === ended) return;
+    refreshed.current = ended;
     void reload.current();
   }, [finished, job]);
 
@@ -162,19 +166,19 @@ export function ReplaceDataDialog({
     setSourceTable("");
     setAllowDropped(false);
     setAgreedCount(null);
-    setSrid("");
-    setSridError(null);
+    system.reset();
   }
 
   const allowed = settings.data ? replaceExtensions(settings.data, layer.kind) : [];
   const vector = layer.kind === "vector";
+  const asksSystem = (chosen: File) =>
+    vector && settings.data !== undefined && takesSystem(chosen.name, settings.data);
 
   async function choose(picked: File | undefined) {
     if (!picked || !settings.data) return;
     const upload = settings.data;
     setError(null);
-    setSrid("");
-    setSridError(null);
+    system.reset();
     const extension = extensionOf(picked.name);
     // Asked again first: a page left open must not judge by an old number.
     const noRoom = roomProblem(picked, await freshStorage(), { admin });
@@ -191,12 +195,9 @@ export function ReplaceDataDialog({
 
   async function start() {
     if (!file) return;
-    const sourceSrid = isCsv(file.name) ? parseSrid(srid) : undefined;
-    if (sourceSrid === null) {
-      setSridError(SRID_INVALID);
-      return;
-    }
-    setSridError(null);
+    const asked = asksSystem(file);
+    if (asked && !system.check()) return;
+    const sourceSrid = asked ? system.srid : undefined;
     const abort = new AbortController();
     controller.current = abort;
     setError(null);
@@ -267,10 +268,7 @@ export function ReplaceDataDialog({
         return;
       }
       // An SRID PostGIS does not know: say so beside the field.
-      if (caught instanceof ApiError && caught.code === "srid_not_found") {
-        setSridError(caught.message);
-        return;
-      }
+      if (system.refuse(caught)) return;
       setError(errorText(caught));
     }
   }
@@ -386,16 +384,7 @@ export function ReplaceDataDialog({
               </div>
               {problem && <Alert title="This file cannot be used">{problem}</Alert>}
 
-              {file && isCsv(file.name) && (
-                <CsvOptions
-                  value={srid}
-                  error={sridError}
-                  onChange={(value) => {
-                    setSrid(value);
-                    setSridError(null);
-                  }}
-                />
-              )}
+              {file && asksSystem(file) && <SystemOptions filename={file.name} {...system.field} />}
 
               {vector && (
                 <TextField
@@ -476,7 +465,13 @@ export function ReplaceDataDialog({
               {finished && job?.status !== "succeeded" && (
                 <Button onClick={reset}>Try another file</Button>
               )}
-              <Dialog.Close render={<Button variant={finished ? "primary" : "secondary"} />}>
+              <Dialog.Close
+                render={
+                  <Button
+                    variant={finished && !(job && needsSystem(job)) ? "primary" : "secondary"}
+                  />
+                }
+              >
                 Close
               </Dialog.Close>
             </div>
@@ -535,6 +530,7 @@ function JobView({
         >
           <p className="whitespace-pre-line">{job.error ?? "The layer is unchanged."}</p>
         </Alert>
+        {needsSystem(job) && <LoadWithSystem job={job} />}
         <p className="text-sm text-neutral-600">The layer still serves its old data. {jobLink}</p>
       </div>
     );

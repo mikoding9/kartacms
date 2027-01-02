@@ -2,7 +2,8 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Job, ShownUpload, UploadDetail } from "../api/types.ts";
-import { findToast, makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { chooseSystem, systemsList } from "../test/systems.ts";
+import { findToast, makeLayer, renderAt, type StubReply, stubFetch } from "../test/utils.tsx";
 import { clearToastsForTests } from "../ui/toast.tsx";
 import { JobDetailPage } from "./JobDetailPage.tsx";
 import { JobsPage } from "./JobsPage.tsx";
@@ -466,10 +467,75 @@ describe("JobDetailPage", () => {
     });
     renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     expect(await screen.findByText(/Add a \.prj file to the zip\./)).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Coordinate system" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findAllByText("Queued")).not.toHaveLength(0);
     expect(calls.some((c) => c.method === "POST" && c.path === "/api/jobs/job1/retry")).toBe(true);
     expect(screen.getByRole("button", { name: "Cancel job" })).toBeInTheDocument();
+  });
+
+  describe("a load that needs a coordinate system (D-281)", () => {
+    const ERROR = "This file doesn't say which coordinate system it uses.";
+    const failed = makeJob({
+      status: "failed",
+      error: ERROR,
+      result: { problem: "coordinate_system" },
+    });
+    function setup() {
+      let job = failed;
+      const retry = vi.fn((): StubReply => {
+        job = makeJob({ status: "queued" });
+        return { body: { job, layers: [] } };
+      });
+      const upload = () =>
+        makeUpload({ status: job === failed ? "failed" : "uploaded", error: job.error });
+      const stub = stubFetch({
+        "GET /api/jobs/job1": () => ({ body: { job, layers: [] } }),
+        "GET /api/uploads/up1": () => ({ body: { upload: upload(), jobs: [job], layers: [] } }),
+        "GET /api/coordinate-systems": systemsList,
+        "POST /api/jobs/job1/retry": retry,
+      });
+      return { ...stub, retry };
+    }
+
+    it.each([
+      ["the job's page", "/jobs/job1", <JobDetailPage key="j" id="job1" />],
+      ["the upload's page", "/files/uploads/up1", <UploadDetailPage key="u" id="up1" />],
+    ])("loads it again with the chosen one, on %s", async (_, path, page) => {
+      const { calls } = setup();
+      renderAt(path, page);
+      const load = await screen.findByRole("button", { name: "Load with this system" });
+      expect(load).toBeDisabled();
+      // As it was, it would only fail again.
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      await chooseSystem(userEvent.setup(), null, "32748");
+      await userEvent.click(load);
+      await vi.waitFor(() => expect(screen.queryByText(ERROR)).toBeNull());
+      expect(screen.getAllByText("Queued")).not.toHaveLength(0);
+      expect(load).not.toBeInTheDocument();
+      expect(calls.find((c) => c.method === "POST")?.body).toEqual({ sourceSrid: 32748 });
+    });
+
+    it("keeps the choice when the server refuses it", async () => {
+      const { retry } = setup();
+      retry.mockReturnValueOnce({
+        status: 422,
+        body: { error: "srid_not_found", message: "PostGIS does not know it." },
+      });
+      retry.mockReturnValueOnce({
+        status: 409,
+        body: { error: "job_not_retryable", message: "This job can no longer be retried." },
+      });
+      renderAt("/jobs/job1", <JobDetailPage id="job1" />);
+      await chooseSystem(userEvent.setup(), null, "32748");
+      const load = screen.getByRole("button", { name: "Load with this system" });
+      await userEvent.click(load);
+      expect(await screen.findByText("PostGIS does not know it.")).toBeInTheDocument();
+      const field = screen.getByRole("combobox", { name: "Coordinate system" });
+      expect(field).toHaveValue("WGS 84 / UTM zone 48S");
+      await userEvent.click(load);
+      expect(await screen.findByText("This job can no longer be retried.")).toBeInTheDocument();
+    });
   });
 
   it("cancels a running job after confirmation", async () => {

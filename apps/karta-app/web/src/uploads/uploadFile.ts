@@ -58,7 +58,7 @@ export interface UploadFileOptions extends SendFileOptions {
    * True goes on, agreeing to lose them; false gives up.
    */
   onAttachmentsLost?: (count: number, sent: boolean) => Promise<boolean>;
-  /** A CSV only: the SRID of its x/y columns; EPSG:4326 when absent (D-119). */
+  /** A vector file but KML: how to read its coordinates; as the file says when absent (D-281). */
   sourceSrid?: number;
 }
 
@@ -110,9 +110,19 @@ export function acceptedExtensions(settings: UploadSettings): string[] {
   ];
 }
 
-/** True for a .csv, which takes a coordinate system (D-119). */
+/** True for a .csv, whose coordinates are in columns (D-119). */
 export function isCsv(filename: string): boolean {
   return extensionOf(filename) === ".csv";
+}
+
+/**
+ * True for a vector file whose coordinate system can be chosen (D-281): KML is always in
+ * longitude and latitude. A .zip counts as vector; what it holds is asked beside it.
+ */
+export function takesSystem(filename: string, settings: UploadSettings): boolean {
+  const extension = extensionOf(filename);
+  if (extension === ".kml" || extension === ".kmz") return false;
+  return extension === ".zip" || !settings.rasterExtensions.includes(extension);
 }
 
 /** Why the file cannot be uploaded, checked before anything is sent; null when it can. */

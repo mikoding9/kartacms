@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { LuCircleStop, LuDownload, LuTrash2, LuUpload } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
@@ -35,6 +35,7 @@ import {
   isJobActive,
   isUploadActive,
   LOOSE_POLL_MS,
+  needsSystem,
   POLL_MS,
   Time,
   UPLOAD_STATUS_OPTIONS,
@@ -42,6 +43,9 @@ import {
   uploadsRefreshInterval,
   usePolledSWR,
 } from "./shared.tsx";
+
+// Rarely needed, so it isn't in the panel's first load.
+const LoadWithSystem = lazy(() => import("../uploads/LoadWithSystem.tsx"));
 
 const downloadHref = (upload: Upload) => `/api/uploads/${encodeURIComponent(upload.id)}/download`;
 
@@ -733,6 +737,7 @@ export function UploadDetailPage({ id }: { id: string }) {
   }
   const { upload, jobs, layers } = data;
   const block = deleteBlock(upload);
+  const unread = upload.status === "failed" ? jobs.find(needsSystem) : undefined;
   return (
     <div>
       <PageHeader
@@ -790,6 +795,13 @@ export function UploadDetailPage({ id }: { id: string }) {
                 <Alert title="Error">
                   <p className="break-words whitespace-pre-wrap">{upload.error}</p>
                 </Alert>
+              </div>
+            )}
+            {unread && (
+              <div className="mt-4 min-h-32">
+                <Suspense>
+                  <LoadWithSystem job={unread} />
+                </Suspense>
               </div>
             )}
           </Card>

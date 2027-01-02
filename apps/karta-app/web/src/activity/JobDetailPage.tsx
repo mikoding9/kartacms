@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { LuMap, LuRotateCcw, LuX } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useSearch } from "wouter";
@@ -29,6 +29,7 @@ import {
   JobStatusBadge,
   jobRefreshInterval,
   jobTypeLabel,
+  needsSystem,
   progressInJob,
   readAsText,
   recipeResultText,
@@ -36,6 +37,9 @@ import {
   Time,
   usePolledSWR,
 } from "./shared.tsx";
+
+// Rarely needed, so it isn't in the panel's first load.
+const LoadWithSystem = lazy(() => import("../uploads/LoadWithSystem.tsx"));
 
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
@@ -144,7 +148,9 @@ function JobDetail({ job, layers }: JobAnswer) {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState<"retry" | "cancel" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const canRetry = canRetryJob(job);
+  // Loading it again as it was would fail again: the system is asked for beside the error.
+  const asksSystem = needsSystem(job);
+  const canRetry = canRetryJob(job) && !asksSystem;
   const canCancel = isJobActive(job);
 
   async function act(action: "retry" | "cancel") {
@@ -230,6 +236,13 @@ function JobDetail({ job, layers }: JobAnswer) {
               <Alert title="Error">
                 <p className="break-words whitespace-pre-wrap">{job.error}</p>
               </Alert>
+            </div>
+          )}
+          {asksSystem && (
+            <div className="mt-4 min-h-32">
+              <Suspense>
+                <LoadWithSystem job={job} />
+              </Suspense>
             </div>
           )}
         </Card>

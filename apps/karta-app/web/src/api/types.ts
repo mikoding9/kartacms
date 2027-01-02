@@ -482,6 +482,8 @@ export type Job = Narrowed<
       read_as?: string;
       /** An ingest: its team was deleted during the upload, so its layers are for admins only (D-169). */
       team_gone?: boolean;
+      /** A failed ingest: `coordinate_system` when the load needs one to be chosen (D-281). */
+      problem?: string;
       [key: string]: unknown;
     } | null;
   }
@@ -489,6 +491,14 @@ export type Job = Narrowed<
   /** In lists: its layer's title, or else its file's name. */
   subject?: string | null;
 };
+
+/** One of GET /api/coordinate-systems (D-281). */
+export interface CoordinateSystem {
+  srid: number;
+  /** `EPSG:32748` */
+  code: string;
+  name: string;
+}
 
 export interface CreateUploadInput {
   filename: string;
@@ -528,7 +538,7 @@ export interface CompleteUploadInput {
   allowDroppedColumns?: boolean;
   /** Vector replace only: go ahead although the features' photos and files are lost (D-186). */
   dropAttachments?: boolean;
-  /** A CSV only: the SRID of its coordinates, 1–999999; EPSG:4326 when absent (D-119). */
+  /** A vector file but KML: the SRID its coordinates are read in; the file's own when absent (D-281). */
   sourceSrid?: number;
 }
 

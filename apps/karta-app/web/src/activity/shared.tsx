@@ -155,6 +155,10 @@ export const canRetryJob = (job: Pick<Job, "status" | "type" | "layerId">) =>
   !isPhotoImport(job.type) &&
   !(job.type === "recipe_run" && job.layerId !== null);
 
+/** A load that failed because the file's coordinate system has to be chosen (D-281). */
+export const needsSystem = (job: Pick<Job, "status" | "result">) =>
+  job.status === "failed" && job.result?.problem === "coordinate_system";
+
 /** Poll every 2 s while something is still moving, and not at all once nothing is (D-061). */
 export const POLL_MS = 2000;
 
