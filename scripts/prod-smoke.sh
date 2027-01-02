@@ -111,8 +111,9 @@
 #   SMOKE_FORMATS         `true` (default) or `false`: with an upload check, upload a
 #                         CSV with lat/lon (a point layer that serves tiles, rows
 #                         without coordinates skipped), a CSV with projected
-#                         coordinates (refused) and a KML with two folders (two
-#                         layers), then delete them (M17).
+#                         coordinates (refused, then loaded with a chosen system)
+#                         and a KML with two folders (two layers), then delete them
+#                         (M17, D-281).
 #   SMOKE_ASSETS          `true` (default) or `false`: fetch a bundled glyph range,
 #                         make a sprite set with one icon, wait for its build and
 #                         fetch the sheets; with an upload check, also give the
@@ -1393,9 +1394,10 @@ search_check() {
 # --- CSV and KML uploads (M17) ----------------------------------------------------------
 # formats_check: a CSV with lat/lon becomes a point layer that serves tiles, its rows
 # without coordinates skipped and counted; projected coordinates under the default WGS84
-# are refused; a KML with two folders becomes two layers (D-119).
+# are refused, and load after a retry with their system (D-281); a KML with two folders
+# becomes two layers (D-119).
 formats_check() {
-  local file="$tmp/smoke-points.csv" kml="$tmp/smoke-trip.kml" code job status layer slug token ids id
+  local file="$tmp/smoke-points.csv" kml="$tmp/smoke-trip.kml" code job status layer chosen slug token ids id
   python3 -I - "$file" <<'PY'
 import sys
 rows = ["name,Latitude,Longitude,count"]
@@ -1435,11 +1437,24 @@ PY
   printf 'name,x,y\nA,11887000,-692000\nB,11888000,-693000\n' >"$file"
   job="$(put_upload "$file" "smoke_projected_$(date +%s).csv" '{}' text/csv)"
   status="$([[ -n "$job" ]] && wait_job "$job" || echo none)"
-  if [[ "$status" == failed && "$(json '"projected" in (d["job"]["error"] or "")' || true)" == true ]]; then
+  chosen=""
+  if [[ "$status" == failed && "$(json '(d["job"]["result"] or {}).get("problem") == "coordinate_system"' || true)" == true ]]; then
     ok "formats: projected coordinates without a chosen coordinate system are refused"
+    code="$(req POST "$app/api/jobs/$job/retry" -b "$jar" -H "Origin: $app" \
+      -H 'Content-Type: application/json' -d '{"sourceSrid":3857}')"
+    status="$([[ "$code" == 200 ]] && wait_job "$job" || echo "HTTP $code")"
+    chosen="$(json 'd["job"]["layerIds"][0]' 2>/dev/null || true)"
+    [[ -n "$chosen" ]] && upload_layers+=("$chosen")
+    req GET "$app/api/layers/$chosen" -b "$jar" >/dev/null
+    if [[ "$status" == succeeded && "$(json '(lambda e: 106 < e[0] < 107 and -7 < e[1] < -6)(d["layer"]["extent"])' || true)" == true ]]; then
+      ok "formats: the same file loads once its coordinate system is chosen, in the right place"
+    else
+      fail "formats: projected CSV with a chosen coordinate system ended $status"
+    fi
   else
     fail "formats: projected CSV ended $status"
-    for id in $(json '" ".join(d["job"]["layerIds"])' 2>/dev/null || true); do upload_layers+=("$id"); done
+    chosen="$(json 'd["job"]["layerIds"][0]' 2>/dev/null || true)"
+    [[ -n "$chosen" ]] && upload_layers+=("$chosen")
   fi
 
   cat >"$kml" <<'KML'
@@ -1464,7 +1479,7 @@ KML
     fail "formats: KML upload ended $status ($(json 'd["job"]["error"] or d["job"]["result"]' || echo 'no job'))"
   fi
 
-  for id in $layer $ids; do
+  for id in $layer $chosen $ids; do
     code="$(delete_layer "$id")"
     if [[ "$code" == 200 ]]; then
       upload_layers=("${upload_layers[@]/$id/}")
