@@ -304,7 +304,7 @@ describe("DashboardPage (D-145)", () => {
     const title = await screen.findByText("Background work has stopped");
     const warning = title.closest<HTMLElement>('[role="status"]');
     expect(warning).toHaveTextContent(/layers don't reload on their schedules/);
-    expect(warning).toHaveTextContent(/KARTA_SERVER_ROLE.*Hatchet/);
+    expect(warning).toHaveTextContent(/KARTA_SERVER_ROLE.*can reach the database/);
     expect(warning?.querySelector("time")).toHaveAttribute("dateTime", lastRoundAt);
   });
 

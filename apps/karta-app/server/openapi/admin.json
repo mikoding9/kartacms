@@ -1179,11 +1179,11 @@
                           "type": "null"
                         }
                       ],
-                      "description": "When the background work last ran, written each minute; null before the first time."
+                      "description": "When a replica that does the background work was last there, to the minute; null before the first time."
                     },
                     "stalled": {
                       "type": "boolean",
-                      "description": "It has not run for more than 5 minutes. Not in the first 2 minutes after a replica has started the work again."
+                      "description": "None has been there for more than 5 minutes. Not in the first 2 minutes after a replica has started the work again."
                     },
                     "workerSeenAt": {
                       "anyOf": [
@@ -1195,7 +1195,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "When the job queue last had a `karta-worker` that takes jobs, looked at each minute; null before the first time."
+                      "description": "When a `karta-worker` that takes jobs was last there, to the minute; null before the first time."
                     },
                     "workerStalled": {
                       "type": "boolean",

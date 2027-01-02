@@ -36,15 +36,15 @@ export const backgroundDocs: RouteDoc[] = [
         schema: z.strictObject({
           lastRoundAt: Timestamp.nullable().meta({
             description:
-              "When the background work last ran, written each minute; null before the first time.",
+              "When a replica that does the background work was last there, to the minute; null before the first time.",
           }),
           stalled: z.boolean().meta({
             description:
-              "It has not run for more than 5 minutes. Not in the first 2 minutes after a replica has started the work again.",
+              "None has been there for more than 5 minutes. Not in the first 2 minutes after a replica has started the work again.",
           }),
           workerSeenAt: Timestamp.nullable().meta({
             description:
-              "When the job queue last had a `karta-worker` that takes jobs, looked at each minute; null before the first time.",
+              "When a `karta-worker` that takes jobs was last there, to the minute; null before the first time.",
           }),
           workerStalled: z.boolean().meta({
             description:
