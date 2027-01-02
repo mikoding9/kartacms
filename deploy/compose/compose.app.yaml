@@ -64,6 +64,14 @@ services:
       KARTA_EXPORT_TTL_HOURS: ${KARTA_EXPORT_TTL_HOURS:-168}
       KARTA_EXPORT_MAX_FEATURES: ${KARTA_EXPORT_MAX_FEATURES:-1000000}
       KARTA_EXPORT_MAX_BYTES: ${KARTA_EXPORT_MAX_BYTES:-2147483648}
+      # What each job may take and how many run at once: karta-app tells the job queue, and
+      # karta-worker reads the same lines (compose.worker.yaml).
+      KARTA_USER_LOAD_CONCURRENCY: ${KARTA_USER_LOAD_CONCURRENCY:-4}
+      KARTA_EXPORT_CONCURRENCY: ${KARTA_EXPORT_CONCURRENCY:-2}
+      KARTA_INGEST_TIMEOUT_SECONDS: ${KARTA_INGEST_TIMEOUT_SECONDS:-7200}
+      KARTA_BUILD_TIMEOUT_SECONDS: ${KARTA_BUILD_TIMEOUT_SECONDS:-7200}
+      KARTA_RECIPE_TIMEOUT_SECONDS: ${KARTA_RECIPE_TIMEOUT_SECONDS:-900}
+      KARTA_EXPORT_TIMEOUT_SECONDS: ${KARTA_EXPORT_TIMEOUT_SECONDS:-3600}
       # Optional: config rejects an empty value, so a name without a value
       # passes the variable only when it is set (in .env or the shell).
       KARTA_TILE_TOKEN_PREVIOUS_SECRET:
