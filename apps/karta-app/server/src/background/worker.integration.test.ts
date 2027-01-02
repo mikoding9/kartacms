@@ -196,6 +196,31 @@ describe.skipIf(!adminUrl)("the worker for downloads (integration)", () => {
     await ended(id, { state: "succeeded", attempt: 3, result: { outcome: "ok" } });
   });
 
+  it("stops the old attempt first when it takes its own lost run again", async () => {
+    const events: string[] = [];
+    // No heartbeat in the meantime: nobody else would tell the first attempt.
+    worker({
+      times: { heartbeatMs: 3_000, maintenanceIntervalMs: 100 },
+      run: (input, context) => {
+        events.push(`${context.retries} starts`);
+        return wait(input, context).then(async (r) => {
+          await sleep(100);
+          events.push(`${context.retries} ends: ${r.outcome}`);
+          return r;
+        });
+      },
+    });
+    const id = await add();
+    await until(() => expect(open.size).toBe(1));
+    await sql(
+      "update workhorse.task_runtime set expires_at = clock_timestamp() - interval '1 second'",
+    );
+    await until(() => expect(events).toContain("1 starts"));
+    expect(events).toEqual(["0 starts", "0 ends: gone", "1 starts"]);
+    open.get(id)?.();
+    await ended(id, { state: "succeeded", attempt: 2 });
+  });
+
   it("gives back what doesn't let go when it stops, without costing a try", async () => {
     const stubborn = worker({ run: () => new Promise(() => {}), stopMs: 300 });
     const id = await add();

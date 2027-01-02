@@ -91,6 +91,8 @@ export function startDownloadWorker(options: DownloadWorkerOptions): BackgroundW
   const queue = new Queue(pool, DOWNLOADS);
   /** Those before the last only finish their runs, with what is left of them. */
   const workers = new Map<Worker, Promise<void>>();
+  /** The attempt of each run that is at work in this process. */
+  const attempts = new Map<string, { stop: AbortController; ended: Promise<unknown> }>();
   let current: Worker | undefined;
   let stopping = false;
   let lastAnswer = Date.now();
@@ -106,9 +108,34 @@ export function startDownloadWorker(options: DownloadWorkerOptions): BackgroundW
     );
   }
 
+  /**
+   * A worker may lose a run and take it again before its next heartbeat. The library tells
+   * the old attempt nothing then (stablemates/workhorse#1589), and both would be at work.
+   */
   async function handle(worker: Worker, input: unknown, context: HandlerContext) {
-    const { id, attempt, fenceToken } = context.task;
+    const { id } = context.task;
+    const before = attempts.get(id);
     const stop = new AbortController();
+    before?.stop.abort("gone" satisfies StopReason);
+    const ended = Promise.resolve(before?.ended)
+      .catch(() => {})
+      .then(() => work(worker, input, context, stop));
+    const mine = { stop, ended };
+    attempts.set(id, mine);
+    try {
+      return await ended;
+    } finally {
+      if (attempts.get(id) === mine) attempts.delete(id);
+    }
+  }
+
+  async function work(
+    worker: Worker,
+    input: unknown,
+    context: HandlerContext,
+    stop: AbortController,
+  ) {
+    const { id, attempt, fenceToken } = context.task;
     const obey = () => stop.abort(stopReason(context.signal.reason));
     context.signal.addEventListener("abort", obey, { once: true });
     if (context.signal.aborted) obey();
