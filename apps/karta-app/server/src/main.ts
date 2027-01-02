@@ -12,9 +12,9 @@ import { createAuditService } from "./audit/service.js";
 import { createAuth } from "./auth/auth.js";
 import { ensureFirstAdmin } from "./auth/bootstrap.js";
 import { sessionResolver } from "./auth/guard.js";
-import { startHatchetWorker } from "./background/hatchet.js";
-import { type Background, MAX_RUNS, startBackground, uploadCleanup } from "./background/service.js";
+import { type Background, startBackground, uploadCleanup } from "./background/service.js";
 import { createBackgroundStatusService, recordRound, recordStart } from "./background/status.js";
+import { startDownloadWorker } from "./background/worker.js";
 import { createBasemapService } from "./basemaps/service.js";
 import { CatalogCache, loadCatalog } from "./catalog/cache.js";
 import { createCatalogueService } from "./catalogue/service.js";
@@ -82,9 +82,6 @@ import { createNamePeople } from "./users/names.js";
 import { createUserService } from "./users/service.js";
 import { createWebhookSender, SEND_TIMEOUT_MS, WEBHOOKS_CHANNEL } from "./webhooks/sender.js";
 import { createWebhookService } from "./webhooks/service.js";
-
-/** How long a queued or running job may stay unchanged before its run is checked (D-155). */
-const LOST_JOB_AFTER_MS = 15 * 60_000;
 
 const log = (message: string) => console.log(`[karta-app] ${message}`);
 
@@ -562,34 +559,31 @@ async function main(): Promise<void> {
           // The lock belongs to a session, so it needs the direct connection, as LISTEN does.
           lock: advisoryLock(config.listenDatabaseUrl),
           tasks: {
-            "lost jobs": (signal) => jobs.failLost({ olderThanMs: LOST_JOB_AFTER_MS, signal }),
+            "lost jobs": (signal) => jobs.failLost({ signal }),
             "lost runs": (signal) => scheduleRunner.failLost({ signal }),
           },
           log,
         })
       : undefined;
 
-  // The background work (D-185, D-191). Its replicas share it: Hatchet deals out the
+  // The background work (D-185, D-191). Its replicas share it: the queue deals out the
   // downloads, the schedules that are due and the webhooks' messages are claimed one
   // by one, and one replica at a time cleans up.
-  const { hatchet } = config;
   if (role.background) {
     await recordStart(db).catch((e: unknown) =>
       log(`Background: could not record the start: ${reason(e)}`),
     );
-  }
-  if (role.background && hatchet) {
-    background = startBackground(
-      {
-        runner: scheduleRunner,
-        finishSamples: () => sample.finish(),
-        recordWorking: (found) => recordRound(db, found),
-        downloadTimeoutMs: config.scheduleTimeoutMs,
+    background = startBackground({
+      runner: scheduleRunner,
+      worker: startDownloadWorker({
+        databaseUrl: config.listenDatabaseUrl,
+        run: scheduleRunner.run,
         log,
-      },
-      (tasks, onConnected) =>
-        startHatchetWorker(hatchet, { tasks, slots: MAX_RUNS, onConnected, log }),
-    );
+      }),
+      finishSamples: () => sample.finish(),
+      recordRound: () => recordRound(db),
+      log,
+    });
   }
   // Apart from the checks above: it may take long, and has its own lock.
   const cleanup = role.background

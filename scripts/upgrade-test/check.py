@@ -609,9 +609,14 @@ def keys_and_rest(app: str, manifest: dict, admin: Client) -> None:
     for name, want in [("failedJob", "failed"), ("cancelledJob", "cancelled")]:
         status, d = admin.json("GET", f"/api/jobs/{manifest[name]}")
         check(d.get("job", {}).get("status") == want, f"the {want} job is still {want}", d)
-    status, d = admin.json("GET", f"/api/jobs/{manifest['queuedJob']}")
-    job = d.get("job", {})
-    # It waited in Hatchet, which is gone: the upgrade to 0.19 says so, and moves nothing (D-279).
+    # It waited in the queue of 0.18, which is gone (D-279): the check for lost jobs fails it,
+    # a minute after the start.
+    for _ in range(40):
+        status, d = admin.json("GET", f"/api/jobs/{manifest['queuedJob']}")
+        job = d.get("job", {})
+        if job.get("status") == "failed":
+            break
+        time.sleep(3)
     check(
         job.get("status") == "failed"
         and bool(job.get("error"))

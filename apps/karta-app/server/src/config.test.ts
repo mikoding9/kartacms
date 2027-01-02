@@ -13,8 +13,6 @@ const base = {
   KARTA_STORAGE_SECRET_KEY: "secret",
   KARTA_AUTH_SECRET: "a-test-secret-that-is-long-enough-1234",
   KARTA_TILE_TOKEN_SECRET: "a-tile-token-secret-that-is-long-enough",
-  HATCHET_CLIENT_TOKEN: "a.hatchet.token",
-  HATCHET_CLIENT_HOST_PORT: "localhost:7077",
 };
 
 describe("loadConfig", () => {

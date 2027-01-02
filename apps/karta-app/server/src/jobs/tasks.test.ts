@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Tx } from "../db/client.js";
 import { noJobQueue } from "./queue.js";
 import { lostJobMessage } from "./service.js";
 import { fillIn, tasksWith } from "./tasks.js";
@@ -36,17 +37,20 @@ describe("fillIn", () => {
 
 describe("noJobQueue", () => {
   it("fails every call", async () => {
-    await expect(noJobQueue.runState("x")).rejects.toThrow(/no job queue/);
+    await expect(noJobQueue.cancel({} as Tx, "x")).rejects.toThrow(/no job queue/);
   });
 });
 
 describe("lostJobMessage", () => {
   it("says to retry only what can be retried", () => {
     expect(lostJobMessage({ type: "vector_ingest", payload: {} })).toBe(
-      "The run was lost before it finished. Retry the job.",
+      "This job was interrupted before it finished. Retry it.",
     );
     expect(lostJobMessage({ type: "export", payload: {} })).toBe(
-      "The run was lost before it finished. Start a new export instead.",
+      "This job was interrupted before it finished. Start a new export instead.",
+    );
+    expect(lostJobMessage({ type: "noop", payload: {} }, { overdue: true })).toBe(
+      "This job waited too long for its turn. Retry it.",
     );
   });
 });

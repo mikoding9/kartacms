@@ -1,5 +1,5 @@
 /** In-memory stand-ins for the job queue and object storage, for tests. */
-import type { JobQueue, NewRun, RunState } from "../jobs/queue.js";
+import type { JobQueue, NewRun } from "../jobs/queue.js";
 import type { GetResult, HeadResult, Storage, UploadedPart } from "../storage/types.js";
 
 export interface FakeQueue extends JobQueue {
@@ -10,12 +10,6 @@ export interface FakeQueue extends JobQueue {
   failWith: Error | undefined;
   /** When set, cancel rejects with this error. */
   failCancelWith: Error | undefined;
-  /** Runs whose state was asked for, in order. */
-  asked: string[];
-  /** What each run's state is; `active` for a run not listed. An Error makes runState reject. */
-  states: Map<string, RunState | Error>;
-  /** Runs while a state is being asked for: what happens between the check and the update. */
-  whileAsked: ((runId: string) => Promise<void>) | undefined;
 }
 
 /** The id of the nth run that a fake queue adds. */
@@ -28,9 +22,6 @@ export function fakeQueue(): FakeQueue {
     cancelled: [],
     failWith: undefined,
     failCancelWith: undefined,
-    asked: [],
-    states: new Map(),
-    whileAsked: undefined,
     async add(_tx, run) {
       if (queue.failWith) throw queue.failWith;
       const runId = runOf(++n);
@@ -40,13 +31,6 @@ export function fakeQueue(): FakeQueue {
     async cancel(_tx, runId) {
       if (queue.failCancelWith) throw queue.failCancelWith;
       queue.cancelled.push(runId);
-    },
-    async runState(runId) {
-      queue.asked.push(runId);
-      await queue.whileAsked?.(runId);
-      const state = queue.states.get(runId) ?? "active";
-      if (state instanceof Error) throw state;
-      return state;
     },
   };
   return queue;

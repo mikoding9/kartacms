@@ -1,9 +1,6 @@
 import type { Tx } from "../db/client.js";
 import type { TaskName } from "./tasks.js";
 
-/** What the queue knows of a run: waiting or running, over, cancelled, or never heard of it. */
-export type RunState = "active" | "ended" | "cancelled" | "unknown";
-
 export interface NewRun {
   task: TaskName;
   /** The job's payload exactly as its JSON Schema defines it (rule 9): ids, never a secret. */
@@ -27,11 +24,9 @@ export interface JobQueue {
   add(tx: Tx, run: NewRun): Promise<string>;
   /** Takes back a run that waits, and tells the worker of one that runs, after the commit. */
   cancel(tx: Tx, runId: string): Promise<void>;
-  /** Where a run stands (D-155). */
-  runState(runId: string): Promise<RunState>;
 }
 
 const none = () => Promise.reject(new Error("this replica has no job queue (role tiles)"));
 
 /** A queue for processes that start no jobs (the `tiles` role). Every call fails. */
-export const noJobQueue: JobQueue = { add: none, cancel: none, runState: none };
+export const noJobQueue: JobQueue = { add: none, cancel: none };

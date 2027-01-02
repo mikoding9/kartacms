@@ -19,6 +19,7 @@ import { createSecretBox } from "../secrets.js";
 import { addUploadLayer, givePermission, TEST_APP_URL, testApi } from "../testing/api.js";
 import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { addRun, endRun } from "../testing/runs.js";
 import { installationUsed } from "../uploads/limit.js";
 import { PART_SIZE } from "../uploads/service.js";
 import {
@@ -1061,83 +1062,75 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       }
     });
 
-    const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
-    /** In the queue, and not heard of for so many minutes. */
-    async function quiet(minutes: number, values: Record<string, unknown> = {}) {
+    /** In the queue, as its worker left it. */
+    async function underWay(values: Record<string, unknown> = {}) {
       const id = await newLayer();
+      const runId = await addRun(testDb);
       await newSchedule(id, {
         next_run_at: null,
         last_status: "running",
         last_run_at: new Date(),
-        // Any id will do; the layer's is at hand.
-        run_id: id,
+        run_id: runId,
         run_token: randomUUID(),
-        run_seen_at: minutesAgo(minutes),
+        run_seen_at: new Date(Date.now() - 86_400_000),
         ...values,
       });
-      return id;
+      return { id, runId };
     }
 
-    it("ends the runs that the queue has lost, and no others", async () => {
-      const state = (id: string, s: "ended" | "unknown" | "cancelled") => {
-        api.queue.states.set(id, s);
-        return id;
-      };
-      const [ended, unknown] = [state(await quiet(16), "ended"), state(await quiet(16), "unknown")];
-      const cancelled = state(await quiet(16), "cancelled");
-      const [active, recent] = [await quiet(60), state(await quiet(14), "ended")];
+    it("ends the runs that the queue has given up, and no others", async () => {
+      const [failed, cancelled, active] = [await underWay(), await underWay(), await underWay()];
+      await endRun(testDb, failed.runId);
+      await endRun(testDb, cancelled.runId, "canceled");
       const [job] = await sql(
         `insert into karta.jobs (type, status, layer_id, payload)
          values ('vector_ingest', 'running', $1, '{}') returning id`,
-        [active],
+        [active.id],
       );
-      const loading = state(await quiet(60, { job_id: job.id }), "ended");
+      const loading = await underWay({ job_id: job.id });
+      await endRun(testDb, loading.runId);
       const made = runner();
-      expect(await made.failLost()).toBe(3);
-      for (const id of [ended, unknown]) {
-        expect(await row(id)).toMatchObject({ last_status: "failed", failures: 1, run_id: null });
-        expect((await row(id)).last_error).toMatch(/stopped in the middle/);
-      }
-      expect(await row(cancelled)).toMatchObject({ last_status: "cancelled", failures: 0 });
-      for (const id of [active, recent, loading]) {
-        expect((await row(id)).last_status).toBe("running");
-      }
-
-      // Heard of while the queue was being asked.
-      const asked = state(await quiet(16), "ended");
-      api.queue.whileAsked = async (runId) => {
-        await sql("update karta.layer_schedules set run_seen_at = now() where run_id = $1", [
-          runId,
-        ]);
-      };
-      expect(await made.failLost()).toBe(0);
-      expect((await row(asked)).last_status).toBe("running");
+      expect(await made.failLost()).toBe(2);
+      expect(await row(failed.id)).toMatchObject({
+        last_status: "failed",
+        failures: 1,
+        run_id: null,
+        last_error: expect.stringMatching(/stopped in the middle/),
+      });
+      expect(await row(cancelled.id)).toMatchObject({ last_status: "cancelled", failures: 0 });
+      for (const { id } of [active, loading]) expect((await row(id)).last_status).toBe("running");
     });
 
-    it("gives back a run that never started and that the queue has lost", async () => {
-      const waiting = await quiet(16, { run_token: null });
-      const claimed = await quiet(16, { run_token: null });
-      const busy = await quiet(60, { run_token: null });
-      api.queue.states.set(waiting, "unknown");
-      api.queue.states.set(claimed, "unknown");
-      // It starts after all while the queue is asked about it.
-      api.queue.whileAsked = async (runId) => {
-        if (runId !== claimed) return;
-        await sql(
-          `update karta.layer_schedules set run_token = gen_random_uuid(), run_seen_at = now()
-           where layer_id = $1`,
-          [claimed],
-        );
-      };
+    it("gives back a run that the queue doesn't know, as after a restore", async () => {
+      const [waiting, begun] = [
+        await underWay({ run_token: null, run_id: randomUUID() }),
+        await underWay({ run_id: randomUUID() }),
+      ];
       const made = runner();
       expect(await made.failLost()).toBe(0);
-      expect(await row(waiting)).toMatchObject({ run_id: null, last_status: null, failures: 0 });
-      expect((await row(waiting)).run_requested_at).not.toBeNull();
-      for (const id of [claimed, busy]) {
-        expect(await row(id)).toMatchObject({ run_id: id, failures: 0 });
+      for (const { id } of [waiting, begun]) {
+        expect(await row(id)).toMatchObject({ run_id: null, last_status: null, failures: 0 });
+        expect((await row(id)).run_requested_at).not.toBeNull();
       }
-      // And runs.
-      expect((await sent(waiting, made)).input.layer_id).toBe(waiting);
+      // And it runs.
+      expect((await sent(begun.id, made)).input.layer_id).toBe(begun.id);
+    });
+
+    it("gives up a run that waited for a day, which says nothing about its address", async () => {
+      const [waiting, begun] = [await underWay({ run_token: null }), await underWay()];
+      const made = runner();
+      const waited = (hours: number) =>
+        sql(
+          "update workhorse.task set created_at = now() - make_interval(hours => $1), task_type = 'app_schedule_run'",
+          [hours],
+        );
+      await waited(23);
+      expect(await made.failLost()).toBe(0);
+      await waited(25);
+      expect(await made.failLost()).toBe(1);
+      expect(await row(waiting.id)).toMatchObject({ last_status: "cancelled", failures: 0 });
+      expect((await row(begun.id)).last_status).toBe("running");
+      expect(api.queue.cancelled).toEqual([waiting.runId]);
     });
 
     it("follows a job after everything has stopped", async () => {
@@ -1391,7 +1384,7 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       const cancel = new AbortController();
       const done = made.run(input, context({ runId, signal: cancel.signal }));
       await until("it downloads", async () => finish.length === 1);
-      cancel.abort();
+      cancel.abort("cancelled");
       expect(await done).toEqual({ outcome: "cancelled" });
       expect(await row(id)).toMatchObject({
         last_status: "cancelled",
@@ -1414,6 +1407,29 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       api.queue.failWith = undefined;
       await made.round();
       expect(await row(id)).toMatchObject({ run_id: sentRuns()[0]?.runId, failures: 0 });
+    });
+
+    it("leaves the run to the next attempt when the queue has given it to another", async () => {
+      const id = await newLayer();
+      await newSchedule(id);
+      handler = (_, res) => void res.writeHead(200, { "content-length": 100 }).write("a");
+      const made = runner();
+      const { input, runId } = await sent(id, made);
+      for (const [why, outcome] of [
+        ["gone", { outcome: "gone" }],
+        ["timeout", new TaskFailed("The run took too long.")],
+      ] as const) {
+        const stop = new AbortController();
+        const done = made.run(input, context({ runId, signal: stop.signal })).catch((e) => e);
+        await vi.waitFor(() => expect(requests.length).toBe(why === "gone" ? 1 : 2));
+        stop.abort(why);
+        expect(await done).toEqual(outcome);
+        expect(await row(id)).toMatchObject(
+          why === "gone"
+            ? { run_id: runId, last_status: "running", failures: 0 }
+            : { run_id: null, last_status: "failed", last_error: "The run took too long." },
+        );
+      }
     });
 
     it("waits for a replace that began while the run waited for its turn", async () => {

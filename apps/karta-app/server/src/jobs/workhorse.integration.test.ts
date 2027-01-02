@@ -39,6 +39,14 @@ describe.skipIf(!adminUrl)("the job queue on Workhorse (integration)", () => {
 
   const sql = async (text: string, params: unknown[] = []) =>
     (await testDb.query("superuser", text, params)).rows;
+  const stateOf = async (runId: string) =>
+    (
+      await sql(
+        `select state from workhorse.task_runtime where task_id = $1
+         union all select state from workhorse.task_outcome where task_id = $1`,
+        [runId],
+      )
+    )[0]?.state;
   const add = (run: NewRun) => transact(db, (tx) => queue.add(tx, run));
   /** The runs that a worker gets from a queue now, in their order, until there are no more. */
   async function claim(name: string, max = 1000): Promise<string[]> {
@@ -102,7 +110,7 @@ describe.skipIf(!adminUrl)("the job queue on Workhorse (integration)", () => {
   it("cancels the run with the row, or neither", async () => {
     const job = await jobs.start({ type: "noop", payload: {} });
     const runId = job.runId as string;
-    expect(await queue.runState(runId)).toBe("active");
+    expect(await stateOf(runId)).toBe("ready");
     await expect(
       jobs.cancel(job.id, "system", {
         within: async () => {
@@ -110,9 +118,9 @@ describe.skipIf(!adminUrl)("the job queue on Workhorse (integration)", () => {
         },
       }),
     ).rejects.toThrow("no");
-    expect(await queue.runState(runId)).toBe("active");
+    expect(await stateOf(runId)).toBe("ready");
     await jobs.cancel(job.id, "system");
-    expect(await queue.runState(runId)).toBe("cancelled");
+    expect(await stateOf(runId)).toBe("canceled");
     expect(await claim("light")).toEqual([]);
 
     // One that the worker has is told to stop, and its row is settled already.
@@ -128,7 +136,6 @@ describe.skipIf(!adminUrl)("the job queue on Workhorse (integration)", () => {
     expect(requested).toBe(true);
     // A run that is over can be cancelled too: nothing happens.
     await transact(db, (tx) => queue.cancel(tx, runId));
-    expect(await queue.runState("00000000-0000-4000-8000-000000000000")).toBe("unknown");
   });
 
   it("declares a person's budget before their first run, also with no connection to spare", async () => {

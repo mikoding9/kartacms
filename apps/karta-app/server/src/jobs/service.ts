@@ -62,6 +62,7 @@ import { OWN_NEWS_JOB_TYPE, QUIET_JOB_TYPES } from "./events.js";
 import { DEFAULT_UNFINISHED_LOADS, isLoad, personOf, refuseMoreLoads } from "./loads.js";
 import type { JobQueue } from "./queue.js";
 import { seesSourcesSql, shownErrorSql, withoutToolWords } from "./tool-words.js";
+import { isInQueue, isOverdue } from "./workhorse.js";
 
 /** Job type = the queue's task name = payload schema file name (packages/schemas/jobs). */
 export interface JobPayloads {
@@ -281,11 +282,11 @@ export interface JobService {
     options?: { within?: ((tx: DbOrTx) => Promise<void>) | undefined },
   ): Promise<JobRow>;
   /**
-   * Fails the jobs whose run is lost (D-155): queued or running, unchanged for
-   * `olderThanMs`, and with a run that the queue no longer knows or says has ended.
+   * Fails the jobs that no worker will finish (D-155): queued or running, and the queue no
+   * longer has their run, as after a restore; or queued for longer than their task may wait.
    * Resolves to how many it failed.
    */
-  failLost(options: { olderThanMs: number; signal?: AbortSignal | undefined }): Promise<number>;
+  failLost(options?: { signal?: AbortSignal | undefined }): Promise<number>;
   /**
    * Deletes the records of cleanups and purges that succeeded over 30 days ago (D-247),
    * some thousands at a time. Resolves to how many.
@@ -320,9 +321,15 @@ function neverRetried(job: Pick<JobRow, "type" | "payload">): string | null {
   return null;
 }
 
-/** The error of a job whose run is lost (D-155): what happened, then what to do. */
-export function lostJobMessage(job: Pick<JobRow, "type" | "payload">): string {
-  return `The run was lost before it finished. ${neverRetried(job) ?? "Retry the job."}`;
+/** The error of a job that no worker finishes (D-155): what happened, then what to do. */
+export function lostJobMessage(
+  job: Pick<JobRow, "type" | "payload">,
+  { overdue = false } = {},
+): string {
+  const what = overdue
+    ? "This job waited too long for its turn."
+    : "This job was interrupted before it finished.";
+  return `${what} ${neverRetried(job) ?? "Retry it."}`;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -414,13 +421,11 @@ export function createJobService(
     return row;
   }
 
-  /** Fails one lost job and what it was working on, unless the row changed since it was read. */
+  /** Fails one lost job and what it was working on, unless it has moved on since it was read. */
   async function failLostJob(
-    job: Pick<JobRow, "id" | "type" | "status" | "payload" | "runId"> & {
-      unchangedSince: string;
-    },
+    job: Pick<JobRow, "id" | "type" | "status" | "payload" | "runId"> & { overdue: boolean },
   ): Promise<boolean> {
-    const error = lostJobMessage(job);
+    const error = lostJobMessage(job, job);
     const failed = await transact(db, async (tx) => {
       await holdImport(tx, job);
       const [row] = await tx
@@ -430,12 +435,12 @@ export function createJobService(
           and(
             eq(schema.jobs.id, job.id),
             eq(schema.jobs.status, job.status),
-            sql`${schema.jobs.updatedAt} = ${job.unchangedSince}::timestamptz`,
             sql`${schema.jobs.runId} is not distinct from ${job.runId}::text`,
           ),
         )
         .returning({ uploadId: schema.jobs.uploadId });
       if (!row) return false;
+      if (job.overdue && job.runId) await queue.cancel(tx, job.runId);
       // As the worker's own failure path does. A reprocess never claims its
       // upload, which is `done` and stays so.
       if ((job.type === "vector_ingest" || job.type === "raster_build") && row.uploadId) {
@@ -737,32 +742,22 @@ export function createJobService(
       return job;
     },
 
-    async failLost({ olderThanMs, signal }) {
-      // Read before the queue is asked: a job that moves on after this no longer
-      // matches the update. The time is kept as text, with PostgreSQL's
-      // microseconds; a JS Date would lose them and never match.
-      const quiet = await db
-        .select({
-          id: schema.jobs.id,
-          type: schema.jobs.type,
-          status: schema.jobs.status,
-          payload: schema.jobs.payload,
-          runId: schema.jobs.runId,
-          unchangedSince: sql<string>`${schema.jobs.updatedAt}::text`,
-        })
+    async failLost({ signal } = {}) {
+      const { runId, type, status } = schema.jobs;
+      // A row and its run are written in one transaction, so there is no moment at which a
+      // healthy job has none. How long one has been silent says nothing.
+      const overdue = sql<boolean>`(${status} = 'queued' and ${isOverdue(runId, type)})`;
+      const lost = await db
+        .select({ id: schema.jobs.id, type, status, payload: schema.jobs.payload, runId, overdue })
         .from(schema.jobs)
         .where(
-          and(
-            inArray(schema.jobs.status, ["queued", "running"]),
-            sql`${schema.jobs.updatedAt} < now() - make_interval(secs => ${olderThanMs / 1000}::float8)`,
-          ),
+          and(inArray(status, ["queued", "running"]), or(sql`not ${isInQueue(runId)}`, overdue)),
         )
-        .orderBy(schema.jobs.updatedAt);
+        .orderBy(schema.jobs.createdAt);
 
       let count = 0;
-      for (const job of quiet) {
+      for (const job of lost) {
         if (signal?.aborted) break;
-        if (job.runId !== null && (await queue.runState(job.runId)) === "active") continue;
         try {
           if (await failLostJob(job)) count++;
         } catch (e) {

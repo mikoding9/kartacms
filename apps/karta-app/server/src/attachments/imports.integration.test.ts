@@ -14,6 +14,7 @@ import { importFile } from "../testing/imports.js";
 import { expectDocumented } from "../testing/openapi.js";
 import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { addRun } from "../testing/runs.js";
 import { expectWebhookBody } from "../testing/webhooks.js";
 
 const WEST: RowRule = { attr: "region", op: "eq", value: "West" };
@@ -888,13 +889,9 @@ describe.skipIf(!adminUrl)("imports of photos (integration)", () => {
     it("a job that is lost frees the layer", async () => {
       const id = await started(["A.jpg"]);
       const { id: job } = await jobOf(id, "attachment_import");
-      const [{ run_id: run }] = await sql(
-        `update karta.jobs set status = 'running', created_at = now() - interval '2 days',
-           updated_at = now() - interval '2 days' where id = $1 returning run_id`,
-        [job],
-      );
-      api.queue.states.set(run, "ended" as never);
-      await api.jobs.failLost({ olderThanMs: 1000 });
+      // The real queue knows nothing of the fake one's run.
+      await sql("update karta.jobs set status = 'running' where id = $1", [job]);
+      await api.jobs.failLost();
       expect((await importOf(id)).status).toBe("failed");
       expect(code(await post(`/jobs/${job}/retry`))).toMatch(/^409 /);
       expect(code(await create())).toBe("ok");
@@ -904,22 +901,12 @@ describe.skipIf(!adminUrl)("imports of photos (integration)", () => {
       const id = await started(["A.jpg", "B.jpg"]);
       const { id: job } = await jobOf(id, "attachment_import");
       // Its attempt ended after hours; the run waits in the queue again.
-      const [{ run_id: run }] = await sql(
-        `update karta.jobs set status = 'running', attempts = 1, progress = 0.5,
-           updated_at = now() - interval '9 hours' where id = $1 returning run_id`,
-        [job],
+      await sql(
+        `update karta.jobs set status = 'running', attempts = 1, progress = 0.5, run_id = $2,
+           updated_at = now() - interval '9 hours' where id = $1`,
+        [job, await addRun(testDb)],
       );
-      api.queue.states.set(run, "active");
-      expect(await api.jobs.failLost({ olderThanMs: 15 * 60_000 })).toBe(0);
-      expect(api.queue.asked).toContain(run);
-      expect((await importOf(id)).status).toBe("importing");
-      // The next attempt has written: whatever is heard of the run then is old.
-      api.queue.states.set(run, "ended");
-      api.queue.whileAsked = async () => {
-        await sql("update karta.jobs set attempts = 2, updated_at = now() where id = $1", [job]);
-      };
-      expect(await api.jobs.failLost({ olderThanMs: 15 * 60_000 })).toBe(0);
-      api.queue.whileAsked = undefined;
+      expect(await api.jobs.failLost()).toBe(0);
       expect((await importOf(id)).status).toBe("importing");
       expect((await jobOf(id, "attachment_import")).status).toBe("running");
     });

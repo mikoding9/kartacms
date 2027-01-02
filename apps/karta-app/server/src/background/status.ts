@@ -1,12 +1,14 @@
 /**
- * When the background work last ran (D-185, D-191): written about each minute by a
- * replica whose rounds work and whose worker the job queue has, read by the panel and the metrics.
+ * When the background work last ran, and when a karta-worker was last there (D-185, D-191,
+ * D-239), read by the panel and the metrics. The job queue lists its workers, but forgets
+ * those that stop; so each round of the background work writes down what it sees there.
  */
-import { isNull, lt, or, sql } from "drizzle-orm";
+import { isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { DOWNLOADS } from "../jobs/workhorse.js";
 
-/** It is written each minute: after this long without, something is wrong. */
+/** A worker registers every half a minute or so: after this long without, something is wrong. */
 const STALLED_AFTER_SECONDS = 5 * 60;
 /** How long a replica that has just started may take to its first round. */
 const START_SECONDS = 2 * 60;
@@ -24,15 +26,16 @@ export interface BackgroundStatusService {
   get(): Promise<BackgroundStatus>;
 }
 
-export async function recordRound(
-  db: Db,
-  { kartaWorker }: { kartaWorker: boolean },
-): Promise<void> {
-  const now = { lastRoundAt: sql`now()`, ...(kartaWorker ? { workerSeenAt: sql`now()` } : {}) };
-  await db
-    .insert(schema.backgroundStatus)
-    .values({ id: 1, ...now })
-    .onConflictDoUpdate({ target: schema.backgroundStatus.id, set: now });
+export async function recordRound(db: Db): Promise<void> {
+  const b = schema.backgroundStatus;
+  const seen = (workers: SQL) =>
+    sql`(select max(last_heartbeat_at) from workhorse.worker_registry where ${workers})`;
+  const downloads = sql`${DOWNLOADS} = any(queue_names)`;
+  // `greatest` passes over a null: nobody is there now.
+  await db.update(b).set({
+    lastRoundAt: sql`greatest(${b.lastRoundAt}, ${seen(downloads)})`,
+    workerSeenAt: sql`greatest(${b.workerSeenAt}, ${seen(sql`not ${downloads}`)})`,
+  });
 }
 
 /**

@@ -1,45 +1,29 @@
 /**
- * The background work of karta-app (D-185, D-191). Hatchet runs what is slow and
- * can fail: a schedule's download. What only looks whether there is something to
+ * The background work of karta-app (D-185, D-191). The job queue runs what is slow and
+ * can fail: a schedule's download (./worker.ts). What only looks whether there is something to
  * do is a timer here: the rounds that find the schedules that are due and the sample
  * data that was loaded (D-219), and the clean-up of uploads (D-155), in ../maintenance.ts.
  */
 import { reason } from "../reason.js";
-import { MAX_RETRIES, type ScheduleRunner } from "../schedules/runner.js";
+import type { ScheduleRunner } from "../schedules/runner.js";
 import type { UploadService } from "../uploads/service.js";
-import {
-  type BackgroundTask,
-  type BackgroundWorker,
-  HOST_KEY,
-  PERSON_KEY,
-  RUN_TASK,
-} from "./tasks.js";
+import type { BackgroundWorker } from "./tasks.js";
 
-/** Downloads at once, over all replicas: each holds a part of its file in memory. */
-export const MAX_RUNS = 4;
-/** Of these, for the schedules that one person set: the rest is for the others' (D-223). */
-const MAX_RUNS_PER_PERSON = 2;
 /** How long after its last change a pending upload is aborted (D-155). */
 const ABANDONED_UPLOAD_AFTER_MS = 24 * 60 * 60_000;
-/** For what a run does beside its download, which has a limit of its own. */
-const RUN_MARGIN_SECONDS = 15 * 60;
 /** From the end of one round to the start of the next. */
 const ROUND_MS = 15_000;
 /** The same after a round that failed: it has begun a run and given it back. */
 const FAILED_ROUND_MS = 60_000;
-/** How often Hatchet is asked whether it still has this worker. */
-const CHECK_MS = 60_000;
-/** How long after connecting it is asked first: until a heartbeat, Hatchet calls a worker inactive. */
-const FIRST_CHECK_MS = 5_000;
 
 export interface BackgroundOptions {
-  runner: Pick<ScheduleRunner, "round" | "run" | "stop">;
+  runner: Pick<ScheduleRunner, "round" | "stop">;
+  /** Takes the runs that the rounds add to the queue. */
+  worker: BackgroundWorker;
   /** Makes the maps of the sample data that has been loaded (D-219). */
   finishSamples: () => Promise<unknown>;
-  /** Writes down that the background work runs, for the panel and the metrics. */
-  recordWorking: (found: { kartaWorker: boolean }) => Promise<void>;
-  /** KARTA_SCHEDULE_TIMEOUT_MS. */
-  downloadTimeoutMs: number;
+  /** Writes down which workers the queue has, after each round that worked. */
+  recordRound: () => Promise<void>;
   log: (message: string) => void;
 }
 
@@ -67,39 +51,12 @@ export function uploadCleanup(
   };
 }
 
-/** The tasks for Hatchet. */
-export function backgroundTasks({
-  runner,
-  downloadTimeoutMs,
-}: Pick<BackgroundOptions, "runner" | "downloadTimeoutMs">): BackgroundTask[] {
-  return [
-    {
-      name: RUN_TASK,
-      // One that waits for its host takes no place from the others, only from the same
-      // person; and one that waits for its person keeps no host from the others.
-      limits: [
-        { key: `additional_metadata.${PERSON_KEY}`, max: MAX_RUNS_PER_PERSON },
-        { key: `additional_metadata.${HOST_KEY}`, max: 1 },
-        { key: `'${RUN_TASK}'`, max: MAX_RUNS },
-      ],
-      retries: MAX_RETRIES,
-      backoff: { factor: 5, maxSeconds: 5 * 60 },
-      timeoutSeconds: Math.ceil(downloadTimeoutMs / 1000) + RUN_MARGIN_SECONDS,
-      waitSeconds: 24 * 60 * 60,
-      run: (input, ctx) => runner.run(input, ctx),
-    },
-  ];
-}
-
 /**
  * Starts the work on this replica. Every replica does its own rounds, without a
  * lock: a round takes each run from its row, so two at once share what is due.
  */
-export function startBackground(
-  options: BackgroundOptions,
-  startWorker: (tasks: BackgroundTask[], onConnected: () => void) => BackgroundWorker,
-): Background {
-  const { runner, finishSamples, log } = options;
+export function startBackground(options: BackgroundOptions): Background {
+  const { runner, worker, finishSamples, log } = options;
   let stopping = false;
   let timer: NodeJS.Timeout | undefined;
   let going: Promise<void> | undefined;
@@ -107,7 +64,6 @@ export function startBackground(
   /** The last failure logged: the same one is not repeated until a round has worked. */
   let said: string | undefined;
   let saidOfSamples: string | undefined;
-  let checkAt = 0;
 
   function say(what: string): void {
     if (what === said) return;
@@ -115,24 +71,11 @@ export function startBackground(
     log(what);
   }
 
-  /** The panel hears that the work runs only while Hatchet has this worker, too. */
-  async function check(): Promise<void> {
-    if (Date.now() < checkAt) return;
-    let found: { kartaWorker: boolean };
-    try {
-      found = await worker.check();
-    } catch {
-      return; // The worker has logged it.
-    }
-    await options.recordWorking(found);
-    checkAt = Date.now() + CHECK_MS;
-  }
-
   /** Whether it worked. */
   async function round(): Promise<boolean> {
     try {
       await runner.round();
-      await check();
+      await options.recordRound();
       said = undefined;
       return true;
     } catch (e) {
@@ -181,11 +124,7 @@ export function startBackground(
     going = rounds();
   }
 
-  const worker = startWorker(backgroundTasks(options), () => {
-    checkAt = Date.now() + FIRST_CHECK_MS;
-    wake();
-  });
-  next(ROUND_MS);
+  wake();
 
   return {
     wake,
@@ -193,7 +132,7 @@ export function startBackground(
       stopping = true;
       clearTimeout(timer);
       // First the rows, which another replica's next round starts again; then
-      // Hatchet, which waits for what is under way.
+      // the worker, which waits a moment for what is under way.
       await runner.stop();
       await worker.stop();
       await going;

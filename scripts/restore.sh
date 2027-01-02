@@ -12,7 +12,7 @@
 # replaced: a whole-database backup drops and re-creates it, a --karta-only one replaces
 # the karta and data schemas. The job queue (the schema workhorse) goes too, and karta-app
 # makes an empty one when it starts; jobs that were queued or running when the backup was
-# taken are marked failed, to be retried.
+# taken are marked failed by karta-app soon after it starts, to be retried.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck source=scripts/backup-lib.sh
@@ -129,10 +129,10 @@ else
   psql_super -d karta -c "DROP SCHEMA IF EXISTS karta CASCADE; DROP SCHEMA IF EXISTS \"$data_schema\" CASCADE; DROP SCHEMA IF EXISTS workhorse CASCADE;"
   docker compose exec -T postgres pg_restore -U postgres --exit-on-error -d karta <"$backup/karta.dump"
 fi
-interrupted="$(psql_super -d karta -Atc "WITH j AS (UPDATE karta.jobs SET status = 'failed',
-  error = 'Interrupted by a restore. Retry it.', finished_at = now(), updated_at = now()
-  WHERE status IN ('queued', 'running') RETURNING 1) SELECT count(*) FROM j")"
-say "  $(psql_super -d karta -Atc 'SELECT count(*) FROM karta.layers') layers, $(psql_super -d karta -Atc 'SELECT count(*) FROM karta.maps') maps; $interrupted interrupted jobs marked failed"
+# karta-app marks these as failed soon after it starts, as the job queue doesn't know them, and
+# releases what they held (D-155).
+unfinished="$(psql_super -d karta -Atc "SELECT count(*) FROM karta.jobs WHERE status IN ('queued', 'running')")"
+say "  $(psql_super -d karta -Atc 'SELECT count(*) FROM karta.layers') layers, $(psql_super -d karta -Atc 'SELECT count(*) FROM karta.maps') maps; $unfinished unfinished jobs, which karta-app will mark as failed"
 
 # --- Storage -------------------------------------------------------------------------
 say "copying $(manifest 'm["storage"]["objects"]') objects into $target"

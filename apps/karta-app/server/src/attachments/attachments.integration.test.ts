@@ -929,12 +929,11 @@ describe.skipIf(!adminUrl)("attachments (integration)", () => {
 
     it("frees its attachment when it is lost", async () => {
       const { job } = await sent();
-      const [{ run_id: run }] = await sql(
-        "update karta.jobs set updated_at = now() - interval '1 hour' where id = $1 returning run_id",
-        [job],
-      );
-      api.queue.states.set(run, "ended");
-      await api.jobs.failLost({ olderThanMs: 60_000 });
+      // The real queue knows nothing of the fake one's run.
+      expect(
+        (await sql("select run_id from karta.jobs where id = $1", [job]))[0].run_id,
+      ).toBeTruthy();
+      await api.jobs.failLost();
       expect((await list(eve)).map((a: Json) => a.status)).toEqual(["failed"]);
     });
   });

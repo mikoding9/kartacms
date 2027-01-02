@@ -2,11 +2,14 @@
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installSchema as installOldSchema } from "workhorse-1-4";
+import { createDb } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { missingFrom, waitForSchema } from "../db/wait.js";
 import { migrateTo } from "../testing/migrations.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { createJobService } from "./service.js";
 import { tasksWith } from "./tasks.js";
+import { createWorkhorseQueue } from "./workhorse.js";
 
 /** How many migrations come before 0075, which goes with this queue. */
 const BEFORE_THE_QUEUE = 74;
@@ -129,12 +132,16 @@ describe.skipIf(!adminUrl)("the job queue's schema (integration)", () => {
       `insert into karta.layers (slug, kind, source_type, title)
        values ('a', 'vector', 'upload', 'A') returning id`,
     );
+    const [upload] = await sql(
+      `insert into karta.uploads (storage_key, filename, size, content_type, status)
+       values ('uploads/a', 'a.gpkg', 1, '', 'processing') returning id`,
+    );
     const job = async (status: string) =>
       (
         await sql(
-          `insert into karta.jobs (type, status, payload, hatchet_run_id)
-           values ('vector_ingest', $1, '{}', 'old') returning id`,
-          [status],
+          `insert into karta.jobs (type, status, payload, hatchet_run_id, upload_id)
+           values ('vector_ingest', $1, '{}', gen_random_uuid(), $2) returning id`,
+          [status, upload.id],
         )
       )[0].id;
     const [running, done] = [await job("running"), await job("succeeded")];
@@ -144,14 +151,18 @@ describe.skipIf(!adminUrl)("the job queue's schema (integration)", () => {
       [layer.id, running],
     );
     await setup();
+    const db = createDb(testDb.urlFor("karta_app"), "10s");
+    const jobs = createJobService(db, createWorkhorseQueue(db, tasksWith({})));
+    expect(await jobs.failLost()).toBe(1);
+    await db.$client.end();
     const of = async (id: string) =>
-      (await sql("select status, error, run_id from karta.jobs where id = $1", [id]))[0];
-    expect(await of(running)).toEqual({
-      status: "failed",
-      error: "Karta was upgraded before this job finished. Start it again.",
-      run_id: "old",
-    });
-    expect(await of(done)).toMatchObject({ status: "succeeded", error: null });
+      (await sql("select status, error from karta.jobs where id = $1", [id]))[0];
+    const error = "This job was interrupted before it finished. Retry it.";
+    expect(await of(running)).toEqual({ status: "failed", error });
+    expect(await of(done)).toEqual({ status: "succeeded", error: null });
+    expect(await sql("select status, error from karta.uploads")).toEqual([
+      { status: "failed", error },
+    ]);
     const [schedule] = await sql("select * from karta.layer_schedules");
     expect(schedule).toMatchObject({ run_id: null, run_token: null, job_id: null });
     expect(schedule.run_requested_at).not.toBeNull();

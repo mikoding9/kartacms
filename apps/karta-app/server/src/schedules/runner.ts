@@ -35,14 +35,19 @@ import {
   inArray,
   isNotNull,
   isNull,
-  lt,
   lte,
   or,
   type SQL,
   sql,
 } from "drizzle-orm";
 import type { AuditService } from "../audit/service.js";
-import { RUN_TASK, type TaskContext, TaskFailed, TaskTryAgain } from "../background/tasks.js";
+import {
+  RUN_TASK,
+  type StopReason,
+  type TaskContext,
+  TaskFailed,
+  TaskTryAgain,
+} from "../background/tasks.js";
 import { APP_NAME } from "../brand.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
@@ -50,6 +55,7 @@ import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { JobQueue } from "../jobs/queue.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
+import { isInQueue, isOverdue, runOutcome } from "../jobs/workhorse.js";
 import { type Downloader, type DownloadInit, OutboundError } from "../net/types.js";
 import { lockForChange } from "../permissions/manage.js";
 import { reason } from "../reason.js";
@@ -83,8 +89,6 @@ const BEAT_MS = 30_000;
 const IDLE_TIMEOUT_MS = 2 * 60_000;
 /** A slower server would keep the others waiting for as long as a download may take. */
 const SLOWEST = { bytesPerSecond: 10_000, afterMs: 60_000 };
-/** A run without a job that nobody has spoken for since: the queue is asked about it. */
-const LOST_AFTER_SECONDS = 15 * 60;
 /** How long `stop` waits for the downloads to let go, and for a database that may not answer. */
 const STOP_GRACE_MS = 4_000;
 /** Longer validators are not kept: the hash still tells. */
@@ -103,8 +107,9 @@ export interface ScheduleRunner {
    */
   run(input: Record<string, unknown>, ctx: TaskContext): Promise<{ outcome: string }>;
   /**
-   * Ends the runs that the queue no longer has, whose process died, and gives those
-   * back that never started. Resolves to how many have ended.
+   * Ends the runs that the queue has given up, whose processes died each time, and those
+   * that waited too long; gives those back that it doesn't know, as after a restore.
+   * Resolves to how many have ended.
    */
   failLost(options?: { signal?: AbortSignal | undefined }): Promise<number>;
   /**
@@ -116,7 +121,7 @@ export interface ScheduleRunner {
 
 export interface ScheduleRunnerOptions extends StorageLimit {
   db: Db;
-  queue: Pick<JobQueue, "add" | "runState">;
+  queue: Pick<JobQueue, "add" | "cancel">;
   /** What a host is called in the queue: a hash that doesn't tell its name. */
   hostKey: (hostname: string) => string;
   downloader: Pick<Downloader, "download">;
@@ -163,8 +168,8 @@ interface OwnRun {
   jobId?: string;
 }
 
-/** Why a run under way was told to stop. */
-type Halt = "stopping" | "cancelled" | "gone";
+/** Why a run under way was told to stop: by the queue, or as this process ends. */
+type Halt = StopReason | "stopping";
 
 /** A row whose run has ended, as it was, and whether that stopped the schedule. */
 interface Closed {
@@ -260,10 +265,6 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
       token === undefined ? undefined : eq(s.runToken, token),
       jobId === undefined ? undefined : eq(s.jobId, jobId),
     );
-
-  /** Nobody has spoken for the run for so long. */
-  const quietFor = (seconds: number) =>
-    or(isNull(s.runSeenAt), lt(s.runSeenAt, sql`now() - make_interval(secs => ${seconds})`));
 
   /** Takes runs without a job from their rows, which want one again: the next round sees to it. */
   async function giveBack(which: SQL | undefined): Promise<void> {
@@ -786,10 +787,12 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
       if (halt === "cancelled") {
         return (await finish(own, { status: "cancelled" })) ? "cancelled" : "gone";
       }
-      const known = failureMessage(e, started);
+      const known = halt === "timeout" ? "The run took too long." : failureMessage(e, started);
       const error = known ?? BROKEN;
       if (known === undefined) log(`Schedules: layer ${layer.id}: ${reason(e)}`);
-      const again = known === undefined || (isConnectionFailure(e) && !schedule.runByHand);
+      const again =
+        known === undefined ||
+        (halt === undefined && isConnectionFailure(e) && !schedule.runByHand);
       if (again && ctx.retries < MAX_RETRIES) {
         // The row stays running until the last try.
         if (!(await beat(own))) return "gone";
@@ -826,9 +829,9 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
       const own = { layerId, id, token: randomUUID() };
       const abort = new AbortController();
       const halt = (why: Halt) => abort.abort(why);
-      const cancel = () => halt("cancelled");
-      if (ctx.signal.aborted) cancel();
-      ctx.signal.addEventListener("abort", cancel, { once: true });
+      const obey = () => halt(ctx.signal.reason as StopReason);
+      if (ctx.signal.aborted) obey();
+      ctx.signal.addEventListener("abort", obey, { once: true });
       // Until then the row isn't this execution's, and a beat would take it for gone.
       let claimed = false;
       const beats = setInterval(() => {
@@ -850,38 +853,38 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
         return { outcome: await done };
       } finally {
         clearInterval(beats);
-        ctx.signal.removeEventListener("abort", cancel);
+        ctx.signal.removeEventListener("abort", obey);
         active.delete(own.token);
       }
     },
 
     async failLost({ signal } = {}) {
+      const overdue = sql<boolean>`(${s.runToken} is null and ${isOverdue(s.runId, sql`${RUN_TASK}`)})`;
       const lost = await db
-        .select({
-          layerId: s.layerId,
-          id: s.runId,
-          token: s.runToken,
-        })
+        .select({ layerId: s.layerId, id: s.runId, overdue, ended: runOutcome(s.runId) })
         .from(s)
-        .where(and(isNotNull(s.runId), isNull(s.jobId), quietFor(LOST_AFTER_SECONDS)));
+        .where(
+          and(isNotNull(s.runId), isNull(s.jobId), or(sql`not ${isInQueue(s.runId)}`, overdue)),
+        );
       let count = 0;
-      for (const { layerId, id, token } of lost) {
+      for (const { layerId, id, overdue, ended } of lost) {
         if (signal?.aborted) break;
         if (id === null) continue;
-        const state = await queue.runState(id);
-        if (state === "active") continue;
-        // Unless it has got a job or been heard of since.
-        const still = and(isNull(s.jobId), quietFor(LOST_AFTER_SECONDS));
-        if (state === "unknown" && token === null) {
-          // It never started, and the queue has lost it.
-          await giveBack(and(mine({ layerId, id }), isNull(s.runToken), still));
+        const run = { layerId, id };
+        if (ended === null && !overdue) {
+          await giveBack(mine(run));
           continue;
         }
+        // Waiting too long says nothing about the address.
         const outcome: Outcome =
-          state === "cancelled"
+          overdue || ended === "canceled"
             ? { status: "cancelled" }
             : { status: "failed", error: `${APP_NAME} stopped in the middle of the run.` };
-        if (await finish({ layerId, id }, outcome, still)) count++;
+        // Unless it has got a job since, or has begun after all.
+        const still = and(isNull(s.jobId), overdue ? isNull(s.runToken) : undefined);
+        if (!(await finish(run, outcome, still))) continue;
+        if (overdue) await transact(db, (tx) => queue.cancel(tx, id));
+        count++;
       }
       return count;
     },

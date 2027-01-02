@@ -1,14 +1,16 @@
 /** The job queue on Workhorse: its SQL functions, called in our own transactions. */
 
-import { QUEUES } from "@karta/job-types/tasks";
-import { sql } from "drizzle-orm";
+import { QUEUES, TASKS } from "@karta/job-types/tasks";
+import { type SQLWrapper, sql } from "drizzle-orm";
 import pg from "pg";
 import type { Db, Tx } from "../db/client.js";
-import type { JobQueue, RunState } from "./queue.js";
+import type { JobQueue } from "./queue.js";
 import { fillIn, type Tasks } from "./tasks.js";
 
 /** Workhorse's name for what belongs to kartaCMS in its tables. */
 export const NAMESPACE = "karta";
+/** The queue that karta-app itself works for; the others are karta-worker's. */
+export const DOWNLOADS = "downloads";
 /** Whose share a run takes that is nobody's: they have one together. */
 export const NOBODY = "nobody";
 
@@ -16,12 +18,20 @@ export const NOBODY = "nobody";
 const FIRST_TURN = 100;
 const LAST_TURN = -100;
 
-const RUN_STATES: Record<string, RunState> = {
-  active: "active",
-  succeeded: "ended",
-  failed: "ended",
-  canceled: "cancelled",
-};
+const LONGEST_WAITS = JSON.stringify(
+  Object.fromEntries(Object.entries(TASKS).map(([name, task]) => [name, task.waitSeconds])),
+);
+
+/** For the checks of our records against the queue (D-155), each part of one statement. */
+export const isInQueue = (runId: SQLWrapper) =>
+  sql<boolean>`exists (select from workhorse.task_runtime where task_id = ${runId}::uuid)`;
+/** How a run ended: `succeeded`, `failed` or `canceled`; null while it has not, or is unknown. */
+export const runOutcome = (runId: SQLWrapper) =>
+  sql<string | null>`(select state from workhorse.task_outcome where task_id = ${runId}::uuid)`;
+/** Whether a run was added longer ago than it may wait. The caller knows whether it has begun. */
+export const isOverdue = (runId: SQLWrapper, task: SQLWrapper) =>
+  sql<boolean>`exists (select from workhorse.task where id = ${runId}::uuid
+    and created_at < now() - make_interval(secs => (${LONGEST_WAITS}::jsonb ->> ${task}::text)::integer))`;
 
 export function createWorkhorseQueue(db: Db, tasks: Tasks): JobQueue {
   /**
@@ -112,19 +122,6 @@ export function createWorkhorseQueue(db: Db, tasks: Tasks): JobQueue {
 
     async cancel(tx, runId) {
       await tx.execute(sql`select status from workhorse.cancel_v1(${runId}::uuid)`);
-    },
-
-    async runState(runId) {
-      const { rows } = await db.execute<{ state: string }>(sql`
-        select 'active' as state from workhorse.task_runtime where task_id = ${runId}::uuid
-        union all
-        select state from workhorse.task_outcome where task_id = ${runId}::uuid`);
-      const state = rows[0]?.state;
-      if (state === undefined) return "unknown";
-      const known = RUN_STATES[state];
-      // A state this version does not know is an error, never a lost run.
-      if (!known) throw new Error(`The job queue knows an unknown run state: ${state}`);
-      return known;
     },
   };
 }
