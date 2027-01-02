@@ -6,6 +6,19 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.19.1] - 2027-01-02
+
+A fix for the worker. Upgrading from 0.19.0 is `KARTA_VERSION=0.19.1`, `docker compose pull` and `docker compose up -d`: no migration, no new setting. From an older version, follow the notes of 0.19.0 below.
+
+### Fixed
+
+- **The worker always hears that it should stop.** Sometimes the system gives the stop signal to another thread than the main one, which then slept on. Docker killed the worker after 10 seconds, so its running jobs were not handed back at once, and each lost one of its attempts.
+
+### Changed
+
+- The memory figures in [`docs/benchmarks.md`](docs/benchmarks.md) and on the website are measured with 0.19.0.
+- `scripts/prod-smoke.sh` says at the start when `jq` or `docs/automation.md` is missing.
+
 ## [0.19.0] - 2027-01-02
 
 **0.19.0 is a breaking release for whoever runs Karta.** Hatchet is gone. The job queue is now in Karta's own PostgreSQL, with [Workhorse](https://github.com/stablemates/workhorse), an open-source library (Apache-2.0). Karta needs two services instead of three: PostgreSQL with PostGIS, and an S3-compatible store.

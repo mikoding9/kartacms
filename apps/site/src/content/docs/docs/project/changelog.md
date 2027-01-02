@@ -5,6 +5,13 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.19.1
+
+2 January 2027. A small fix for the worker.
+
+- **A stop is always heard.** When Docker stopped or restarted the worker, it sometimes didn't react and was killed after 10 seconds. A running job then lost one of its attempts. Now the worker hands its jobs back.
+- **Before you upgrade:** from 0.19.0, set the new version, then pull and start. Nothing else changes.
+
 ## 0.19.0
 
 2 January 2027. Karta needs one service less. The job queue is now in its own PostgreSQL.
