@@ -55,6 +55,25 @@ You can also choose the system before you upload, next to the file's name. Searc
 
 **Your choice doesn't convert the data.** It tells Karta how to read the numbers, and it goes before what the file says. So change it only if the file names no system, or a wrong one. Karta doesn't guess, because the same numbers fit many places.
 
+## Styles from QGIS
+
+A GeoPackage can carry the styles you made in QGIS. Karta then uses them for the new layers.
+
+1. In QGIS, open **Processing Toolbox › Database › Package layers**.
+2. Select your layers, and leave **Save layer styles into GeoPackage** on.
+3. Save the GeoPackage, and upload it here.
+
+| Copied | Not copied yet |
+|---|---|
+| One colour, categories and classes | Rule-based styles, and colours from an expression |
+| Fills, lines and circles, with outlines, widths, dashes and opacity | Patterns, pictures and other marker shapes: a plain look takes their place |
+| The scales at which a layer is visible | Labels |
+| The names in the legend | Sizes in map units: they become fixed sizes |
+
+**The job's page lists what was left out,** layer by layer. The result is a normal style, so you can [change it](/docs/guides/style-a-layer/) as you like.
+
+Only new layers get these styles. When you replace a layer's data, its styles stay as they are.
+
 ## CSV files
 
 A CSV file needs its position in one of these forms. Upper and lower case do not matter:

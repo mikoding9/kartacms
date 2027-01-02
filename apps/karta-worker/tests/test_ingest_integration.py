@@ -893,6 +893,166 @@ def test_a_boolean_field_with_a_default_loads(env: Env, tmp_path: Path) -> None:
     assert [(row["open"], row["shut"]) for row in rows] == [(True, False)] * 2
 
 
+# --- Styles from QGIS (D-282) ------------------------------------------------------------
+
+
+def qgis_file(
+    tmp_path: Path, styles: list[tuple[str, str | bytes, int, str]] | None, as_text: bool = True
+) -> bytes:
+    """A GeoPackage of two layers of points, with QGIS's table of styles when there are any:
+    (layer, QML, whether it is the default, when it was saved). ``as_text``: also bytes that
+    are no text are kept as one."""
+    path = tmp_path / f"{secrets.token_hex(4)}.gpkg"
+    source = tmp_path / "sites.geojson"
+    source.write_bytes(geojson([({"Kind of": kind}, point(106.8, -6.2)) for kind in ("a", "é")]))
+    for name in ("Trees", "Lamps"):
+        subprocess.run(  # noqa: S603
+            ["ogr2ogr", "-update", "-append", "-f", "GPKG", str(path), str(source), "-nln", name],  # noqa: S607
+            check=True,
+        )
+    if styles is not None:
+        with sqlite3.connect(path) as db:
+            db.execute(
+                "CREATE TABLE layer_styles (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, "
+                "f_table_catalog TEXT, f_table_schema TEXT, f_table_name TEXT, "
+                "f_geometry_column TEXT, styleName TEXT, styleQML TEXT, styleSLD TEXT, "
+                "useAsDefault BOOLEAN, description TEXT, owner TEXT, ui TEXT, "
+                "update_time DATETIME)"
+            )
+            db.execute(
+                "INSERT INTO gpkg_contents (table_name, data_type, identifier) "
+                "VALUES ('layer_styles', 'attributes', 'layer_styles')"
+            )
+            db.executemany(
+                "INSERT INTO layer_styles (f_table_name, styleQML, useAsDefault, update_time) "
+                "VALUES (?, ?, ?, ?)",
+                styles,
+            )
+            if as_text:
+                db.execute("UPDATE layer_styles SET styleQML = CAST(styleQML AS TEXT)")
+        db.close()
+    return path.read_bytes()
+
+
+def qgis_style(*colors: str) -> str:
+    """Points in a colour for each value of the field."""
+    values = ("a", "é")
+    return (
+        "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'><qgis labelsEnabled=\"1\">"
+        '<renderer-v2 type="categorizedSymbol" attr="Kind of"><categories>'
+        + "".join(f'<category symbol="{at}" value="{v}"/>' for at, v in enumerate(values))
+        + "</categories><symbols>"
+        + "".join(
+            f'<symbol type="marker" name="{at}"><layer class="SimpleMarker"><Option type="Map">'
+            f'<Option name="color" value="{color}"/><Option name="size" value="2"/>'
+            "</Option></layer></symbol>"
+            for at, color in enumerate(colors)
+        )
+        + "</symbols></renderer-v2></qgis>"
+    )
+
+
+def style_specs(env: Env, layer_id: str) -> list[dict[str, Any]]:
+    return [
+        row["spec"]
+        for row in env.q(
+            "SELECT spec FROM karta.styles WHERE layer_id = %s ORDER BY name", layer_id
+        )
+    ]
+
+
+GREEN = qgis_style("0,128,0,255", "1,2,3,255")
+
+
+def test_a_geopackage_brings_its_styles(env: Env, tmp_path: Path) -> None:
+    data = qgis_file(
+        tmp_path,
+        [
+            ("Trees", qgis_style("9,9,9,255", "9,9,9,255"), 0, "2026-03-01"),
+            ("Trees", GREEN, 1, "2026-01-01"),
+            ("Lamps", "<qgis><broken", 0, "2026-01-01"),
+            ("Gone", GREEN, 1, "2026-01-01"),
+        ],
+    )
+    _upload, job_id, result = load_file(env, data, "site.gpkg")
+    assert env.job(job_id)["result"] == result
+    by_title = dict(zip(("Trees", "Lamps"), result["layer_ids"], strict=True))
+    assert result["styles"] == [
+        {"layer_id": by_title["Trees"], "title": "Trees", "copied": True, "notes": ["labels"]},
+        {
+            "layer_id": by_title["Lamps"],
+            "title": "Lamps",
+            "copied": False,
+            "notes": ["unreadable"],
+        },
+    ]
+    (spec,) = style_specs(env, by_title["Trees"])
+    (column,) = set(names(env.layer(by_title["Trees"])["attributes"])) - {"karta_fid"}
+    (drawing,) = spec["metadata"]["karta:editor"]["drawings"]
+    assert drawing["categorized"]["attribute"] == column
+    assert [c["value"] for c in drawing["categorized"]["categories"]] == ["a", "é"]
+    assert spec["layers"][0]["paint"]["circle-color"][2:4] == ["a", "#008000"]
+    assert style_specs(env, by_title["Lamps"]) == [load_starting_styles()["point"]]
+
+
+@pytest.mark.parametrize("styles", [None, [], [("Gone", GREEN, 1, "2026-01-01")]])
+def test_a_geopackage_without_styles_loads_as_before(
+    env: Env, tmp_path: Path, styles: list[Any] | None
+) -> None:
+    _upload, _job, result = load_file(env, qgis_file(tmp_path, styles), "site.gpkg")
+    assert set(result) == {"layer_ids", "tables"}
+    for layer_id in result["layer_ids"]:
+        assert style_specs(env, layer_id) == [load_starting_styles()["point"]]
+
+
+@pytest.mark.parametrize(
+    "bad", ["x" * 3_000_000, GREEN.encode("latin-1"), b"\x00\xff", GREEN.replace("Kind of", "gone")]
+)
+@pytest.mark.parametrize("as_text", [False, True])
+def test_a_bad_style_stops_nothing(
+    env: Env, tmp_path: Path, bad: str | bytes, as_text: bool
+) -> None:
+    styles = [("Trees", bad, 1, "2026-01-01"), ("Lamps", GREEN, 1, "2026-01-01")]
+    data = qgis_file(tmp_path, styles, as_text)
+    _upload, _job, result = load_file(env, data, "site.gpkg")
+    assert len(result["layer_ids"]) == 2
+    found = {style["title"]: style for style in result["styles"]}
+    assert found["Lamps"]["copied"] is True
+    if isinstance(bad, str) or not as_text:
+        assert found["Trees"]["copied"] is False
+        assert found["Trees"]["notes"][0] in ("unreadable", "field_missing")
+
+
+@pytest.mark.parametrize("fault", ["reading", "translating"])
+def test_a_fault_in_the_styles_is_no_fault_of_the_load(
+    env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    def fails(*_args: Any, **_kw: Any) -> Any:
+        raise RuntimeError("not expected")
+
+    if fault == "reading":
+        monkeypatch.setattr(vector_ingest, "styles_args", fails)
+    else:
+        monkeypatch.setattr(vector_ingest.qgis_style, "translate", fails)
+    data = qgis_file(tmp_path, [("Trees", GREEN, 1, "2026-01-01")])
+    _upload, _job, result = load_file(env, data, "site.gpkg")
+    assert len(result["layer_ids"]) == 2
+    assert ("styles" in result) == (fault == "translating")
+    for layer_id in result["layer_ids"]:
+        assert style_specs(env, layer_id) == [load_starting_styles()["point"]]
+
+
+def test_new_data_leaves_the_styles_alone(env: Env, tmp_path: Path) -> None:
+    _upload, _job, result = load_file(env, qgis_file(tmp_path, None), "site.gpkg")
+    layer_id = result["layer_ids"][0]
+    before = style_specs(env, layer_id)
+    data = qgis_file(tmp_path, [("Trees", GREEN, 1, "2026-01-01")])
+    upload_id = env.upload_data(data, "site.gpkg")
+    _job, replaced = env.replace(layer_id, upload_id, source_table="Trees")
+    assert "styles" not in replaced
+    assert style_specs(env, layer_id) == before
+
+
 # --- drop_uploaded_table -----------------------------------------------------------------
 
 

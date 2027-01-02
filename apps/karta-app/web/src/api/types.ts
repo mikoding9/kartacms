@@ -482,6 +482,8 @@ export type Job = Narrowed<
       read_as?: string;
       /** An ingest: its team was deleted during the upload, so its layers are for admins only (D-169). */
       team_gone?: boolean;
+      /** An ingest of a GeoPackage with styles from QGIS (D-282): those of the layers the person reads. */
+      styles?: QgisStyle[];
       /** A failed ingest: `coordinate_system` when the load needs one to be chosen (D-281). */
       problem?: string;
       [key: string]: unknown;
@@ -491,6 +493,16 @@ export type Job = Narrowed<
   /** In lists: its layer's title, or else its file's name. */
   subject?: string | null;
 };
+
+/** What came of one layer's style from QGIS (D-282). */
+export interface QgisStyle {
+  layer_id: string;
+  title: string;
+  /** False: the layer has Karta's starting style. */
+  copied: boolean;
+  /** Codes of what was left out or changed; a newer worker may have more than the panel knows. */
+  notes: string[];
+}
 
 /** One of GET /api/coordinate-systems (D-281). */
 export interface CoordinateSystem {

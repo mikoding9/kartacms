@@ -367,6 +367,80 @@ describe("JobDetailPage", () => {
     expect(within(result).queryByText(/Windows-1252/)).not.toBeInTheDocument();
   });
 
+  describe("with styles from QGIS (D-282)", () => {
+    const openJob = async (result: Job["result"], overrides: Partial<Job> = {}) => {
+      const job = makeJob({ status: "succeeded", uploadId: null, layerId: "la", ...overrides });
+      const layers = ["Parks", "Roads", "Trees", "Soil"].map((title) => ({
+        id: title.toLowerCase(),
+        slug: title.toLowerCase(),
+        title,
+      }));
+      stubFetch({ "GET /api/jobs/job1": { body: { job: { ...job, result }, layers } } });
+      renderAt("/jobs/job1", <JobDetailPage id="job1" />);
+      await screen.findByRole("region", { name: "Result" });
+    };
+    const style = (layer_id: string, copied: boolean, ...notes: string[]) => ({
+      layer_id,
+      title: "As it was in the file",
+      copied,
+      notes,
+    });
+
+    it("says what was copied, in one line where nothing is missing", async () => {
+      await openJob({
+        styles: [
+          style("parks", true),
+          style("trees", true, "labels", "units"),
+          style("roads", true),
+          style("soil", false, "rules"),
+          style("gone", false, "rules"),
+        ],
+      });
+      const part = await screen.findByRole("region", { name: "Styles from QGIS" });
+      expect(within(part).getByText(/^Copied: /)).toHaveTextContent("Copied: Parks, Roads");
+      const rows = within(part).getAllByRole("listitem");
+      expect(rows.map((row) => row.textContent)).toEqual([
+        "TreesCopied. Left out or changed: labels, sizes in map units.",
+        "SoilNot copied: Karta's own style is used. Couldn't be copied: rule-based symbols.",
+      ]);
+      expect(within(part).getByRole("link", { name: "Soil" })).toHaveAttribute(
+        "href",
+        "/layers/soil",
+      );
+      expect(within(part).queryByText(/As it was in the file/)).not.toBeInTheDocument();
+    });
+
+    it("says when a layer is seen at some zooms only", async () => {
+      await openJob({
+        styles: [style("parks", true, "zooms"), style("trees", true, "labels", "zooms")],
+      });
+      const part = await screen.findByRole("region", { name: "Styles from QGIS" });
+      const rows = within(part).getAllByRole("listitem");
+      const seen = "Seen only when you zoom in or out far enough, as in QGIS.";
+      expect(rows.map((row) => row.textContent)).toEqual([
+        `ParksCopied. ${seen}`,
+        `TreesCopied. Left out or changed: labels. ${seen}`,
+      ]);
+    });
+
+    it("says something else, once, for notes it doesn't know", async () => {
+      await openJob({
+        styles: [style("parks", true, "new_one", "toString"), style("soil", false)],
+      });
+      const part = await screen.findByRole("region", { name: "Styles from QGIS" });
+      const rows = within(part).getAllByRole("listitem");
+      expect(rows.map((row) => row.textContent)).toEqual([
+        "ParksCopied. Left out or changed: something else.",
+        "SoilNot copied: Karta's own style is used.",
+      ]);
+    });
+
+    it("says nothing for a file without styles", async () => {
+      await openJob({ tables: ["roads_ab12"] });
+      expect(screen.queryByText("Styles from QGIS")).not.toBeInTheDocument();
+    });
+  });
+
   it("names a job's layers by the titles in its answer, whatever the job and its file say", async () => {
     stubFetch({
       "GET /api/jobs/job1": {

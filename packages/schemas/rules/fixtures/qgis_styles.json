@@ -1,0 +1,1238 @@
+[
+  {
+    "name": "A polygon with an outline",
+    "family": "polygon",
+    "columns": [],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"singleSymbol\" symbollevels=\"0\"><symbols><symbol name=\"0\" type=\"fill\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleFill\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"170,244,170,128\"/><Option name=\"joinstyle\" type=\"QString\" value=\"bevel\"/><Option name=\"outline_color\" type=\"QString\" value=\"35,35,35,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.26\"/><Option name=\"style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": {
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#aaf4aa",
+            "fill-opacity": 0.502
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#232323",
+            "line-width": 0.98
+          },
+          "layout": {
+            "line-join": "bevel"
+          }
+        }
+      ],
+      "metadata": {
+        "karta:editor": {
+          "version": 2,
+          "drawings": [
+            {
+              "id": "main",
+              "name": "Drawing 1",
+              "mark": "shape",
+              "filter": null,
+              "legend": true,
+              "kind": "simple",
+              "color": "#aaf4aa",
+              "opacity": 0.502,
+              "strokeColor": "#232323",
+              "strokeWidth": 0.98,
+              "lineWidth": 2,
+              "radius": 5,
+              "categorized": null,
+              "graduated": null,
+              "label": null,
+              "icon": null,
+              "outline": {
+                "join": "bevel"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "notes": []
+  },
+  {
+    "name": "A dashed line, in the older form of the settings",
+    "family": "line",
+    "columns": [],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"singleSymbol\" symbollevels=\"0\"><symbols><symbol name=\"0\" type=\"line\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleLine\" enabled=\"1\" locked=\"0\" pass=\"0\"><prop k=\"line_color\" v=\"31,120,180,255\"/><prop k=\"line_width\" v=\"0.5\"/><prop k=\"line_width_unit\" v=\"MM\"/><prop k=\"line_style\" v=\"solid\"/><prop k=\"capstyle\" v=\"flat\"/><prop k=\"joinstyle\" v=\"bevel\"/><prop k=\"customdash\" v=\"2;1\"/><prop k=\"customdash_unit\" v=\"MM\"/><prop k=\"use_custom_dash\" v=\"1\"/></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": {
+      "layers": [
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "butt",
+            "line-join": "bevel"
+          },
+          "paint": {
+            "line-color": "#1f78b4",
+            "line-width": 1.89,
+            "line-opacity": 1,
+            "line-dasharray": [4, 2]
+          }
+        }
+      ],
+      "metadata": {
+        "karta:editor": {
+          "version": 2,
+          "drawings": [
+            {
+              "id": "main",
+              "name": "Drawing 1",
+              "mark": "shape",
+              "filter": null,
+              "legend": true,
+              "kind": "simple",
+              "color": "#1f78b4",
+              "opacity": 1,
+              "strokeColor": "#1f78b4",
+              "strokeWidth": 0,
+              "lineWidth": 1.89,
+              "radius": 5,
+              "categorized": null,
+              "graduated": null,
+              "label": null,
+              "icon": null,
+              "line": {
+                "dash": [4, 2],
+                "cap": "butt",
+                "join": "bevel"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "notes": []
+  },
+  {
+    "name": "A point, with the colours of newer versions",
+    "family": "point",
+    "columns": [],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"singleSymbol\" symbollevels=\"0\"><symbols><symbol name=\"0\" type=\"marker\" alpha=\"0.5\" force_rhr=\"0\"><layer class=\"SimpleMarker\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"255,127,0,255,rgb:1,0.4980392,0,1\"/><Option name=\"name\" type=\"QString\" value=\"circle\"/><Option name=\"size\" type=\"QString\" value=\"3\"/><Option name=\"size_unit\" type=\"QString\" value=\"MM\"/><Option name=\"outline_color\" type=\"QString\" value=\"255,255,255,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.2\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": {
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 5.67,
+            "circle-color": "#ff7f00",
+            "circle-opacity": 0.5,
+            "circle-stroke-width": 0.76,
+            "circle-stroke-color": "#ffffff"
+          }
+        }
+      ],
+      "metadata": {
+        "karta:editor": {
+          "version": 2,
+          "drawings": [
+            {
+              "id": "main",
+              "name": "Drawing 1",
+              "mark": "shape",
+              "filter": null,
+              "legend": true,
+              "kind": "simple",
+              "color": "#ff7f00",
+              "opacity": 0.5,
+              "strokeColor": "#ffffff",
+              "strokeWidth": 0.76,
+              "lineWidth": 2,
+              "radius": 5.67,
+              "categorized": null,
+              "graduated": null,
+              "label": null,
+              "icon": null
+            }
+          ]
+        }
+      }
+    },
+    "notes": ["outline_opacity"]
+  },
+  {
+    "name": "Categories that differ in the colour alone",
+    "family": "polygon",
+    "columns": [
+      {
+        "name": "use",
+        "type": "character varying",
+        "source": "Use"
+      },
+      {
+        "name": "area",
+        "type": "double precision"
+      }
+    ],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"categorizedSymbol\" attr=\"Use\" symbollevels=\"0\"><categories><category symbol=\"0\" value=\"forest\" label=\"Woods\" type=\"string\" render=\"true\"/><category symbol=\"1\" value=\"water\" label=\"water\" type=\"string\" render=\"true\"/><category symbol=\"2\" value=\"\" label=\"\" type=\"string\" render=\"true\"/></categories><symbols><symbol name=\"0\" type=\"fill\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleFill\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"51,160,44,255\"/><Option name=\"joinstyle\" type=\"QString\" value=\"bevel\"/><Option name=\"outline_color\" type=\"QString\" value=\"35,35,35,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.26\"/><Option name=\"style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol><symbol name=\"1\" type=\"fill\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleFill\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"166,206,227,255\"/><Option name=\"joinstyle\" type=\"QString\" value=\"bevel\"/><Option name=\"outline_color\" type=\"QString\" value=\"35,35,35,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.26\"/><Option name=\"style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol><symbol name=\"2\" type=\"fill\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleFill\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"200,200,200,255\"/><Option name=\"joinstyle\" type=\"QString\" value=\"bevel\"/><Option name=\"outline_color\" type=\"QString\" value=\"35,35,35,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.26\"/><Option name=\"style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": {
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": [
+              "match",
+              ["to-string", ["get", "use"]],
+              "forest",
+              "#33a02c",
+              "water",
+              "#a6cee3",
+              "#c8c8c8"
+            ],
+            "fill-opacity": 1
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#232323",
+            "line-width": 0.98
+          },
+          "layout": {
+            "line-join": "bevel"
+          }
+        }
+      ],
+      "metadata": {
+        "karta:editor": {
+          "version": 2,
+          "drawings": [
+            {
+              "id": "main",
+              "name": "Drawing 1",
+              "mark": "shape",
+              "filter": null,
+              "legend": true,
+              "kind": "categorized",
+              "color": "#33a02c",
+              "opacity": 1,
+              "strokeColor": "#232323",
+              "strokeWidth": 0.98,
+              "lineWidth": 2,
+              "radius": 5,
+              "categorized": {
+                "attribute": "use",
+                "categories": [
+                  {
+                    "value": "forest",
+                    "color": "#33a02c"
+                  },
+                  {
+                    "value": "water",
+                    "color": "#a6cee3"
+                  }
+                ],
+                "otherColor": "#c8c8c8"
+              },
+              "graduated": null,
+              "label": null,
+              "icon": null,
+              "outline": {
+                "join": "bevel"
+              }
+            }
+          ]
+        },
+        "karta:legend": {
+          "labels": {
+            "value:forest": "Woods"
+          }
+        }
+      }
+    },
+    "notes": []
+  },
+  {
+    "name": "Classes of a whole number",
+    "family": "point",
+    "columns": [
+      {
+        "name": "people",
+        "type": "integer"
+      }
+    ],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"graduatedSymbol\" attr=\"people\" symbollevels=\"0\"><ranges><range symbol=\"0\" lower=\"0\" upper=\"1000\" label=\"0 - 1000\" render=\"true\"/><range symbol=\"1\" lower=\"1000\" upper=\"5000\" label=\"1000 - 5000\" render=\"true\"/><range symbol=\"2\" lower=\"5000\" upper=\"90000\" label=\"Large towns\" render=\"true\"/></ranges><symbols><symbol name=\"0\" type=\"marker\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleMarker\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"255,255,178,255\"/><Option name=\"name\" type=\"QString\" value=\"circle\"/><Option name=\"size\" type=\"QString\" value=\"2\"/><Option name=\"size_unit\" type=\"QString\" value=\"MM\"/><Option name=\"outline_color\" type=\"QString\" value=\"255,255,255,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.2\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol><symbol name=\"1\" type=\"marker\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleMarker\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"253,141,60,255\"/><Option name=\"name\" type=\"QString\" value=\"circle\"/><Option name=\"size\" type=\"QString\" value=\"2\"/><Option name=\"size_unit\" type=\"QString\" value=\"MM\"/><Option name=\"outline_color\" type=\"QString\" value=\"255,255,255,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.2\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol><symbol name=\"2\" type=\"marker\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleMarker\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"189,0,38,255\"/><Option name=\"name\" type=\"QString\" value=\"circle\"/><Option name=\"size\" type=\"QString\" value=\"2\"/><Option name=\"size_unit\" type=\"QString\" value=\"MM\"/><Option name=\"outline_color\" type=\"QString\" value=\"255,255,255,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.2\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": {
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 3.78,
+            "circle-color": [
+              "case",
+              ["==", ["get", "people"], null],
+              "#d1d5db",
+              [
+                "step",
+                ["to-number", ["get", "people"]],
+                "#ffffb2",
+                1001,
+                "#fd8d3c",
+                5001,
+                "#bd0026"
+              ]
+            ],
+            "circle-opacity": 1,
+            "circle-stroke-width": 0.76,
+            "circle-stroke-color": "#ffffff"
+          }
+        }
+      ],
+      "metadata": {
+        "karta:editor": {
+          "version": 2,
+          "drawings": [
+            {
+              "id": "main",
+              "name": "Drawing 1",
+              "mark": "shape",
+              "filter": null,
+              "legend": true,
+              "kind": "graduated",
+              "color": "#ffffb2",
+              "opacity": 1,
+              "strokeColor": "#ffffff",
+              "strokeWidth": 0.76,
+              "lineWidth": 2,
+              "radius": 3.78,
+              "categorized": null,
+              "graduated": {
+                "attribute": "people",
+                "method": "own",
+                "classes": 3,
+                "ramp": "blues",
+                "breaks": [1001, 5001],
+                "colors": ["#ffffb2", "#fd8d3c", "#bd0026"],
+                "noDataColor": "#d1d5db"
+              },
+              "label": null,
+              "icon": null
+            }
+          ]
+        },
+        "karta:legend": {
+          "labels": {
+            "class:5001": "Large towns"
+          }
+        }
+      }
+    },
+    "notes": []
+  },
+  {
+    "name": "Rules are not copied",
+    "family": "line",
+    "columns": [
+      {
+        "name": "quality",
+        "type": "character varying"
+      }
+    ],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"RuleRenderer\"><rules key=\"a\"><rule symbol=\"0\" filter=\"&quot;quality&quot; = 'good'\"/></rules><symbols><symbol name=\"0\" type=\"line\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleLine\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"line_color\" type=\"QString\" value=\"0,0,0,255\"/><Option name=\"line_width\" type=\"QString\" value=\"1\"/><Option name=\"line_width_unit\" type=\"QString\" value=\"MM\"/><Option name=\"line_style\" type=\"QString\" value=\"solid\"/><Option name=\"capstyle\" type=\"QString\" value=\"round\"/><Option name=\"joinstyle\" type=\"QString\" value=\"round\"/><Option name=\"use_custom_dash\" type=\"QString\" value=\"0\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": null,
+    "notes": ["rules"]
+  },
+  {
+    "name": "A line on its casing, with opacity and scales",
+    "family": "line",
+    "columns": [],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\" hasScaleBasedVisibilityFlag=\"1\" minScale=\"100000\" maxScale=\"1000\" labelsEnabled=\"1\"><renderer-v2 type=\"singleSymbol\" symbollevels=\"0\"><symbols><symbol name=\"0\" type=\"line\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleLine\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"line_color\" type=\"QString\" value=\"255,255,255,255\"/><Option name=\"line_width\" type=\"QString\" value=\"1.6\"/><Option name=\"line_width_unit\" type=\"QString\" value=\"MM\"/><Option name=\"line_style\" type=\"QString\" value=\"solid\"/><Option name=\"capstyle\" type=\"QString\" value=\"round\"/><Option name=\"joinstyle\" type=\"QString\" value=\"round\"/><Option name=\"use_custom_dash\" type=\"QString\" value=\"0\"/></Option></layer><layer class=\"SimpleLine\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"line_color\" type=\"QString\" value=\"227,26,28,255\"/><Option name=\"line_width\" type=\"QString\" value=\"1\"/><Option name=\"line_width_unit\" type=\"QString\" value=\"MM\"/><Option name=\"line_style\" type=\"QString\" value=\"solid\"/><Option name=\"capstyle\" type=\"QString\" value=\"round\"/><Option name=\"joinstyle\" type=\"QString\" value=\"round\"/><Option name=\"use_custom_dash\" type=\"QString\" value=\"0\"/></Option></layer><layer class=\"SimpleLine\" enabled=\"0\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"line_color\" type=\"QString\" value=\"0,0,0,255\"/><Option name=\"line_width\" type=\"QString\" value=\"9\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>0.8</layerOpacity><blendMode>6</blendMode></qgis>",
+    "spec": {
+      "layers": [
+        {
+          "id": "d2-line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#ffffff",
+            "line-width": 6.05,
+            "line-opacity": 0.8
+          },
+          "minzoom": 11.4,
+          "maxzoom": 18.1,
+          "metadata": {
+            "karta:drawing": "Drawing 2"
+          }
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#e31a1c",
+            "line-width": 3.78,
+            "line-opacity": 0.8
+          },
+          "minzoom": 11.4,
+          "maxzoom": 18.1,
+          "metadata": {
+            "karta:drawing": "Drawing 1"
+          }
+        }
+      ],
+      "metadata": {
+        "karta:editor": {
+          "version": 2,
+          "drawings": [
+            {
+              "id": "main",
+              "name": "Drawing 1",
+              "mark": "shape",
+              "filter": null,
+              "legend": true,
+              "kind": "simple",
+              "color": "#e31a1c",
+              "opacity": 0.8,
+              "strokeColor": "#e31a1c",
+              "strokeWidth": 0,
+              "lineWidth": 3.78,
+              "radius": 5,
+              "categorized": null,
+              "graduated": null,
+              "label": null,
+              "icon": null,
+              "minZoom": 11.4,
+              "maxZoom": 18.1
+            },
+            {
+              "id": "d2",
+              "name": "Drawing 2",
+              "mark": "shape",
+              "filter": null,
+              "legend": true,
+              "kind": "simple",
+              "color": "#ffffff",
+              "opacity": 0.8,
+              "strokeColor": "#ffffff",
+              "strokeWidth": 0,
+              "lineWidth": 6.05,
+              "radius": 5,
+              "categorized": null,
+              "graduated": null,
+              "label": null,
+              "icon": null,
+              "minZoom": 11.4,
+              "maxZoom": 18.1
+            }
+          ]
+        }
+      }
+    },
+    "notes": ["labels", "effects", "zooms"]
+  },
+  {
+    "name": "An outline without a fill",
+    "family": "polygon",
+    "columns": [],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"singleSymbol\" symbollevels=\"0\"><symbols><symbol name=\"0\" type=\"fill\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleLine\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"line_color\" type=\"QString\" value=\"227,26,28,255\"/><Option name=\"line_width\" type=\"QString\" value=\"0.5\"/><Option name=\"line_width_unit\" type=\"QString\" value=\"MM\"/><Option name=\"line_style\" type=\"QString\" value=\"dash\"/><Option name=\"capstyle\" type=\"QString\" value=\"square\"/><Option name=\"joinstyle\" type=\"QString\" value=\"miter\"/><Option name=\"use_custom_dash\" type=\"QString\" value=\"0\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": {
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#e31a1c",
+            "fill-opacity": 0
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#e31a1c",
+            "line-width": 1.89,
+            "line-dasharray": [5, 1]
+          },
+          "layout": {
+            "line-cap": "square"
+          }
+        }
+      ],
+      "metadata": {
+        "karta:editor": {
+          "version": 2,
+          "drawings": [
+            {
+              "id": "main",
+              "name": "Drawing 1",
+              "mark": "shape",
+              "filter": null,
+              "legend": true,
+              "kind": "simple",
+              "color": "#e31a1c",
+              "opacity": 0,
+              "strokeColor": "#e31a1c",
+              "strokeWidth": 1.89,
+              "lineWidth": 2,
+              "radius": 5,
+              "categorized": null,
+              "graduated": null,
+              "label": null,
+              "icon": null,
+              "outline": {
+                "dash": [5, 1],
+                "cap": "square"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "notes": []
+  },
+  {
+    "name": "A fill without an outline, and a line over it",
+    "family": "polygon",
+    "columns": [],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"singleSymbol\" symbollevels=\"0\"><symbols><symbol name=\"0\" type=\"fill\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleFill\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"255,255,0,255\"/><Option name=\"joinstyle\" type=\"QString\" value=\"bevel\"/><Option name=\"outline_color\" type=\"QString\" value=\"35,35,35,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"no\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.26\"/><Option name=\"style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer><layer class=\"SimpleLine\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"line_color\" type=\"QString\" value=\"0,0,255,255\"/><Option name=\"line_width\" type=\"QString\" value=\"2\"/><Option name=\"line_width_unit\" type=\"QString\" value=\"Pixel\"/><Option name=\"line_style\" type=\"QString\" value=\"solid\"/><Option name=\"capstyle\" type=\"QString\" value=\"round\"/><Option name=\"joinstyle\" type=\"QString\" value=\"round\"/><Option name=\"use_custom_dash\" type=\"QString\" value=\"0\"/><Option name=\"offset\" type=\"QString\" value=\"1\"/><Option name=\"offset_unit\" type=\"QString\" value=\"Pixel\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": {
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#ffff00",
+            "fill-opacity": 1
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#0000ff",
+            "line-width": 2,
+            "line-offset": 1
+          },
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          }
+        }
+      ],
+      "metadata": {
+        "karta:editor": {
+          "version": 2,
+          "drawings": [
+            {
+              "id": "main",
+              "name": "Drawing 1",
+              "mark": "shape",
+              "filter": null,
+              "legend": true,
+              "kind": "simple",
+              "color": "#ffff00",
+              "opacity": 1,
+              "strokeColor": "#0000ff",
+              "strokeWidth": 2,
+              "lineWidth": 2,
+              "radius": 5,
+              "categorized": null,
+              "graduated": null,
+              "label": null,
+              "icon": null,
+              "outline": {
+                "cap": "round",
+                "join": "round",
+                "offset": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    "notes": []
+  },
+  {
+    "name": "Few categories that differ in width and dash, one of them hidden",
+    "family": "line",
+    "columns": [
+      {
+        "name": "kind",
+        "type": "integer"
+      }
+    ],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"categorizedSymbol\" attr=\"&quot;kind&quot;\" symbollevels=\"0\"><categories><category symbol=\"0\" value=\"1\" label=\"Main road\" type=\"long\"/><category symbol=\"1\" value=\"2\" label=\"Path\" type=\"long\"/><category symbol=\"2\" value=\"3\" label=\"Planned\" type=\"long\" render=\"false\"/><category symbol=\"3\" value=\"NULL\" label=\"The rest\" type=\"NULL\"/></categories><symbols><symbol name=\"0\" type=\"line\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleLine\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"line_color\" type=\"QString\" value=\"0,0,0,255\"/><Option name=\"line_width\" type=\"QString\" value=\"1\"/><Option name=\"line_width_unit\" type=\"QString\" value=\"MM\"/><Option name=\"line_style\" type=\"QString\" value=\"solid\"/><Option name=\"capstyle\" type=\"QString\" value=\"round\"/><Option name=\"joinstyle\" type=\"QString\" value=\"round\"/><Option name=\"use_custom_dash\" type=\"QString\" value=\"0\"/></Option></layer></symbol><symbol name=\"1\" type=\"line\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleLine\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"line_color\" type=\"QString\" value=\"100,100,100,255\"/><Option name=\"line_width\" type=\"QString\" value=\"0.5\"/><Option name=\"line_width_unit\" type=\"QString\" value=\"MM\"/><Option name=\"line_style\" type=\"QString\" value=\"dot\"/><Option name=\"capstyle\" type=\"QString\" value=\"flat\"/><Option name=\"joinstyle\" type=\"QString\" value=\"round\"/><Option name=\"use_custom_dash\" type=\"QString\" value=\"0\"/></Option></layer></symbol><symbol name=\"2\" type=\"line\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleLine\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"line_color\" type=\"QString\" value=\"1,2,3,255\"/><Option name=\"line_width\" type=\"QString\" value=\"0.5\"/><Option name=\"line_width_unit\" type=\"QString\" value=\"MM\"/><Option name=\"line_style\" type=\"QString\" value=\"solid\"/><Option name=\"capstyle\" type=\"QString\" value=\"round\"/><Option name=\"joinstyle\" type=\"QString\" value=\"round\"/><Option name=\"use_custom_dash\" type=\"QString\" value=\"0\"/></Option></layer></symbol><symbol name=\"3\" type=\"line\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleLine\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"line_color\" type=\"QString\" value=\"200,200,200,255\"/><Option name=\"line_width\" type=\"QString\" value=\"0.3\"/><Option name=\"line_width_unit\" type=\"QString\" value=\"MM\"/><Option name=\"line_style\" type=\"QString\" value=\"solid\"/><Option name=\"capstyle\" type=\"QString\" value=\"round\"/><Option name=\"joinstyle\" type=\"QString\" value=\"round\"/><Option name=\"use_custom_dash\" type=\"QString\" value=\"0\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": {
+      "layers": [
+        {
+          "id": "d3-line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#c8c8c8",
+            "line-width": 1.13,
+            "line-opacity": 1
+          },
+          "filter": [
+            "any",
+            ["==", ["get", "kind"], null],
+            [
+              "all",
+              ["==", ["typeof", ["get", "kind"]], "number"],
+              ["!", ["in", ["get", "kind"], ["literal", [1, 2, 3]]]]
+            ]
+          ],
+          "metadata": {
+            "karta:drawing": "The rest"
+          }
+        },
+        {
+          "id": "d2-line",
+          "type": "line",
+          "layout": {
+            "line-cap": "butt",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#646464",
+            "line-width": 1.89,
+            "line-opacity": 1,
+            "line-dasharray": [1, 2]
+          },
+          "filter": [
+            "all",
+            ["==", ["typeof", ["get", "kind"]], "number"],
+            ["==", ["get", "kind"], 2]
+          ],
+          "metadata": {
+            "karta:drawing": "Path"
+          }
+        },
+        {
+          "id": "line",
+          "type": "line",
+          "layout": {
+            "line-cap": "round",
+            "line-join": "round"
+          },
+          "paint": {
+            "line-color": "#000000",
+            "line-width": 3.78,
+            "line-opacity": 1
+          },
+          "filter": [
+            "all",
+            ["==", ["typeof", ["get", "kind"]], "number"],
+            ["==", ["get", "kind"], 1]
+          ],
+          "metadata": {
+            "karta:drawing": "Main road"
+          }
+        }
+      ],
+      "metadata": {
+        "karta:editor": {
+          "version": 2,
+          "drawings": [
+            {
+              "id": "main",
+              "name": "Main road",
+              "mark": "shape",
+              "filter": {
+                "attr": "kind",
+                "op": "eq",
+                "value": 1
+              },
+              "legend": true,
+              "kind": "simple",
+              "color": "#000000",
+              "opacity": 1,
+              "strokeColor": "#000000",
+              "strokeWidth": 0,
+              "lineWidth": 3.78,
+              "radius": 5,
+              "categorized": null,
+              "graduated": null,
+              "label": null,
+              "icon": null
+            },
+            {
+              "id": "d2",
+              "name": "Path",
+              "mark": "shape",
+              "filter": {
+                "attr": "kind",
+                "op": "eq",
+                "value": 2
+              },
+              "legend": true,
+              "kind": "simple",
+              "color": "#646464",
+              "opacity": 1,
+              "strokeColor": "#646464",
+              "strokeWidth": 0,
+              "lineWidth": 1.89,
+              "radius": 5,
+              "categorized": null,
+              "graduated": null,
+              "label": null,
+              "icon": null,
+              "line": {
+                "dash": [1, 2],
+                "cap": "butt"
+              }
+            },
+            {
+              "id": "d3",
+              "name": "The rest",
+              "mark": "shape",
+              "filter": {
+                "any": [
+                  {
+                    "attr": "kind",
+                    "op": "is_null"
+                  },
+                  {
+                    "attr": "kind",
+                    "op": "not_in",
+                    "values": [1, 2, 3]
+                  }
+                ]
+              },
+              "legend": true,
+              "kind": "simple",
+              "color": "#c8c8c8",
+              "opacity": 1,
+              "strokeColor": "#c8c8c8",
+              "strokeWidth": 0,
+              "lineWidth": 1.13,
+              "radius": 5,
+              "categorized": null,
+              "graduated": null,
+              "label": null,
+              "icon": null
+            }
+          ]
+        }
+      }
+    },
+    "notes": []
+  },
+  {
+    "name": "Hidden categories of one look",
+    "family": "point",
+    "columns": [
+      {
+        "name": "state",
+        "type": "character varying"
+      }
+    ],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"categorizedSymbol\" attr=\"state\" symbollevels=\"0\"><categories><category symbol=\"0\" value=\"good\" label=\"good\"/><category symbol=\"1\" value=\"bad\" label=\"bad\"/><category symbol=\"2\" value=\"gone\" label=\"gone\" render=\"false\"/></categories><symbols><symbol name=\"0\" type=\"marker\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleMarker\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"0,128,0,255\"/><Option name=\"name\" type=\"QString\" value=\"circle\"/><Option name=\"size\" type=\"QString\" value=\"2\"/><Option name=\"size_unit\" type=\"QString\" value=\"MM\"/><Option name=\"outline_color\" type=\"QString\" value=\"255,255,255,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.2\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol><symbol name=\"1\" type=\"marker\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleMarker\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"255,0,0,255\"/><Option name=\"name\" type=\"QString\" value=\"circle\"/><Option name=\"size\" type=\"QString\" value=\"2\"/><Option name=\"size_unit\" type=\"QString\" value=\"MM\"/><Option name=\"outline_color\" type=\"QString\" value=\"255,255,255,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.2\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol><symbol name=\"2\" type=\"marker\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleMarker\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"1,1,1,255\"/><Option name=\"name\" type=\"QString\" value=\"circle\"/><Option name=\"size\" type=\"QString\" value=\"2\"/><Option name=\"size_unit\" type=\"QString\" value=\"MM\"/><Option name=\"outline_color\" type=\"QString\" value=\"255,255,255,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.2\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": {
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 3.78,
+            "circle-color": [
+              "match",
+              ["to-string", ["get", "state"]],
+              "good",
+              "#008000",
+              "bad",
+              "#ff0000",
+              "#9ca3af"
+            ],
+            "circle-opacity": 1,
+            "circle-stroke-width": 0.76,
+            "circle-stroke-color": "#ffffff"
+          },
+          "filter": [
+            "any",
+            ["==", ["get", "state"], null],
+            [
+              "all",
+              ["==", ["typeof", ["get", "state"]], "string"],
+              ["!", ["in", ["get", "state"], ["literal", ["gone"]]]]
+            ]
+          ]
+        }
+      ],
+      "metadata": {
+        "karta:editor": {
+          "version": 2,
+          "drawings": [
+            {
+              "id": "main",
+              "name": "Drawing 1",
+              "mark": "shape",
+              "filter": {
+                "any": [
+                  {
+                    "attr": "state",
+                    "op": "is_null"
+                  },
+                  {
+                    "attr": "state",
+                    "op": "not_in",
+                    "values": ["gone"]
+                  }
+                ]
+              },
+              "legend": true,
+              "kind": "categorized",
+              "color": "#008000",
+              "opacity": 1,
+              "strokeColor": "#ffffff",
+              "strokeWidth": 0.76,
+              "lineWidth": 2,
+              "radius": 3.78,
+              "categorized": {
+                "attribute": "state",
+                "categories": [
+                  {
+                    "value": "good",
+                    "color": "#008000"
+                  },
+                  {
+                    "value": "bad",
+                    "color": "#ff0000"
+                  }
+                ],
+                "otherColor": "#9ca3af"
+              },
+              "graduated": null,
+              "label": null,
+              "icon": null
+            }
+          ]
+        }
+      }
+    },
+    "notes": []
+  },
+  {
+    "name": "Classes that differ in size",
+    "family": "point",
+    "columns": [
+      {
+        "name": "height",
+        "type": "double precision"
+      }
+    ],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"graduatedSymbol\" attr=\"height\" symbollevels=\"0\"><ranges><range symbol=\"0\" lower=\"0\" upper=\"2.5\" label=\"small\" render=\"true\"/><range symbol=\"1\" lower=\"2.5\" upper=\"10\" label=\"tall\" render=\"true\"/></ranges><symbols><symbol name=\"0\" type=\"marker\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleMarker\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"0,90,200,255\"/><Option name=\"name\" type=\"QString\" value=\"circle\"/><Option name=\"size\" type=\"QString\" value=\"2\"/><Option name=\"size_unit\" type=\"QString\" value=\"MM\"/><Option name=\"outline_color\" type=\"QString\" value=\"255,255,255,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.2\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol><symbol name=\"1\" type=\"marker\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleMarker\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"0,90,200,255\"/><Option name=\"name\" type=\"QString\" value=\"circle\"/><Option name=\"size\" type=\"QString\" value=\"5\"/><Option name=\"size_unit\" type=\"QString\" value=\"MM\"/><Option name=\"outline_color\" type=\"QString\" value=\"255,255,255,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.2\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": {
+      "layers": [
+        {
+          "id": "d2-circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 9.45,
+            "circle-color": "#005ac8",
+            "circle-opacity": 1,
+            "circle-stroke-width": 0.76,
+            "circle-stroke-color": "#ffffff"
+          },
+          "filter": [
+            "all",
+            [
+              "all",
+              ["==", ["typeof", ["get", "height"]], "number"],
+              ["!", ["any", ["<", ["get", "height"], 2.5], ["==", ["get", "height"], 2.5]]]
+            ],
+            [
+              "all",
+              ["==", ["typeof", ["get", "height"]], "number"],
+              ["any", ["<", ["get", "height"], 10], ["==", ["get", "height"], 10]]
+            ]
+          ],
+          "metadata": {
+            "karta:drawing": "tall"
+          }
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 3.78,
+            "circle-color": "#005ac8",
+            "circle-opacity": 1,
+            "circle-stroke-width": 0.76,
+            "circle-stroke-color": "#ffffff"
+          },
+          "filter": [
+            "all",
+            [
+              "all",
+              ["==", ["typeof", ["get", "height"]], "number"],
+              ["!", ["<", ["get", "height"], 0]]
+            ],
+            [
+              "all",
+              ["==", ["typeof", ["get", "height"]], "number"],
+              ["any", ["<", ["get", "height"], 2.5], ["==", ["get", "height"], 2.5]]
+            ]
+          ],
+          "metadata": {
+            "karta:drawing": "small"
+          }
+        }
+      ],
+      "metadata": {
+        "karta:editor": {
+          "version": 2,
+          "drawings": [
+            {
+              "id": "main",
+              "name": "small",
+              "mark": "shape",
+              "filter": {
+                "all": [
+                  {
+                    "attr": "height",
+                    "op": "ge",
+                    "value": 0
+                  },
+                  {
+                    "attr": "height",
+                    "op": "le",
+                    "value": 2.5
+                  }
+                ]
+              },
+              "legend": true,
+              "kind": "simple",
+              "color": "#005ac8",
+              "opacity": 1,
+              "strokeColor": "#ffffff",
+              "strokeWidth": 0.76,
+              "lineWidth": 2,
+              "radius": 3.78,
+              "categorized": null,
+              "graduated": null,
+              "label": null,
+              "icon": null
+            },
+            {
+              "id": "d2",
+              "name": "tall",
+              "mark": "shape",
+              "filter": {
+                "all": [
+                  {
+                    "attr": "height",
+                    "op": "gt",
+                    "value": 2.5
+                  },
+                  {
+                    "attr": "height",
+                    "op": "le",
+                    "value": 10
+                  }
+                ]
+              },
+              "legend": true,
+              "kind": "simple",
+              "color": "#005ac8",
+              "opacity": 1,
+              "strokeColor": "#ffffff",
+              "strokeWidth": 0.76,
+              "lineWidth": 2,
+              "radius": 9.45,
+              "categorized": null,
+              "graduated": null,
+              "label": null,
+              "icon": null
+            }
+          ]
+        }
+      }
+    },
+    "notes": []
+  },
+  {
+    "name": "Two circles on each other, by category, one sized on the ground",
+    "family": "point",
+    "columns": [
+      {
+        "name": "type",
+        "type": "character varying"
+      }
+    ],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"categorizedSymbol\" attr=\"type\" symbollevels=\"0\"><categories><category symbol=\"0\" value=\"Almond\" label=\"Almond\"/><category symbol=\"1\" value=\"Apple\" label=\"Apple\"/></categories><symbols><symbol name=\"0\" type=\"marker\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleMarker\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"219,219,97,77\"/><Option name=\"name\" type=\"QString\" value=\"circle\"/><Option name=\"size\" type=\"QString\" value=\"4\"/><Option name=\"size_unit\" type=\"QString\" value=\"RenderMetersInMapUnits\"/><Option name=\"outline_style\" type=\"QString\" value=\"no\"/><Option name=\"outline_color\" type=\"QString\" value=\"0,0,0,255\"/><Option name=\"outline_width\" type=\"QString\" value=\"0\"/></Option><data_defined_properties><Option type=\"Map\"><Option name=\"name\" type=\"QString\" value=\"\"/><Option name=\"properties\" type=\"Map\"><Option name=\"size\" type=\"Map\"><Option name=\"active\" type=\"bool\" value=\"true\"/><Option name=\"expression\" type=\"QString\" value=\"&quot;height&quot; * 2\"/></Option></Option></Option></data_defined_properties></layer><layer class=\"SimpleMarker\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"219,219,97,255\"/><Option name=\"name\" type=\"QString\" value=\"circle\"/><Option name=\"size\" type=\"QString\" value=\"2\"/><Option name=\"size_unit\" type=\"QString\" value=\"MM\"/><Option name=\"outline_color\" type=\"QString\" value=\"0,0,0,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol><symbol name=\"1\" type=\"marker\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleMarker\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"255,0,0,77\"/><Option name=\"name\" type=\"QString\" value=\"circle\"/><Option name=\"size\" type=\"QString\" value=\"4\"/><Option name=\"size_unit\" type=\"QString\" value=\"RenderMetersInMapUnits\"/><Option name=\"outline_style\" type=\"QString\" value=\"no\"/><Option name=\"outline_color\" type=\"QString\" value=\"0,0,0,255\"/><Option name=\"outline_width\" type=\"QString\" value=\"0\"/></Option><data_defined_properties><Option type=\"Map\"><Option name=\"name\" type=\"QString\" value=\"\"/><Option name=\"properties\" type=\"Map\"><Option name=\"size\" type=\"Map\"><Option name=\"active\" type=\"bool\" value=\"true\"/><Option name=\"expression\" type=\"QString\" value=\"&quot;height&quot; * 2\"/></Option></Option></Option></data_defined_properties></layer><layer class=\"SimpleMarker\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"255,0,0,255\"/><Option name=\"name\" type=\"QString\" value=\"circle\"/><Option name=\"size\" type=\"QString\" value=\"2\"/><Option name=\"size_unit\" type=\"QString\" value=\"MM\"/><Option name=\"outline_color\" type=\"QString\" value=\"0,0,0,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": {
+      "layers": [
+        {
+          "id": "d2-circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 8,
+            "circle-color": [
+              "match",
+              ["to-string", ["get", "type"]],
+              "Almond",
+              "#dbdb61",
+              "Apple",
+              "#ff0000",
+              "#9ca3af"
+            ],
+            "circle-opacity": 0.302,
+            "circle-stroke-width": 0,
+            "circle-stroke-color": "#ffffff"
+          },
+          "metadata": {
+            "karta:drawing": "Drawing 2",
+            "karta:in-legend": false
+          }
+        },
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 3.78,
+            "circle-color": [
+              "match",
+              ["to-string", ["get", "type"]],
+              "Almond",
+              "#dbdb61",
+              "Apple",
+              "#ff0000",
+              "#9ca3af"
+            ],
+            "circle-opacity": 1,
+            "circle-stroke-width": 1,
+            "circle-stroke-color": "#000000"
+          },
+          "metadata": {
+            "karta:drawing": "Drawing 1"
+          }
+        }
+      ],
+      "metadata": {
+        "karta:editor": {
+          "version": 2,
+          "drawings": [
+            {
+              "id": "main",
+              "name": "Drawing 1",
+              "mark": "shape",
+              "filter": null,
+              "legend": true,
+              "kind": "categorized",
+              "color": "#dbdb61",
+              "opacity": 1,
+              "strokeColor": "#000000",
+              "strokeWidth": 1,
+              "lineWidth": 2,
+              "radius": 3.78,
+              "categorized": {
+                "attribute": "type",
+                "categories": [
+                  {
+                    "value": "Almond",
+                    "color": "#dbdb61"
+                  },
+                  {
+                    "value": "Apple",
+                    "color": "#ff0000"
+                  }
+                ],
+                "otherColor": "#9ca3af"
+              },
+              "graduated": null,
+              "label": null,
+              "icon": null
+            },
+            {
+              "id": "d2",
+              "name": "Drawing 2",
+              "mark": "shape",
+              "filter": null,
+              "legend": false,
+              "kind": "categorized",
+              "color": "#dbdb61",
+              "opacity": 0.302,
+              "strokeColor": "#ffffff",
+              "strokeWidth": 0,
+              "lineWidth": 2,
+              "radius": 8,
+              "categorized": {
+                "attribute": "type",
+                "categories": [
+                  {
+                    "value": "Almond",
+                    "color": "#dbdb61"
+                  },
+                  {
+                    "value": "Apple",
+                    "color": "#ff0000"
+                  }
+                ],
+                "otherColor": "#9ca3af"
+              },
+              "graduated": null,
+              "label": null,
+              "icon": null
+            }
+          ]
+        }
+      }
+    },
+    "notes": ["data_defined", "units"]
+  },
+  {
+    "name": "A star is drawn as a circle, a picture left out",
+    "family": "point",
+    "columns": [],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"singleSymbol\" symbollevels=\"0\"><symbols><symbol name=\"0\" type=\"marker\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SvgMarker\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"1,1,1,255\"/><Option name=\"name\" type=\"QString\" value=\"/usr/share/tree.svg\"/><Option name=\"size\" type=\"QString\" value=\"4\"/></Option></layer><layer class=\"SimpleMarker\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"45,200,43,255\"/><Option name=\"name\" type=\"QString\" value=\"star\"/><Option name=\"size\" type=\"QString\" value=\"4\"/><Option name=\"size_unit\" type=\"QString\" value=\"MM\"/><Option name=\"outline_color\" type=\"QString\" value=\"255,255,255,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.2\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": {
+      "layers": [
+        {
+          "id": "circle",
+          "type": "circle",
+          "paint": {
+            "circle-radius": 7.56,
+            "circle-color": "#2dc82b",
+            "circle-opacity": 1,
+            "circle-stroke-width": 0.76,
+            "circle-stroke-color": "#ffffff"
+          }
+        }
+      ],
+      "metadata": {
+        "karta:editor": {
+          "version": 2,
+          "drawings": [
+            {
+              "id": "main",
+              "name": "Drawing 1",
+              "mark": "shape",
+              "filter": null,
+              "legend": true,
+              "kind": "simple",
+              "color": "#2dc82b",
+              "opacity": 1,
+              "strokeColor": "#ffffff",
+              "strokeWidth": 0.76,
+              "lineWidth": 2,
+              "radius": 7.56,
+              "categorized": null,
+              "graduated": null,
+              "label": null,
+              "icon": null
+            }
+          ]
+        }
+      }
+    },
+    "notes": ["symbol_type", "marker_shape"]
+  },
+  {
+    "name": "A pattern becomes a lighter fill",
+    "family": "polygon",
+    "columns": [],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"singleSymbol\" symbollevels=\"0\"><symbols><symbol name=\"0\" type=\"fill\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleFill\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"48,90,255,255\"/><Option name=\"joinstyle\" type=\"QString\" value=\"bevel\"/><Option name=\"outline_color\" type=\"QString\" value=\"35,35,35,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.26\"/><Option name=\"style\" type=\"QString\" value=\"dense4\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": {
+      "layers": [
+        {
+          "id": "fill",
+          "type": "fill",
+          "paint": {
+            "fill-color": "#305aff",
+            "fill-opacity": 0.5
+          }
+        },
+        {
+          "id": "outline",
+          "type": "line",
+          "paint": {
+            "line-color": "#232323",
+            "line-width": 0.98
+          },
+          "layout": {
+            "line-join": "bevel"
+          }
+        }
+      ],
+      "metadata": {
+        "karta:editor": {
+          "version": 2,
+          "drawings": [
+            {
+              "id": "main",
+              "name": "Drawing 1",
+              "mark": "shape",
+              "filter": null,
+              "legend": true,
+              "kind": "simple",
+              "color": "#305aff",
+              "opacity": 0.5,
+              "strokeColor": "#232323",
+              "strokeWidth": 0.98,
+              "lineWidth": 2,
+              "radius": 5,
+              "categorized": null,
+              "graduated": null,
+              "label": null,
+              "icon": null,
+              "outline": {
+                "join": "bevel"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "notes": ["symbol_type"]
+  },
+  {
+    "name": "Colours by an expression",
+    "family": "polygon",
+    "columns": [
+      {
+        "name": "population",
+        "type": "integer"
+      },
+      {
+        "name": "area",
+        "type": "double precision"
+      }
+    ],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"graduatedSymbol\" attr=\"population / area\" symbollevels=\"0\"><ranges><range symbol=\"0\" lower=\"0\" upper=\"1\" label=\"a\" render=\"true\"/></ranges><symbols><symbol name=\"0\" type=\"fill\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleFill\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"1,2,3,255\"/><Option name=\"joinstyle\" type=\"QString\" value=\"bevel\"/><Option name=\"outline_color\" type=\"QString\" value=\"35,35,35,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.26\"/><Option name=\"style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": null,
+    "notes": ["expression"]
+  },
+  {
+    "name": "A field that the layer does not have",
+    "family": "polygon",
+    "columns": [
+      {
+        "name": "name",
+        "type": "character varying"
+      }
+    ],
+    "qml": "<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"categorizedSymbol\" attr=\"use\" symbollevels=\"0\"><categories><category symbol=\"0\" value=\"a\" label=\"a\"/></categories><symbols><symbol name=\"0\" type=\"fill\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleFill\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"1,2,3,255\"/><Option name=\"joinstyle\" type=\"QString\" value=\"bevel\"/><Option name=\"outline_color\" type=\"QString\" value=\"35,35,35,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.26\"/><Option name=\"style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": null,
+    "notes": ["field_missing"]
+  },
+  {
+    "name": "An entity is refused",
+    "family": "polygon",
+    "columns": [],
+    "qml": "<!DOCTYPE qgis [<!ENTITY a \"1,2,3,255\">]>\n<qgis version=\"3.34.4-Prizren\" styleCategories=\"AllStyleCategories\"><renderer-v2 type=\"singleSymbol\" symbollevels=\"0\"><symbols><symbol name=\"0\" type=\"fill\" alpha=\"1\" force_rhr=\"0\"><layer class=\"SimpleFill\" enabled=\"1\" locked=\"0\" pass=\"0\"><Option type=\"Map\"><Option name=\"color\" type=\"QString\" value=\"&a;\"/><Option name=\"joinstyle\" type=\"QString\" value=\"bevel\"/><Option name=\"outline_color\" type=\"QString\" value=\"35,35,35,255\"/><Option name=\"outline_style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width\" type=\"QString\" value=\"0.26\"/><Option name=\"style\" type=\"QString\" value=\"solid\"/><Option name=\"outline_width_unit\" type=\"QString\" value=\"MM\"/></Option></layer></symbol></symbols></renderer-v2><layerOpacity>1</layerOpacity></qgis>",
+    "spec": null,
+    "notes": ["unreadable"]
+  }
+]

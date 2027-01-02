@@ -38,8 +38,9 @@ import {
   usePolledSWR,
 } from "./shared.tsx";
 
-// Rarely needed, so it isn't in the panel's first load.
+// Rarely needed, so they aren't in the panel's first load.
 const LoadWithSystem = lazy(() => import("../uploads/LoadWithSystem.tsx"));
+const QgisStyles = lazy(() => import("./QgisStyles.tsx"));
 
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
@@ -247,6 +248,11 @@ function JobDetail({ job, layers }: JobAnswer) {
           )}
         </Card>
         <JobResult job={job} layers={layers} />
+        {job.status === "succeeded" && job.result?.styles && (
+          <Suspense>
+            <QgisStyles job={job} layers={layers} />
+          </Suspense>
+        )}
       </div>
       <ConfirmDialog
         open={confirmCancel}

@@ -30,6 +30,11 @@ file says, for every layer and every format but KML. It only says how to read th
 coordinates. When the file names none, or its coordinates can't be what it says, the
 job fails with a ``result`` that lets the person choose and retry.
 
+Styles from QGIS (D-282): a GeoPackage may have a table of them, ``layer_styles``. New
+layers start with theirs, as far as Karta can draw it (:mod:`karta_worker.qgis_style`), and
+the result's ``styles`` says what was left out. A style never stops a load: with any fault
+in one the layer gets the starting style.
+
 CSV, KML and KMZ (D-119): a CSV is read with fixed open options (coordinate
 columns by name, WKT by name, types detected); its coordinate system is WGS84
 unless a person chose another. After the load, rows without
@@ -47,6 +52,7 @@ import json
 import logging
 import os
 import re
+import traceback
 import unicodedata
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
@@ -61,6 +67,7 @@ from karta_worker import (
     gdal,
     grants,
     messages,
+    qgis_style,
     teams,
     text_encoding,
     uploads,
@@ -68,6 +75,8 @@ from karta_worker import (
 from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.field_names import rule_attributes, style_columns  # noqa: F401 (tests)
+from karta_worker.job_run import Stopped
+from karta_worker.jobs import JobNotRunning
 from karta_worker.layer_data import (  # noqa: F401 (what a re-ingest says, by its old names)
     EMPTY_REFUSED,
     REPLACE_HINT,
@@ -83,7 +92,7 @@ from karta_worker.layer_data import (  # noqa: F401 (what a re-ingest says, by i
     style_warnings,
 )
 from karta_worker.storage import Storage
-from karta_worker.styles import load_starting_styles
+from karta_worker.styles import FAMILIES, load_starting_styles
 from karta_worker.untrusted_zip import Member, ZipRefused, list_members
 from karta_worker.vector_files import (  # noqa: F401 (some for the tests, by their old names)
     CSV_NO_COORDINATES,
@@ -102,6 +111,9 @@ from karta_worker.vector_files import (  # noqa: F401 (some for the tests, by th
     open_option_args,
     plan_layers,
     source_layer_args,
+    style_columns_of,
+    styles_args,
+    styles_by_layer,
     unreadable,
     without_undefined,
 )
@@ -111,6 +123,9 @@ log = logging.getLogger(__name__)
 TASK_NAME = "vector_ingest"
 # ogrinfo only reads headers and metadata; it never needs long.
 PROBE_TIMEOUT_SECONDS = 600
+# The styles of a GeoPackage are a small table. Without them the layers look as others do.
+STYLES_TIMEOUT_SECONDS = 60
+MAX_STYLES_LISTED = 200
 # A zip may not expand to more than this (shapefile members only).
 MAX_UNZIPPED_BYTES = 16 * 1024**3
 
@@ -420,6 +435,27 @@ def ogr2ogr_args(
     return args
 
 
+@dataclass(slots=True)
+class QgisStyle:
+    """What a layer's style in the file came to (D-282)."""
+
+    spec: str | None
+    """As JSON; None: the starting style."""
+    notes: list[str]
+
+
+# The loaded table's columns in their order, as the fields of the file are, with the family
+# of its geometry. Binary ones too: the order would be lost without them.
+_COLUMNS_SQL = """
+SELECT a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
+  CASE WHEN a.attname = 'geom' THEN karta.style_family(postgis_typmod_type(a.atttypmod)) END
+    AS family
+FROM pg_attribute a
+WHERE a.attrelid = to_regclass(%s) AND a.attnum > 0 AND NOT a.attisdropped
+ORDER BY a.attnum
+"""
+
+
 # --- The task --------------------------------------------------------------------------
 
 
@@ -466,6 +502,8 @@ class _Ingest(TableRun):
         self.filename = ""
         self.key = ""
         self.tmp: Path | None = None
+        self.style_columns: list[str] = []
+        """Of the file's table of QGIS styles, where it has one and the layers are new."""
         self.keeps_mixed = False
         """New data for a layer of mixed geometries: its styles draw any, so it stays so."""
         self.comment = table_comment(self.upload_id, self.job_id)
@@ -679,6 +717,8 @@ class _Ingest(TableRun):
                 info = json.loads(result.stdout)
             except ValueError as e:
                 raise IngestError(unreadable(driver)) from e
+            if driver == "GPKG" and self.layer_id is None:
+                self.style_columns = style_columns_of(info)
             plans += plan_layers(
                 without_undefined(info),
                 source=source,
@@ -829,8 +869,74 @@ class _Ingest(TableRun):
             return self._gdal_config(self.key)
         return gdal.hardened_read_config(self.deps.storage, _vsis3_object(plan.source))
 
+    # --- Styles from QGIS (D-282) ---
+
+    def _qgis_styles(self, plans: list[LayerPlan]) -> dict[str, QgisStyle]:
+        """The styles of the file by table, for the layers that have one. Never a failure."""
+        if not self.style_columns:
+            return {}
+        styles: dict[str, QgisStyle] = {}
+        try:
+            source = plans[0].source
+            config = self._gdal_config(self.key)
+            answer = gdal.run_tool(
+                styles_args(source, self.style_columns, config),
+                env=gdal.tool_environment(config, base=self.deps.environ),
+                timeout=self.remaining(STYLES_TIMEOUT_SECONDS),
+                should_stop=self.should_stop,
+            )
+            by_layer = styles_by_layer(json.loads(answer.stdout))
+            if not any(plan.name in by_layer for plan in plans):
+                return {}
+            with self.db.connect() as conn:
+                for plan in plans:
+                    if plan.name in by_layer:
+                        styles[plan.table] = self._qgis_style(conn, plan, by_layer[plan.name])
+        except Stopped, JobNotRunning, gdal.ToolCancelled:
+            raise
+        except Exception as e:
+            self._log_style_fault(e)
+        return styles
+
+    def _qgis_style(self, conn: psycopg.Connection, plan: LayerPlan, qml: str) -> QgisStyle:
+        try:
+            rows = conn.execute(
+                _COLUMNS_SQL, (sql.Identifier(self.schema, plan.table).as_string(conn),)
+            ).fetchall()
+            family = next(row["family"] for row in rows if row["name"] == "geom")
+            columns = [row for row in rows if row["name"] not in ("geom", "karta_fid")]
+            # Field by field. Only if GDAL left one out are they found by name.
+            in_order = len(columns) == len(plan.fields)
+            sources = plan.fields if in_order else [row["name"] for row in columns]
+            spec, notes = qgis_style.translate(
+                qml,
+                family,
+                [
+                    {"name": row["name"], "type": row["type"], "source": source}
+                    for row, source in zip(columns, sources, strict=True)
+                    if row["type"] != "bytea"
+                ],
+            )
+            if spec is None:
+                return QgisStyle(None, notes)
+            text = json.dumps(spec, allow_nan=False)
+            # What PostgreSQL refuses must not come up in the transaction with the data.
+            conn.execute("SELECT %s::jsonb IS NOT NULL", (text,))
+            return QgisStyle(text, notes)
+        except Exception as e:
+            self._log_style_fault(e)
+            return QgisStyle(None, ["unreadable"])
+
+    def _log_style_fault(self, error: Exception) -> None:
+        """Without the error's own words, which may hold some of the file."""
+        where = "".join(traceback.format_tb(error.__traceback__))
+        log.warning(
+            "job %s: a QGIS style was not read (%s)\n%s", self.job_id, type(error).__name__, where
+        )
+
     def _complete(self, plans: list[LayerPlan]) -> dict[str, Any]:
         styles = json.dumps(self.deps.styles)
+        from_qgis = self._qgis_styles(plans)
         layer_ids: list[str] = []
         tables = [p.table for p in plans]
         try:
@@ -841,10 +947,17 @@ class _Ingest(TableRun):
                     self._require_plain(conn, plan.table)
                     if app_role:  # D-050, D-127: only if the role exists
                         grants.grant_table_for_editing(conn, self.schema, plan.table)
+                    own = from_qgis.get(plan.table)
                     row = conn.execute(
                         "SELECT karta.register_layer('upload', %s, %s, 'geom', NULL, %s, "
                         "%s::jsonb, %s) AS id",
-                        (self.schema, plan.table, plan.title, styles, self.upload_id),
+                        (
+                            self.schema,
+                            plan.table,
+                            plan.title,
+                            _for_every_family(own.spec) if own and own.spec else styles,
+                            self.upload_id,
+                        ),
                     ).fetchone()
                     layer_ids.append(str(row["id"]))
                 team_id = self.payload.team_id
@@ -854,6 +967,17 @@ class _Ingest(TableRun):
                 self._finish_upload(conn)
                 result: dict[str, Any] = {"layer_ids": layer_ids, "tables": tables}
                 result.update(skipped_result(plans))
+                if from_qgis:
+                    result["styles"] = [
+                        {
+                            "layer_id": layer_id,
+                            "title": plan.title,
+                            "copied": own.spec is not None,
+                            "notes": own.notes,
+                        }
+                        for layer_id, plan in zip(layer_ids, plans, strict=True)
+                        if (own := from_qgis.get(plan.table)) is not None
+                    ][:MAX_STYLES_LISTED]
                 if team_gone:
                     result["team_gone"] = True
                 self.job.complete(conn, result, layer_ids[0])
@@ -868,6 +992,11 @@ class _Ingest(TableRun):
         self.created.clear()  # they belong to layers now
         log.info("job %s: loaded %s", self.job_id, ", ".join(tables))
         return result
+
+
+def _for_every_family(spec: str) -> str:
+    """A style as ``karta.register_layer`` takes the starting styles, which picks one."""
+    return "{" + ", ".join(f'"{family}": {spec}' for family in FAMILIES) + "}"
 
 
 def skipped_result(plans: list[LayerPlan]) -> dict[str, Any]:

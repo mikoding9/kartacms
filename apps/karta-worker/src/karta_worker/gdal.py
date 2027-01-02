@@ -25,6 +25,7 @@ Every upload is untrusted input to GDAL. The hardening, in layers:
 
 from __future__ import annotations
 
+import codecs
 import logging
 import os
 import re
@@ -182,11 +183,13 @@ class ToolCancelled(Exception):
 
 def _drain(stream, sink: Callable[[str], None]) -> None:
     fd = stream.fileno()
+    # A character of several bytes may come in two reads.
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
     while True:
         chunk = os.read(fd, 4096)
+        sink(decoder.decode(chunk, final=not chunk))
         if not chunk:
             break
-        sink(chunk.decode("utf-8", "replace"))
 
 
 def _kill(proc: subprocess.Popen[bytes]) -> None:

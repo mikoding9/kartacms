@@ -13,12 +13,13 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, NamedTuple
 
 from karta_worker import gdal
 from karta_worker.jobs import safe_error
+from karta_worker.qgis_style import MAX_QML
 
 log = logging.getLogger(__name__)
 
@@ -105,6 +106,8 @@ class LayerPlan:
     """The table is made without the defaults of the file's columns."""
     json_as_text: bool = False
     """Fields that GDAL takes for JSON become text: they have values that are not JSON."""
+    fields: list[str] = field(default_factory=list)
+    """The names in the file, in its order. In the table they are others (case, signs)."""
 
 
 def flat_geometry_type(geometry_type: str) -> str:
@@ -216,6 +219,7 @@ def plan_layers(
                 feature_count=count if isinstance(count, int) and count >= 0 else None,
                 assign_srs=assign,
                 drop_defaults=boolean_default(layer),
+                fields=[str(f.get("name")) for f in layer.get("fields") or []],
             )
         )
     return plans
@@ -250,6 +254,66 @@ def ogrinfo_args(source: str, driver: str, config: dict[str, str]) -> list[str]:
         "-nomd",
         source,
     ]
+
+
+# --- Styles from QGIS (D-282) ---
+
+STYLES_TABLE = "layer_styles"
+"""Where QGIS keeps the styles of a GeoPackage's layers. It has no geometry."""
+_STYLE_COLUMNS = ("f_table_name", "styleQML")
+MAX_STYLE_ROWS = 400
+
+
+def style_columns_of(info: Mapping[str, Any]) -> list[str]:
+    """The columns of QGIS's table of styles in an ``ogrinfo -json`` report; none without it."""
+    for layer in info.get("layers") or []:
+        if layer.get("name") == STYLES_TABLE and not layer.get("geometryFields"):
+            names = [str(f.get("name")) for f in layer.get("fields") or []]
+            return names if all(name in names for name in _STYLE_COLUMNS) else []
+    return []
+
+
+def styles_args(source: str, columns: Sequence[str], config: dict[str, str]) -> list[str]:
+    """What reads the styles, those to use first: the default one of a layer, then the newest.
+
+    Fixed text: no name from the file is in it. A style that is too long comes as null, and
+    so does one that is no text: GDAL would take the whole column for binary.
+    """
+    order = [f'"{name}" DESC' for name in ("useAsDefault", "update_time") if name in columns]
+    query = (
+        'SELECT "f_table_name" AS layer, CASE WHEN typeof("styleQML") = \'text\' '  # noqa: S608
+        f'AND length("styleQML") <= {MAX_QML} '
+        f'THEN "styleQML" END AS qml FROM "{STYLES_TABLE}" '
+        'WHERE "f_table_name" IS NOT NULL AND "styleQML" IS NOT NULL '
+        + (f"ORDER BY {', '.join(order)} " if order else "")
+        + f"LIMIT {MAX_STYLE_ROWS}"
+    )
+    return [
+        "ogrinfo",
+        *gdal.config_args(config),
+        "-if",
+        "GPKG",
+        "-ro",
+        "-json",
+        "-features",
+        "-nomd",
+        "-sql",
+        query,
+        source,
+    ]
+
+
+def styles_by_layer(info: Mapping[str, Any]) -> dict[str, str]:
+    """The style of each layer that has one, from the answer to ``styles_args``. Empty text
+    for one that can't be read."""
+    found: dict[str, str] = {}
+    for layer in (info.get("layers") or [])[:1]:
+        for feature in layer.get("features") or []:
+            row = feature.get("properties") or {}
+            name, qml = row.get("layer"), row.get("qml")
+            if isinstance(name, str):
+                found.setdefault(name, qml if isinstance(qml, str) else "")
+    return found
 
 
 def source_layer_args(name: str) -> list[str]:
@@ -427,9 +491,9 @@ def misfits(info: Mapping[str, Any], fields: Mapping[str, str]) -> str | None:
     a tool's field) says; None when it is all there. Which field it is goes to the log only:
     it can be one of a layer that whoever reads this may not see."""
     found = {}
-    for field in info["layers"][0].get("fields") or []:
-        kind = "Boolean" if field.get("subType") == "Boolean" else str(field.get("type"))
-        found[str(field["name"]).lower()] = kind
+    for item in info["layers"][0].get("fields") or []:
+        kind = "Boolean" if item.get("subType") == "Boolean" else str(item.get("type"))
+        found[str(item["name"]).lower()] = kind
     # A tool that writes the field "fid" without a thought makes the file's own numbers of it.
     number = str(info["layers"][0].get("fidColumnName") or "fid").lower()
     found.setdefault(number, "Integer64")
