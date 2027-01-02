@@ -100,7 +100,7 @@
 #                         (RGB imagery, a palette, an elevation grid in a zip), wait for
 #                         processing, read imagery tiles on /ogc and data tiles on /pub,
 #                         check the styles, the COG download, a reprocess and the export
-#                         refusal, then delete them (M12). Needs Hatchet and a worker.
+#                         refusal, then delete them (M12). Needs a worker.
 #   SMOKE_REPLACE         `true` (default) or `false`: with an upload check, publish
 #                         the uploaded layer, replace its data with a new file (an extra
 #                         column), wait for the re-ingest and the automatic rebuild, check

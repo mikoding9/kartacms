@@ -3,8 +3,9 @@
 # docs/benchmarks.md has the results and says what they do not prove.
 #
 # Usage: scripts/memory-test/run.sh VERSION MEMORY_MB SWAP_MB [SERVICE ...]
-#   e.g. scripts/memory-test/run.sh 0.7.0 1600 0
-#        scripts/memory-test/run.sh 0.7.0 650 2048 karta-app karta-worker
+#   e.g. scripts/memory-test/run.sh 0.19.0 1600 0
+#        scripts/memory-test/run.sh 0.19.0 650 2048 karta-app karta-worker
+#   From 0.19.0 on. 0.18 and earlier need Hatchet: take this script from their tag.
 #
 #   The named services share the memory limit and 2 processor cores; the others
 #   run beside them without a limit. Without names, everything is limited.
@@ -27,7 +28,7 @@ label="$2-$3"
 shift 3
 limited=("$@")
 [[ ${#limited[@]} -gt 0 ]] ||
-  limited=(postgres rustfs rustfs-init hatchet-lite karta-worker karta-app caddy)
+  limited=(postgres rustfs rustfs-init karta-worker karta-app caddy)
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dir="${MEMORY_TEST_DIR:-${TMPDIR:-/tmp}/karta-memory-test}"
@@ -63,8 +64,7 @@ cd "$bundle"
   done
 } >limit.yaml
 python3 -I "$here/../ci-env.py" KARTA_PUBLIC_BIND_ADDRESS=127.0.0.1 KARTA_POSTGRES_PORT=15432 \
-  KARTA_RUSTFS_PORT=19000 KARTA_RUSTFS_CONSOLE_PORT=19001 KARTA_HATCHET_PORT=18888 \
-  KARTA_HATCHET_GRPC_PORT=17077 KARTA_APP_PORT=13000 >/dev/null
+  KARTA_RUSTFS_PORT=19000 KARTA_RUSTFS_CONSOLE_PORT=19001 KARTA_APP_PORT=13000 >/dev/null
 docker compose pull -q --policy missing
 
 trap clean EXIT
@@ -81,8 +81,6 @@ docker run -d --name karta-mem-watch --cgroupns=host -v /sys/fs/cgroup:/cg:ro --
   done' >/dev/null
 
 echo "kartaCMS $version, $label MB (memory-swap): ${limited[*]}"
-docker compose up -d hatchet-lite >/dev/null 2>&1 || true
-for _ in $(seq 45); do deploy/hatchet/create-token.sh </dev/null >/dev/null 2>&1 && break; sleep 2; done
 docker compose up -d >"$dir/results/$name.up.log" 2>&1 || echo "Compose could not start everything"
 for _ in $(seq 90); do curl -sf -m 3 http://app.localhost/api/health >/dev/null && break; sleep 1; done
 
