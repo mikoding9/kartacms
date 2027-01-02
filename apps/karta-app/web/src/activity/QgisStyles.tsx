@@ -17,7 +17,7 @@ const NOTES: Record<string, string> = {
   units: "sizes in map units",
   differences: "differences other than colour",
   too_many: "more categories or classes than a style can have",
-  hidden_values: "values hidden in QGIS",
+  hidden_values: "values hidden in QGIS (shown here)",
   field_missing: "a field the layer doesn't have",
   effects: "blending and effects",
   unreadable: `parts ${APP_NAME} couldn't read`,
