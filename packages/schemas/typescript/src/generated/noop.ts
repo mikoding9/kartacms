@@ -1,7 +1,7 @@
 // Generated from packages/schemas. Do not edit; run `pnpm codegen`.
 
 /**
- * Payload of the no-op task. It proves that karta-app can enqueue a job and karta-worker can run it.
+ * Payload of the no-op task. It proves that karta-app can start a job and karta-worker can run it.
  */
 export interface NoopJob {
   /**

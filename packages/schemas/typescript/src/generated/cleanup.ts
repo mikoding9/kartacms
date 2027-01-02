@@ -1,7 +1,7 @@
 // Generated from packages/schemas. Do not edit; run `pnpm codegen`.
 
 /**
- * Payload recorded for a run of the scheduled cleanup (D-081). It deletes superseded builds and files under builds/ that have no build row, once they are older than the grace period. The worker starts it on a schedule and records its own job row; karta-app never enqueues it.
+ * Payload recorded for a run of the scheduled cleanup (D-081). It deletes superseded builds and files under builds/ that have no build row, once they are older than the grace period. The worker starts it on a schedule and records its own job row; karta-app never starts it.
  */
 export interface CleanupJob {
   /**
