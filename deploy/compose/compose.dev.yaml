@@ -2,7 +2,7 @@
 # (`pnpm dev`); this block adds the worker with its source mounted, which
 # reloads on change, Mailpit, which catches the dev server's email (D-120),
 # and the Natural Earth sample tables.
-# Never run the dev worker beside another worker on the same Hatchet: two
+# Never run the dev worker beside another worker on the same database: two
 # workers with different code would pull from one queue.
 # Paths start from the repository root: presets in deploy/ include it with
 # project_directory: ..

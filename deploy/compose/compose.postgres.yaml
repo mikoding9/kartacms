@@ -1,6 +1,6 @@
 # Block: PostgreSQL + PostGIS (D-144). On first start, with an empty volume,
-# deploy/postgres/setup.sql creates kartaCMS's roles, the karta and hatchet
-# databases, PostGIS and the two schemas (D-047). scripts/db-setup.sh runs the
+# deploy/postgres/setup.sql creates kartaCMS's roles, the karta
+# database, PostGIS and the two schemas (D-047). scripts/db-setup.sh runs the
 # same file against a PostgreSQL someone else runs.
 # Paths start from the repository root: presets in deploy/ include it with
 # project_directory: ..
@@ -19,7 +19,6 @@ services:
       KARTA_OWNER_DB_PASSWORD: ${KARTA_OWNER_DB_PASSWORD}
       KARTA_APP_DB_PASSWORD: ${KARTA_APP_DB_PASSWORD}
       KARTA_WORKER_DB_PASSWORD: ${KARTA_WORKER_DB_PASSWORD}
-      HATCHET_DB_PASSWORD: ${HATCHET_DB_PASSWORD}
       KARTA_DATA_SCHEMA: ${KARTA_DATA_SCHEMA:-karta_data}
     volumes:
       - postgres-data:/var/lib/postgresql

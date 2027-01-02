@@ -7,10 +7,11 @@ MANIFEST is the fixture's (fixture/0.13.0.json): what the old version held, as i
 API said then. BEFORE and AFTER are the answers of facts.sql around the migrations, and
 MIGRATIONS is how many migration files this checkout has.
 
-Not checked, because the test has no storage, no Hatchet and no worker: tiles of the
+Not checked, because the test has no storage and no worker: tiles of the
 published layer and of the rasters, sprites, glyphs of the uploaded font, thumbnails
-and the catalogue's picture, the files of attachments, exports and uploads, and any
-job after the upgrade (a new upload, a build, a schedule's run, a webhook's message).
+and the catalogue's picture, the files of attachments, exports and uploads, and the
+run of any job after the upgrade (a new upload, a build, a schedule's run, a webhook's
+message). One build is asked for, and waits.
 
 Prints one line per check (`ok` or `FAIL`), and exits 1 if any failed. Only the standard
 library. On 127.0.0.1:55495 it serves what the fixture's remote layer points at, to see
@@ -610,11 +611,12 @@ def keys_and_rest(app: str, manifest: dict, admin: Client) -> None:
         check(d.get("job", {}).get("status") == want, f"the {want} job is still {want}", d)
     status, d = admin.json("GET", f"/api/jobs/{manifest['queuedJob']}")
     job = d.get("job", {})
-    # Without Hatchet nothing runs it; the check for lost jobs may have marked it failed.
+    # It waited in Hatchet, which is gone: the upgrade to 0.19 says so, and moves nothing (D-279).
     check(
-        job.get("status") in ("queued", "failed")
-        and job.get("createdBy", {}).get("name") == "Fixture Admin",
-        "the job that waited is there, with who started it",
+        job.get("status") == "failed"
+        and bool(job.get("error"))
+        and (job.get("createdBy") or {}).get("name") == "Fixture Admin",
+        "the job that waited is marked as failed, with a reason and who started it",
         d,
     )
     status, d = admin.json("GET", "/api/jobs?limit=100")
@@ -673,6 +675,14 @@ def keys_and_rest(app: str, manifest: dict, admin: Client) -> None:
         "health is ok",
         d,
     )
+    check("hatchetToken" not in d, "and says nothing about Hatchet any more")
+    status, d = admin.json("POST", f"/api/layers/{manifest['layers']['parks']['id']}/publish", {})
+    check(
+        status == 202 and d.get("job", {}).get("status") == "queued",
+        "a new job is accepted",
+        f"HTTP {status} {str(d)[:300]}",
+    )
+    status, d = admin.json("GET", "/api/health")
     print(
         f"info  the upgraded server says it is version {d.get('version')};"
         f" storage: {(d.get('storage') or {}).get('status')}"

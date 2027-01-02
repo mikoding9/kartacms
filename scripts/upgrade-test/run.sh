@@ -8,14 +8,15 @@
 # 1. An empty PostgreSQL + PostGIS in a container of its own (karta-upgrade-test-pg), and
 #    in it fixture/0.13.0.sql.gz with the roles of 0.13.0's setup. The fixture was made by
 #    0.13.0's own code: make-fixture.sh says how, and makes it again.
-# 2. The migrations of this checkout, as karta_owner, as `db:migrate` and a starting
+# 2. The one right that an administrator gives once for 0.19, as the changelog says, and
+#    the migrations of this checkout, as karta_owner, as `db:migrate` and a starting
 #    karta-app run them. The settings are those of the old installation: an upgrade that
 #    needs a new one fails here.
 # 3. facts.sql before and after: every migration ran, and no table lost a row.
 # 4. karta-app from this checkout's source, as karta_app, and check.py: sign-in, every
 #    layer and map, tiles, features, keys, permissions and the rest, through the API.
 #
-# There is no storage, no Hatchet and no worker: check.py lists what that leaves out.
+# There is no storage and no worker: check.py lists what that leaves out.
 # Needs docker, pnpm with the dependencies installed, and python3. About a minute.
 # UPGRADE_TEST_PG_PORT (55433) and UPGRADE_TEST_APP_PORT (55431) move it. --keep leaves
 # the database and the server running, to look around; run it again to remove them.
@@ -73,8 +74,8 @@ facts before
 echo "ok    the database of $FROM is restored"
 
 # --- 2. The upgrade ------------------------------------------------------------------
-# The settings of the stack that made the fixture, as its .env had them. Storage and
-# Hatchet are not there: closed ports, and a token that names one.
+# The settings of the stack that made the fixture, as its .env had them. Storage is
+# not there: a closed port.
 set -a
 # shellcheck disable=SC1090
 . "$HERE/fixture/$FROM.env"
@@ -86,11 +87,15 @@ export KARTA_PUBLIC_APP_URL="$APP_URL" KARTA_PUBLIC_STORAGE_URL=http://localhost
 export KARTA_STORAGE_ENDPOINT=http://127.0.0.1:9 KARTA_STORAGE_BUCKET=karta KARTA_STORAGE_PREFIX=fixture/
 export KARTA_STORAGE_REGION=us-east-1 KARTA_STORAGE_ACCESS_KEY=unused KARTA_STORAGE_SECRET_KEY=unused
 export KARTA_PROXY_ALLOW_PRIVATE=127.0.0.1/32 KARTA_OUTBOUND_ALLOW_PRIVATE=true
-export HATCHET_CLIENT_TOKEN=eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiIwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDAiLCJzZXJ2ZXJfdXJsIjoiaHR0cDovLzEyNy4wLjAuMToxIiwiZ3JwY19icm9hZGNhc3RfYWRkcmVzcyI6IjEyNy4wLjAuMToxIn0.x
-export HATCHET_CLIENT_HOST_PORT=127.0.0.1:1 HATCHET_CLIENT_TLS_STRATEGY=none
+# The job queue needs it (D-279). Only the database's owner can give it.
+sql -d karta -c 'GRANT TEMPORARY ON DATABASE karta TO karta_owner'
 # What `pnpm --filter @karta/server db:migrate` runs, without a developer's .env.
 (cd apps/karta-app/server && node --import tsx src/cli/migrate.ts) | tee "$WORK/migrate.log"
 facts after
+for role in karta_app karta_worker; do
+  { echo "SET ROLE $role;"; cat scripts/smoke/queue-rights.sql; } | sql -d karta
+  echo "ok    $role has the rights that the job queue needs, and no more"
+done
 
 # --- 3. and 4. What is there afterwards ---------------------------------------------
 (
@@ -101,3 +106,7 @@ facts after
 for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$APP_PORT/api/health" >/dev/null && break; sleep 1; done
 migrations="$(find apps/karta-app/server/migrations -maxdepth 1 -name '*.sql' | wc -l | tr -d ' ')"
 python3 -I "$HERE/check.py" "$APP_URL" "$HERE/fixture/$FROM.json" "$WORK/before.json" "$WORK/after.json" "$migrations"
+# check.py asked for one build. Nobody runs it here, so it waits.
+[[ "$(sql -At -d karta -c "SELECT count(*) FROM workhorse.task WHERE task_type = 'vector_tile_build'")" == 1 ]] ||
+  { echo "FAIL  the new job is not in the queue"; exit 1; }
+echo "ok    the new job waits in the queue"

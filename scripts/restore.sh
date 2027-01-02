@@ -10,8 +10,9 @@
 #
 # karta-app, karta-background and the worker must be stopped. The karta database is
 # replaced: a whole-database backup drops and re-creates it, a --karta-only one replaces
-# the karta and data schemas. Hatchet starts fresh with a new token; jobs that were
-# queued or running when the backup was taken are marked failed, to be retried.
+# the karta and data schemas. The job queue (the schema workhorse) goes too, and karta-app
+# makes an empty one when it starts; jobs that were queued or running when the backup was
+# taken are marked failed, to be retried.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck source=scripts/backup-lib.sh
@@ -25,7 +26,7 @@ while [[ $# -gt 0 ]]; do
     --yes) yes=true; shift ;;
     --force) force=true; shift ;;
     -h | --help)
-      sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     -*) die "unknown option $1 (see --help)" ;;
@@ -120,9 +121,12 @@ if [[ "$scope" == full ]]; then
   say "re-creating the karta database from the dump"
   psql_super -d postgres -c 'DROP DATABASE IF EXISTS karta WITH (FORCE)'
   docker compose exec -T postgres pg_restore -U postgres --exit-on-error --create -d postgres <"$backup/karta.dump"
+  # The dump has the database's rights as they were. One from before 0.19 lacks this one,
+  # which the job queue needs (D-279).
+  psql_super -d karta -c 'GRANT TEMPORARY ON DATABASE karta TO karta_owner'
 else
   say "replacing the karta and $data_schema schemas from the dump"
-  psql_super -d karta -c "DROP SCHEMA IF EXISTS karta CASCADE; DROP SCHEMA IF EXISTS \"$data_schema\" CASCADE;"
+  psql_super -d karta -c "DROP SCHEMA IF EXISTS karta CASCADE; DROP SCHEMA IF EXISTS \"$data_schema\" CASCADE; DROP SCHEMA IF EXISTS workhorse CASCADE;"
   docker compose exec -T postgres pg_restore -U postgres --exit-on-error -d karta <"$backup/karta.dump"
 fi
 interrupted="$(psql_super -d karta -Atc "WITH j AS (UPDATE karta.jobs SET status = 'failed',
@@ -133,17 +137,5 @@ say "  $(psql_super -d karta -Atc 'SELECT count(*) FROM karta.layers') layers, $
 # --- Storage -------------------------------------------------------------------------
 say "copying $(manifest 'm["storage"]["objects"]') objects into $target"
 rclone_run "$backup/storage" copy /data "$(storage_path)" --checksum -q
-
-# --- Hatchet -------------------------------------------------------------------------
-if ! bundled hatchet-lite; then
-  say "restored. Hatchet runs elsewhere: keep its token in .env. Start the stack: docker compose up -d"
-  exit 0
-fi
-say "starting Hatchet and creating the worker's token"
-docker compose up -d --wait hatchet-lite >/dev/null 2>&1
-# It waits until Hatchet is ready. The token from the backup is still in .env, so its
-# success is checked, not the file.
-deploy/hatchet/create-token.sh --force >/dev/null ||
-  die "could not create a Hatchet token; run deploy/hatchet/create-token.sh --force, then start the stack"
 
 say "restored. Start the stack: docker compose up -d"

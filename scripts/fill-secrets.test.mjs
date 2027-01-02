@@ -80,10 +80,7 @@ test("fills in every example and nothing else, and says no value", () => {
       assert.match(value, /^[A-Za-z0-9+/]{43}=$/);
       assert.equal(Buffer.from(value, "base64").length, 32);
     } else {
-      assert.match(
-        value,
-        name === "HATCHET_ADMIN_PASSWORD" ? /^[0-9a-f]{48}Aa1$/ : /^[0-9a-f]{48}$/,
-      );
+      assert.match(value, /^[0-9a-f]{48}$/);
     }
     assert.ok(!said.includes(value));
     assert.ok(said.includes(name));
@@ -100,11 +97,9 @@ test("changes nothing the second time, also after the start made data", () => {
   const first = it.read();
   assert.equal(it.run().status, 0);
   assert.equal(it.read(), first);
-  const later = installation(`${first}HATCHET_CLIENT_TOKEN=abc\n`, {
-    volumes: ["shop_postgres-data"],
-  });
+  const later = installation(first, { volumes: ["shop_postgres-data"] });
   assert.equal(later.run().status, 0);
-  assert.equal(later.read(), `${first}HATCHET_CLIENT_TOKEN=abc\n`);
+  assert.equal(later.read(), first);
 });
 
 test("leaves the operator's own values, and takes quotes and capitals for examples", () => {
@@ -122,8 +117,6 @@ test("never changes the passwords of an installation with data", () => {
   for (const [env, options] of [
     [example, { volumes: ["other_x", "shop_postgres-data"] }],
     [example, { volumes: ["shop_rustfs-data"] }],
-    [example, { volumes: ["shop_hatchet-config"] }],
-    [example.replace("HATCHET_CLIENT_TOKEN=", "HATCHET_CLIENT_TOKEN=abc"), {}],
     // Docker can't say, so it might have data.
     [example, { docker: false }],
   ]) {
@@ -148,7 +141,6 @@ test("leaves the passwords of services elsewhere, and names them", () => {
   assert.match(said, /elsewhere:\n( {2}KARTA_\w+\n){7,}/);
   assert.equal(now.KARTA_APP_DB_PASSWORD, "change-me-app");
   assert.equal(now.KARTA_WORKER_STORAGE_SECRET_KEY, "change-me-storage-worker");
-  assert.match(now.HATCHET_DB_PASSWORD, /^[0-9a-f]{48}$/);
   assert.match(now.KARTA_AUTH_SECRET, /^[0-9a-f]{48}$/);
 });
 

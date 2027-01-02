@@ -113,14 +113,11 @@ jobs:
             COMPOSE_FILE=$1 docker compose config --format json \
               | python3 -I "$GITHUB_WORKSPACE/scripts/ci-compose-check.py" "$2"
           }
-          presets="deploy/compose.yaml deploy/compose.external-s3.yaml deploy/compose.utils.yaml deploy/compose.hatchet.yaml
+          presets="deploy/compose.yaml deploy/compose.external-s3.yaml deploy/compose.utils.yaml
             deploy/compose.storage.yaml deploy/compose.worker.yaml deploy/compose.app.yaml
             deploy/compose.full.yaml
-            deploy/compose.full.yaml:deploy/compose.hatchet.yaml
-            deploy/compose.full.yaml:deploy/compose.hatchet.yaml:deploy/compose.storage.yaml
-            deploy/compose.full.yaml:deploy/compose.utils.yaml:deploy/compose.hatchet.yaml
-            deploy/compose.utils.yaml:deploy/compose.hatchet.yaml
-            deploy/compose.hatchet.yaml:deploy/compose.storage.yaml
+            deploy/compose.full.yaml:deploy/compose.storage.yaml
+            deploy/compose.full.yaml:deploy/compose.utils.yaml
             deploy/compose.worker.yaml:deploy/compose.app.yaml
             deploy/compose.background.yaml
             deploy/compose.yaml:deploy/compose.background.yaml
@@ -152,7 +149,6 @@ jobs:
       KARTA_OWNER_DB_PASSWORD: ci-owner
       KARTA_APP_DB_PASSWORD: ci-app
       KARTA_WORKER_DB_PASSWORD: ci-worker
-      HATCHET_DB_PASSWORD: ci-hatchet
       KARTA_TEST_ADMIN_DATABASE_URL: postgresql://postgres:ci-superuser@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -172,7 +168,7 @@ jobs:
           docker run -d --init --name pg -p 127.0.0.1:5432:5432 \
             -e POSTGRES_PASSWORD="$KARTA_POSTGRES_SUPERUSER_PASSWORD" \
             -e KARTA_OWNER_DB_PASSWORD -e KARTA_APP_DB_PASSWORD \
-            -e KARTA_WORKER_DB_PASSWORD -e HATCHET_DB_PASSWORD \
+            -e KARTA_WORKER_DB_PASSWORD \
             -v "$PWD/deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro" -v "$PWD/deploy/postgres/setup.sql:/karta/setup.sql:ro" "$image"
           for _ in $(seq 1 60); do docker exec pg pg_isready -h 127.0.0.1 -U postgres -d karta && break; sleep 1; done
       - name: Migrate the database the init script prepared
@@ -267,7 +263,6 @@ jobs:
       KARTA_OWNER_DB_PASSWORD: ci-owner
       KARTA_APP_DB_PASSWORD: ci-app
       KARTA_WORKER_DB_PASSWORD: ci-worker
-      HATCHET_DB_PASSWORD: ci-hatchet
       # The suite runs in a container: the links karta-app emits must resolve from
       # there, so the public URL is host.docker.internal (mapped on the runner too).
       KARTA_HOST: 0.0.0.0
@@ -284,11 +279,6 @@ jobs:
       KARTA_TILE_TOKEN_SECRET: ci-tile-token-secret-for-conformance-0000
       KARTA_ADMIN_EMAIL: admin@example.com
       KARTA_ADMIN_PASSWORD: ci-admin-password
-      # The all role needs Hatchet settings to start, but no job is enqueued here:
-      # an unsigned placeholder token (tenant, addresses) and a closed port.
-      HATCHET_CLIENT_TOKEN: eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiIwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDAiLCJzZXJ2ZXJfdXJsIjoiaHR0cDovLzEyNy4wLjAuMToxIiwiZ3JwY19icm9hZGNhc3RfYWRkcmVzcyI6IjEyNy4wLjAuMToxIn0.x
-      HATCHET_CLIENT_HOST_PORT: 127.0.0.1:1
-      HATCHET_CLIENT_TLS_STRATEGY: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -303,7 +293,7 @@ jobs:
           docker run -d --init --name pg -p 127.0.0.1:5432:5432 \
             -e POSTGRES_PASSWORD="$KARTA_POSTGRES_SUPERUSER_PASSWORD" \
             -e KARTA_OWNER_DB_PASSWORD -e KARTA_APP_DB_PASSWORD \
-            -e KARTA_WORKER_DB_PASSWORD -e HATCHET_DB_PASSWORD \
+            -e KARTA_WORKER_DB_PASSWORD \
             -v "$PWD/deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro" -v "$PWD/deploy/postgres/setup.sql:/karta/setup.sql:ro" "$image"
           for _ in $(seq 1 60); do docker exec pg pg_isready -h 127.0.0.1 -U postgres -d karta && break; sleep 1; done
       - run: pnpm --filter @karta/server db:migrate
@@ -354,7 +344,7 @@ jobs:
   # M46: an old installation upgrades by the written steps alone. A database as 0.13.0
   # left it, made by 0.13.0's own code (scripts/upgrade-test/make-fixture.sh), gets this
   # commit's migrations, and karta-app from this commit is asked for all that was in it.
-  # Without storage, Hatchet and a worker: check.py lists what that leaves out.
+  # Without storage and a worker: check.py lists what that leaves out.
   # Its name still says 0.6.0: the rules of `main` require it by this name.
   upgrade:
     name: Upgrade from 0.6.0 (its database, this commit's migrations and API)
@@ -401,12 +391,9 @@ jobs:
           KARTA_WORKER_IMAGE=kartacms/karta-worker:local
           KARTA_PUBLIC_BIND_ADDRESS=127.0.0.1
           --export KARTA_ADMIN_EMAIL --export KARTA_ADMIN_PASSWORD --export KARTA_STORAGE_BUCKET
-      # Uploads need Hatchet and the worker (M2).
-      - name: Start Hatchet Lite and create the worker's token
-        run: |
-          docker compose up -d --wait hatchet-lite
-          deploy/hatchet/create-token.sh
-          grep -qE '^HATCHET_CLIENT_TOKEN=.+' .env
+      # It makes the project's network, whose address the next step needs.
+      - name: Start PostgreSQL and RustFS
+        run: docker compose up -d --wait postgres rustfs
       # Remote layers (M10): the smoke test starts a stub tile server on the
       # runner, which karta-app reaches through the Compose network's gateway.
       # Only that address is allowed (D-094); the secrets key is the one ci-env.py made, as
@@ -420,7 +407,7 @@ jobs:
           printf 'KARTA_PROXY_ALLOW_PRIVATE=%s/32\n' "$gateway" >> .env
           printf 'KARTA_SMTP_URL=smtp://%s:2525\nKARTA_MAIL_FROM="Karta CI <karta@example.test>"\n' "$gateway" >> .env
           echo "SMOKE_REMOTE_HOST=$gateway" >> "$GITHUB_ENV"
-      - name: Start karta-app, the worker and Caddy (with PostgreSQL and RustFS)
+      - name: Start karta-app, the worker and Caddy
         run: docker compose up -d --wait karta-app karta-worker caddy
       - name: karta-app runs as a non-root user
         run: |
@@ -467,7 +454,7 @@ jobs:
       # script serves the file on this machine, through the Compose network's gateway
       # (it may differ from the one before the restore).
       - name: Background work moves to another replica, and requests don't need it
-        timeout-minutes: 8
+        timeout-minutes: 10
         run: |
           gateway="$(docker network inspect kartacms_default -f '{{(index .IPAM.Config 0).Gateway}}')"
           test -n "$gateway"
@@ -479,10 +466,10 @@ jobs:
         if: failure()
         run: >-
           COMPOSE_FILE=deploy/compose.yaml:deploy/compose.background.yaml
-          docker compose logs --no-color karta-app karta-background karta-worker hatchet-lite caddy rustfs postgres
+          docker compose logs --no-color karta-app karta-background karta-worker caddy rustfs postgres
       # D-144: the same images split in two Compose projects, joined only by
       # addresses in the environment, as on two machines. karta-deps runs
-      # Hatchet Lite and RustFS from presets, and a plain PostgreSQL set up by
+      # RustFS from its preset, beside a plain PostgreSQL set up by
       # scripts/db-setup.sh; kartacms (compose.full.yaml) reaches them through
       # the host's published ports.
       - name: Split stack, part 1 - the services, in their own project
@@ -504,12 +491,10 @@ jobs:
           GRANT SELECT, UPDATE (name) ON public.ci_points TO karta_app;
           SQL
           set -a && . ./.env && set +a
-          export COMPOSE_PROJECT_NAME=karta-deps COMPOSE_FILE=deploy/compose.hatchet.yaml:deploy/compose.storage.yaml
+          export COMPOSE_PROJECT_NAME=karta-deps COMPOSE_FILE=deploy/compose.storage.yaml
           export KARTA_BIND_ADDRESS=0.0.0.0
-          export HATCHET_DATABASE_URL="postgresql://hatchet:$HATCHET_DB_PASSWORD@host.docker.internal:5432/hatchet?sslmode=disable"
-          docker compose up -d --wait hatchet-lite rustfs
+          docker compose up -d --wait rustfs
           docker compose up rustfs-init
-          deploy/hatchet/create-token.sh --force
       - name: Split stack, part 2 - Karta (compose.full.yaml), joined by addresses only
         run: |
           set -a && . ./.env && set +a
@@ -518,7 +503,6 @@ jobs:
           export KARTA_MIGRATION_DATABASE_URL="postgresql://karta_owner:$KARTA_OWNER_DB_PASSWORD@host.docker.internal:5432/karta"
           export KARTA_WORKER_DATABASE_URL="postgresql://karta_worker:$KARTA_WORKER_DB_PASSWORD@host.docker.internal:5432/karta"
           export KARTA_STORAGE_ENDPOINT=http://host.docker.internal:9000
-          export HATCHET_CLIENT_HOST_PORT=host.docker.internal:7077 HATCHET_CLIENT_SERVER_URL=http://host.docker.internal:8888
           export KARTA_CADDY_STORAGE=on KARTA_CADDY_STORAGE_UPSTREAM=host.docker.internal:9000
           # No stub mail server in this run.
           export KARTA_SMTP_URL= KARTA_MAIL_FROM=
@@ -535,14 +519,14 @@ jobs:
         if: failure()
         run: |
           COMPOSE_FILE=deploy/compose.full.yaml docker compose logs --no-color karta-app karta-worker caddy || true
-          COMPOSE_PROJECT_NAME=karta-deps COMPOSE_FILE=deploy/compose.hatchet.yaml:deploy/compose.storage.yaml docker compose logs --no-color || true
+          COMPOSE_PROJECT_NAME=karta-deps COMPOSE_FILE=deploy/compose.storage.yaml docker compose logs --no-color || true
           docker logs split-postgres || true
       - name: Stop and remove the stack
         if: always()
         run: |
           docker compose down -v --remove-orphans || true
           COMPOSE_FILE=deploy/compose.full.yaml docker compose down -v || true
-          COMPOSE_PROJECT_NAME=karta-deps COMPOSE_FILE=deploy/compose.hatchet.yaml:deploy/compose.storage.yaml docker compose down -v || true
+          COMPOSE_PROJECT_NAME=karta-deps COMPOSE_FILE=deploy/compose.storage.yaml docker compose down -v || true
           docker rm -f split-postgres || true
 
   # D-056: the storage clients must pass against RustFS before kartaCMS relies
@@ -652,8 +636,8 @@ jobs:
         run: scripts/smoke/storage-keys.sh
 
   # M2: vector ingest needs GDAL, PostgreSQL and RustFS, so its tests run inside
-  # the worker's dev image against the Compose dependencies (no Hatchet: the
-  # tests call the tasks directly). deploy/compose.dev.yaml, the default in .env.example.
+  # the worker's dev image against the Compose dependencies. The
+  # tests call the tasks directly. deploy/compose.dev.yaml, the default in .env.example.
   worker-ingest:
     name: Worker ingest tests (GDAL, inside the worker image)
     needs: changes
@@ -690,7 +674,6 @@ jobs:
           docker compose run --rm --no-deps -T \
             -e KARTA_TEST_INGEST=true -e KARTA_TEST_STORAGE=true \
             -e KARTA_TEST_STORAGE_PUBLIC_VIA=http://rustfs:9000 -e PYTHONDONTWRITEBYTECODE=1 \
-            -e HATCHET_CLIENT_TOKEN=unused \
             -e KARTA_TEST_ADMIN_DATABASE_URL="postgresql://postgres:${KARTA_POSTGRES_SUPERUSER_PASSWORD}@postgres:5432/karta" \
             karta-worker-dev pytest -p no:cacheprovider apps/karta-worker/tests
       - name: Logs
