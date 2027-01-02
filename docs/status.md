@@ -1,6 +1,6 @@
 # Status
 
-What kartaCMS does today, and what is known to be missing or limited, sorted by what happens to it: fixed before 1.0, done after 1.0, or staying as it is. Release `0.17.0`, January 2027. The API is not stable before 1.0.0.
+What kartaCMS does today, and what is known to be missing or limited, sorted by what happens to it: fixed before 1.0, done after 1.0, or staying as it is. Release `0.18.0`, January 2027. The API is not stable before 1.0.0.
 
 The design and its reasons are in [`architecture/`](architecture/README.md) and the [decision log](decisions/decision-log.md). What each release changed is in the [changelog](../CHANGELOG.md), and what comes next in the [roadmap](roadmap.md). This page is updated when a milestone ends.
 
@@ -148,7 +148,6 @@ Twelve more were on this list in December 2026 and are done in 0.9.0: the Back b
 - Email is sent inline without a retry: when the mail server is down, the admin copies the link, and a forgot-password request is lost (the user asks again). Only invite and reset emails exist. [D-120]
 - Several instances can share a PostgreSQL server and a storage server: nothing here creates, upgrades or backs up instances as a group. One instance's database and logins are removed with `scripts/db-setup.sh --remove-instance`; its files in storage and its Hatchet tenant are removed by hand. No figure for how many fit on a machine is published here, and the defaults of the limits are not tuned. [D-209, D-210, D-255]
 - The SBOM doesn't name tippecanoe, spreet, build_pbf_glyphs or the libraries inside the panel's JavaScript. Images and deploy bundles before 0.9.0 are not signed. [D-222; `.github/workflows/release.yml`]
-- The storage policies for AWS were tested against RustFS only. [D-221]
 - A download for a schedule that moves to another replica starts from the beginning. [D-185]
 
 ### Stays so

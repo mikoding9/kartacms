@@ -6,10 +6,20 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.18.0] - 2027-01-02
+
+Karta works on AWS, and asks much less of a server while nothing happens.
+
+### Upgrading from 0.17.0
+
+- **Take the new files in `deploy/`.** The bundled Hatchet Lite gets new settings there.
+- Two small migrations (0073, 0074) run by themselves at the start of `karta-app`. They add triggers and change no data.
+- **If a database address has `?sslmode=require`,** `karta-app` now encrypts without checking the server's certificate, as PostgreSQL's own tools do. Write `sslmode=verify-full` if you want the check (D-272).
+- There is no new setting that you need.
+
 ### Added
 
 - **A preset for one machine with the storage of a provider, such as AWS S3** (D-271): `deploy/compose.external-s3.yaml`.
-
 - `HATCHET_DB_MAX_CONNECTIONS`: the most connections of each pool of the bundled Hatchet Lite, for a small managed PostgreSQL (D-272).
 
 ### Changed

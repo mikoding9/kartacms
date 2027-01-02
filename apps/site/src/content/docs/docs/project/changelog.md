@@ -5,6 +5,17 @@ description: What each release of Karta added, in short, with links to the full 
 
 What each release added, newest first. The [full changelog](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md) has every change, the API changes, and what to do before you upgrade. **Read its upgrade notes and make a backup before each upgrade.**
 
+## 0.18.0
+
+2 January 2027. Karta works on AWS, and asks much less of a server while nothing happens.
+
+- **AWS:** Karta runs with Amazon S3 and Amazon RDS. The address for S3 in our guide was wrong, and `karta-app` didn't accept the certificate of RDS. Both are fixed, and there is a [preset for storage at a provider](/docs/operate/docker-compose/).
+- **Less work at rest.** An open admin panel, webhooks and the bundled Hatchet ask the database less often.
+- **News arrives sooner.** The bell shows a failed schedule or a stopped webhook within about a second.
+- **Moving through a heavy live layer** costs the database less: tiles that nobody waits for any more are stopped.
+- **A slow database** no longer makes a running job fail.
+- **Before you upgrade:** take the new files in `deploy/`. If a database address has `sslmode=require`, read the [upgrade notes](https://github.com/mikoding9/kartacms/blob/release/CHANGELOG.md).
+
 ## 0.17.0
 
 1 January 2027. Small fixes on the map, newer parts, and less old code.
